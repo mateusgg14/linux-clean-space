@@ -1,0 +1,27 @@
+# Byte-compiled / optimized / deprecated files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environments
+.venv/
+venv/
+ENV/
+env/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Project specific
+.backups/
+instance.json
+config.json
+limpezas.json
+lixeira.json
+smart-history.json
+
+# Build artifacts
+dist/
+build/
+*.spec

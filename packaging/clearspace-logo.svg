@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="ClearSpace — pinguim jogando papel na lixeira">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34404d"/>
+      <stop offset="1" stop-color="#1a2028"/>
+    </linearGradient>
+    <linearGradient id="belly" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dfe3e8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- fundo -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <!-- chão -->
+  <ellipse cx="260" cy="450" rx="210" ry="22" fill="#000" opacity="0.25"/>
+
+  <!-- lixeira -->
+  <path d="M388 336 L478 336 L464 444 L402 444 Z" fill="#2a323b" stroke="#9aa5b1" stroke-width="4" stroke-linejoin="round"/>
+  <g stroke="#9aa5b1" stroke-width="2" opacity="0.6">
+    <line x1="410" y1="340" x2="416" y2="442"/>
+    <line x1="433" y1="340" x2="433" y2="442"/>
+    <line x1="456" y1="340" x2="450" y2="442"/>
+    <line x1="392" y1="370" x2="474" y2="370"/>
+    <line x1="395" y1="400" x2="471" y2="400"/>
+  </g>
+  <!-- papéis dentro da lixeira -->
+  <circle cx="412" cy="332" r="16" fill="#eef1f8"/>
+  <circle cx="436" cy="326" r="18" fill="#e3e8f3"/>
+  <circle cx="458" cy="334" r="14" fill="#eef1f8"/>
+  <rect x="382" y="334" width="102" height="9" rx="4.5" fill="#9aa5b1"/>
+
+  <!-- pés -->
+  <ellipse cx="160" cy="432" rx="46" ry="18" fill="#f6a821"/>
+  <ellipse cx="262" cy="432" rx="46" ry="18" fill="#f6a821"/>
+
+  <!-- asa esquerda (caída) -->
+  <ellipse cx="106" cy="305" rx="22" ry="72" transform="rotate(12 106 305)" fill="#16161b"/>
+
+  <!-- corpo -->
+  <ellipse cx="210" cy="295" rx="112" ry="140" fill="#16161b"/>
+  <!-- cabeça -->
+  <ellipse cx="210" cy="175" rx="88" ry="82" fill="#16161b"/>
+  <!-- barriga -->
+  <ellipse cx="210" cy="310" rx="76" ry="108" fill="url(#belly)"/>
+
+  <!-- asa direita (arremessando) -->
+  <ellipse cx="342" cy="232" rx="66" ry="21" transform="rotate(-22 342 232)" fill="#16161b"/>
+
+  <!-- olhos -->
+  <ellipse cx="183" cy="162" rx="27" ry="31" fill="#fff"/>
+  <ellipse cx="237" cy="162" rx="27" ry="31" fill="#fff"/>
+  <circle cx="190" cy="166" r="11" fill="#111"/>
+  <circle cx="230" cy="166" r="11" fill="#111"/>
+  <circle cx="194" cy="161" r="3.5" fill="#fff"/>
+  <circle cx="234" cy="161" r="3.5" fill="#fff"/>
+
+  <!-- bico -->
+  <ellipse cx="210" cy="200" rx="38" ry="20" fill="#f6a821"/>
+  <path d="M176 202 Q210 222 244 202" fill="none" stroke="#d98a0f" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- trajetória -->
+  <path d="M398 196 Q452 150 446 236" fill="none" stroke="#cfd6df" stroke-width="4" stroke-dasharray="3 10" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- bola de papel amassado -->
+  <path d="M446 244 L434 240 L428 228 L436 218 L448 214 L460 220 L466 232 L460 244 Z" fill="#eef1f8" stroke="#b7c0d1" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M436 220 L448 232 L460 222 M434 240 L448 232 L458 244" fill="none" stroke="#b7c0d1" stroke-width="2" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ClearSpace
+Comment=Storage manager for Linux
+Exec=clearspace
+Icon=clearspace
+Terminal=false
+Categories=System;Utility;
+StartupNotify=true
+Keywords=storage;disk;cleanup;space;manager;linux;
