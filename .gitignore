@@ -9,12 +9,22 @@ venv/
 ENV/
 env/
 
-# OS generated files
+# Test and type-checking caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Editors and OS generated files
+.idea/
+.vscode/
 .DS_Store
 Thumbs.db
 
 # Project specific
 .backups/
+*.log
 instance.json
 config.json
 limpezas.json

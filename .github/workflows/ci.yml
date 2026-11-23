@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Compile
+        run: python -m py_compile src/main.py src/armazenamento.py
+
+      - name: Run unit and HTTP tests
+        run: python -m unittest discover -s tests -v
+
+  metadata-and-deb:
+    name: Metadata and Debian package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream desktop-file-utils
+
+      - name: Validate desktop entry
+        run: desktop-file-validate packaging/common/linux-clean-space.desktop
+
+      - name: Validate AppStream metadata
+        run: |
+          appstreamcli validate --no-net \
+            packaging/common/io.github.mateusgg14.linux-clean-space.metainfo.xml
+
+      - name: Build Debian package
+        run: bash packaging/debian/build-deb.sh
+
+      - name: Inspect Debian package
+        run: |
+          set -euo pipefail
+          deb=dist/linux-clean-space_1.0.0_all.deb
+          test -f "$deb"
+          ar t "$deb"
+          dpkg-deb -I "$deb"
+          test "$(dpkg-deb -f "$deb" Version)" = "1.0.0"
+          test "$(dpkg-deb -f "$deb" Architecture)" = "all"
+          if dpkg-deb -c "$deb" | grep -q 'DEBIAN/'; then
+            echo "DEBIAN/ must not be part of the data payload" >&2
+            exit 1
+          fi
+          rm -rf /tmp/lcs-deb
+          dpkg-deb -x "$deb" /tmp/lcs-deb
+          test -x /tmp/lcs-deb/usr/bin/linux-clean-space
+          python3 /tmp/lcs-deb/usr/share/linux-clean-space/main.py --versao \
+            | grep -F "Linux Clean Space 1.0.0"
+          test -f /tmp/lcs-deb/usr/share/applications/linux-clean-space.desktop
+          test -f /tmp/lcs-deb/usr/share/metainfo/io.github.mateusgg14.linux-clean-space.metainfo.xml

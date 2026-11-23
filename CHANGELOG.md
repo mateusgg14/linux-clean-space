@@ -1,11 +1,106 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+All notable changes to Linux Clean Space are documented in this file.
 
-## [1.0.0] - 2026-11-19
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-11-23
+
+First official release under the **Linux Clean Space** name.
+
 ### Added
-- Initial official release as **Linux Clean Space**.
-- Professional documentation and GitHub structure.
-- Support for AppImage and native Linux packages.
-- Full rebranding from ClearSpace.
-- Integration with PyWebView and WebKitGTK.
+
+- Native PyWebView/WebKitGTK window with a local, token-protected HTTP
+  interface that listens only on `127.0.0.1`.
+- Storage overview with per-disk usage and a breakdown by applications,
+  Flatpak, temporary files, personal folders and other data.
+- Safe cleanup categories with previews, confirmation and a `--dry-run` mode:
+  application cache, thumbnails, old files in `/tmp`, npm, Steam shader,
+  NVIDIA shader, Cargo, Gradle and Go caches, Flatpak app cache, coredumps,
+  old pacman package versions and journal logs above 200 MB.
+- Risk-separated categories: orphan packages and unused Flatpak runtimes are
+  never selected automatically.
+- Installed application list for pacman packages and Flatpak apps, with size,
+  version, estimated last use and a protected-package policy for uninstalls.
+- Deep scan of the home folder or a disk: largest folders and files, old files,
+  usage by file type, content-based duplicates and likely junk.
+- Read-only file actions from scan results: open the containing folder or move a
+  registered result to the system trash after confirmation.
+- Trash view with restore and empty operations for the system trash and mounted
+  disks.
+- Disk health area with SMART data, read-only surface tests, disk self-tests and
+  an explicitly destructive bad-block isolation operation.
+- Btrfs/Snapper summary with snapshot count and dates.
+- Settings for the unused-application threshold (30, 60, 90, 180 or 365 days),
+  plus a data-folder shortcut and self-uninstall.
+- Self-install command (`--instalar`) that creates a per-user launcher, desktop
+  entry and icon; `--desinstalar` removes them.
+- Single-instance handling with focus forwarding through `instance.json`.
+- Automatic shutdown when the window closes, disabled by `--keep-alive`; shutdown
+  is postponed while a scan or disk operation is running.
+- Packaging for Arch Linux/CachyOS (`PKGBUILD`), Debian/Ubuntu (`.deb` build
+  script) and a portable AppImage, plus shared desktop and AppStream metadata.
+- Automated test suite with 18 tests covering path safety, cleanup, the HTTP
+  API, authentication, configuration, self-install and uninstall.
+- Portuguese and English READMEs, installation guides, user manual,
+  architecture notes, testing report and third-party notices.
+
+### Changed
+
+- Rebranded the application, data directory, temporary paths, launcher, desktop
+  entry, icon and metadata from ClearSpace/cachy-storage to Linux Clean Space.
+- The application data directory is now
+  `~/.local/share/linux-clean-space`, created with `0700` permissions; internal
+  JSON files are written atomically with `0600` permissions.
+- The former cachy-storage launcher, desktop entry and data directory are only
+  referenced during uninstall cleanup; no user data is migrated or rewritten.
+- The Python runtime requirement is now PyWebView 5.0 or newer. PyGObject,
+  GTK 3 and WebKitGTK 4.1 are expected from the distribution.
+- Scan polling loads a result even when the scan finishes before the first poll.
+- The GTK backend is selected explicitly (`PYWEBVIEW_GUI=gtk`) to avoid Qt
+  probing in KDE sessions.
+- Documentation now lists the exact release filenames and matches the generated
+  artifacts.
+
+### Fixed
+
+- Fast deep scans could finish before the first status poll and leave the result
+  screen empty.
+- The close guard reported an operation in progress after a scan had already
+  finished.
+- Uninstall removed the correct Linux Clean Space data directory and cleaned the
+  legacy paths only when present.
+- Self-install paths, icon names and desktop entries now use the Linux Clean
+  Space identity consistently.
+
+### Security
+
+- Every request validates the `Host` header against the actual loopback port.
+- The HTML page requires the per-session token in the query string; API calls
+  require the `X-Token` header, compared in constant time.
+- POST requests with a foreign `Origin` are rejected.
+- Responses set a nonce-based Content Security Policy, `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, a restrictive referrer policy and a
+  permissions policy. No external network resources are loaded.
+- Cleanup paths reject `/`, the home directory, system prefixes and invalid
+  configuration paths. Temporary-file cleanup in `/tmp` is limited to the
+  current user and files older than three days.
+- Essential system packages are blocked from uninstallation.
+
+### Known limitations
+
+- Arch-specific features (pacman, `paccache`, orphan packages) are unavailable
+  on other distributions.
+- SMART attributes depend on the disk, controller and `smartmontools`; some
+  devices expose only part of the data.
+- Bad-block isolation formats a partition and must be used only as a last
+  resort, with a backup.
+- The AppImage bundles the application and pywebview but relies on the system
+  Python, PyGObject, GTK 3 and WebKitGTK 4.1.
+- There is no automatic updater.
+- Installation with `apt` and `pacman`, native AppImage GUI startup and Fedora
+  were not executed in the preparation environment. See
+  [`docs/development/testing.md`](docs/development/testing.md).
+
+[1.0.0]: https://github.com/mateusgg14/linux-clean-space/releases/tag/v1.0.0

@@ -1,45 +1,242 @@
-# 🚀 Linux Clean Space
+<p align="center">
+  <img src="assets/icons/linux-clean-space-128.png" width="96" height="96" alt="Ícone do Linux Clean Space">
+</p>
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/seu-usuario/linux-clean-space/releases)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Linux-orange.svg)]()
+<h1 align="center">Linux Clean Space</h1>
 
-**Linux Clean Space** é um gerenciador de armazenamento intuitivo e poderoso para Linux, inspirado na simplicidade das configurações de armazenamento do Windows. Ele permite que você visualize o uso do seu disco, identifique arquivos grandes e limpe caches do sistema com segurança e rapidez.
+<p align="center">
+  <strong>Gerenciador de armazenamento e limpeza segura para Linux.</strong><br>
+  Veja o que ocupa espaço, limpe apenas arquivos recriáveis e cuide da saúde do seu disco.
+</p>
+
+<p align="center">
+  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Versão" src="https://img.shields.io/badge/versão-1.0.0-blue.svg"></a>
+  <a href="LICENSE"><img alt="Licença" src="https://img.shields.io/badge/licença-MIT-green.svg"></a>
+  <img alt="Plataforma" src="https://img.shields.io/badge/plataforma-Linux-orange.svg">
+</p>
+
+![Visão geral do Linux Clean Space](assets/screenshots/home.png)
+
+## O que é
+
+O **Linux Clean Space** reúne, em uma janela nativa, as ferramentas que você precisa para entender e cuidar do armazenamento do seu computador:
+
+- quanto espaço cada disco, pasta e aplicativo ocupa;
+- quais caches e arquivos temporários podem ser removidos com segurança;
+- quais arquivos são grandes, antigos ou duplicados;
+- como está a saúde do HD/SSD e o que a lixeira ainda guarda.
+
+A interface é local, executada dentro de uma janela PyWebView/WebKitGTK. Nenhum dado é enviado para a internet e nenhum documento pessoal é apagado automaticamente.
+
+## Recursos
+
+### Visão geral do armazenamento
+Uso por disco, divisão por tipo (aplicativos, Flatpak, temporários, pastas pessoais), espaço livre e recomendações de limpeza segura.
+
+### Limpeza segura
+Categorias separadas por risco, com prévia dos arquivos e confirmação antes de remover:
+
+- cache de aplicativos, miniaturas e arquivos temporários antigos;
+- caches de npm, Steam, NVIDIA, Cargo, Gradle e Go;
+- versões antigas de pacotes do pacman (as duas mais recentes são mantidas);
+- logs do `journald` acima de 200 MB;
+- coredumps e runtimes Flatpak sem uso;
+- cache de aplicativos Flatpak (dados deixados por apps Flatpak desinstalados aparecem na verificação profunda).
+
+Categorias que exigem revisão (como pacotes órfãos) aparecem separadas e nunca são selecionadas sozinhas. O modo `--dry-run` simula toda a limpeza sem apagar nada.
+
+![Confirmação de limpeza](assets/screenshots/cleanup.png)
+
+### Aplicativos instalados
+Lista pacotes do pacman e aplicativos Flatpak com nome, versão, tamanho e último uso estimado. A desinstalação mostra as dependências que serão removidas e bloqueia pacotes essenciais do sistema (kernel, systemd, drivers, ambiente gráfico etc.).
+
+### Verificação profunda
+Analisa a pasta pessoal ou um disco inteiro em busca de:
+
+- arquivos grandes e arquivos antigos;
+- duplicados por conteúdo;
+- uso por tipo de arquivo e por pasta;
+- lixo provável (downloads incompletos, temporários esquecidos, dados de apps Flatpak já removidos).
+
+O resultado é apenas leitura. Quando você escolhe um item, o app pode movê-lo para a lixeira ou abrir a pasta — sempre com confirmação.
+
+![Resultado da verificação profunda](assets/screenshots/scan.png)
+
+### Lixeira e integridade do disco
+Lista, restaura e esvazia a lixeira do sistema e de outros discos montados. A área de integridade lê o SMART, faz teste de leitura de superfície e permite iniciar autotestes do disco. O isolamento de blocos defeituosos é uma operação avançada e destrutiva, com avisos explícitos.
+
+### Configurações e dados locais
+Define o limite de “sem uso” para aplicativos (30, 60, 90, 180 ou 365 dias), abre a pasta de dados e permite remover a instalação local feita com `--instalar`.
+
+![Configurações](assets/screenshots/settings.png)
+
+## Segurança por padrão
+
+- **Nada pessoal é apagado automaticamente.** Caches e temporários são recriáveis; documentos, fotos, configurações e arquivos do sistema ficam fora das categorias de limpeza.
+- **Categorias de risco ficam separadas.** Pacotes órfãos e runtimes Flatpak sem uso exigem seleção explícita e revisão.
+- **Pacotes essenciais são protegidos.** A desinstalação recusa kernel, systemd, pacman, drivers NVIDIA, Plasma, GRUB e outros componentes críticos.
+- **Toda limpeza pede confirmação.** O app mostra a lista e o espaço estimado antes de agir.
+- **Servidor local com token.** A interface HTTP escuta apenas em `127.0.0.1`, exige um token por sessão e valida `Host` e `Origin`.
+- **Dados privados do usuário.** Configurações e históricos ficam em `~/.local/share/linux-clean-space` com permissão `0700`; arquivos internos usam `0600`.
+- **Sem telemetria.** O aplicativo não faz requisições para serviços externos.
+
+## Instalação
+
+Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os nomes exatos publicados na release `v1.0.0`.
+
+| Sistema | Arquivo | Guia |
+|---|---|---|
+| Arch Linux / CachyOS | `linux-clean-space-1.0.0-1-any.pkg.tar.zst` ou PKGBUILD | [Arch Linux](docs/installation/arch.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.0.0_all.deb` | [Debian e Ubuntu](docs/installation/debian_ubuntu.md) |
+| Qualquer Linux com GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.0.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Fedora | AppImage ou código-fonte (experimental) | [Fedora](docs/installation/fedora.md) |
+
+### Arch Linux / CachyOS
+
+```bash
+sudo pacman -U linux-clean-space-1.0.0-1-any.pkg.tar.zst
+linux-clean-space
+```
+
+Para compilar a partir do PKGBUILD publicado:
+
+```bash
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/linux-clean-space.install
+makepkg -si
+```
+
+### Ubuntu / Debian
+
+```bash
+sudo apt update
+sudo apt install ./linux-clean-space_1.0.0_all.deb
+linux-clean-space
+```
+
+O pacote usa `python3-webview` da distribuição (Ubuntu 24.04 e Debian 13 já o incluem). Se o repositório `universe` estiver desativado no Ubuntu, habilite-o antes com `sudo add-apt-repository universe`.
+
+### AppImage
+
+```bash
+chmod +x Linux-Clean-Space-1.0.0-x86_64.AppImage
+./Linux-Clean-Space-1.0.0-x86_64.AppImage
+```
+
+O AppImage inclui o código do aplicativo e o pywebview, mas usa o Python, PyGObject, GTK 3 e WebKitGTK 4.1 do sistema. Veja os pacotes necessários no [guia do AppImage](docs/installation/appimage.md).
+
+### A partir do código-fonte
+
+```bash
+git clone https://github.com/mateusgg14/linux-clean-space.git
+cd linux-clean-space
+python3 src/main.py
+```
+
+Dependências por distribuição:
+
+```bash
+# Arch / CachyOS
+sudo pacman -S --needed python python-pywebview python-gobject gtk3 webkit2gtk-4.1
+
+# Ubuntu / Debian
+sudo apt install python3 python3-webview python3-gi python3-gi-cairo \
+  gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+
+# Fedora (pywebview não está nos repositórios oficiais; veja o guia)
+sudo dnf install python3 python3-gobject gtk3 webkit2gtk4.1
+```
+
+Para criar um atalho no menu de aplicativos do seu usuário:
+
+```bash
+python3 src/main.py --instalar
+```
+
+Para removê-lo depois:
+
+```bash
+python3 src/main.py --desinstalar
+```
+
+## Uso rápido
+
+1. Abra o aplicativo pelo menu ou pelo comando `linux-clean-space`.
+2. Na **Visão geral**, confira o espaço usado e clique em **Liberar espaço agora**.
+3. Revise as categorias, desmarque o que quiser manter e confirme.
+4. Use **Verificação profunda** para encontrar arquivos grandes, antigos ou duplicados.
+5. Use **Lixeira** para restaurar ou esvaziar itens.
+6. Use **Integridade do disco** para consultar o SMART e testar o disco.
+
+O manual completo está em [docs/usage/manual.md](docs/usage/manual.md).
+
+## Requisitos
+
+- Linux (o código é Python puro; os pacotes desta release foram gerados para `x86_64`).
+- Python 3.10 ou mais recente.
+- PyWebView 5.0 ou mais recente.
+- PyGObject, GTK 3 e WebKitGTK 4.1.
+- Opcionais: `pacman`/`paccache`, `flatpak`, `smartmontools`, `btrfs-progs`, `snapper`, `polkit` e `xdg-utils`.
+
+## Compatibilidade e validação desta versão
+
+| Ambiente | Status |
+|---|---|
+| CachyOS (Arch), código-fonte + janela nativa | **Testado** |
+| Pacote Arch | Gerado; conteúdo, atalho e metadados validados; instalação via `pacman` não executada neste ambiente |
+| AppImage | Gerado; `--versao`, servidor local e `/api/health` testados; janela nativa do AppImage não testada |
+| Pacote `.deb` | Gerado; controle, payload, permissões e `--versao` validados; instalação via `apt` não executada neste ambiente |
+| Ubuntu/Debian reais | **Não testado** nesta preparação |
+| Fedora | **Experimental / não testado** |
+
+Essas limitações estão detalhadas nos guias de instalação e no [relatório de testes](docs/development/testing.md).
+
+## Desenvolvimento e testes
+
+```bash
+python3 -m py_compile src/main.py src/armazenamento.py
+python3 -m unittest discover -s tests -v
+```
+
+A suíte cobre caminhos de limpeza, bloqueios de segurança, API HTTP, autenticação, configuração, instalação e desinstalação em um `HOME` temporário. Nenhum teste usa os dados reais do usuário.
+
+- [Arquitetura e segurança](docs/development/architecture.md)
+- [Testes e limitações](docs/development/testing.md)
+- [Empacotamento](packaging/README.md)
+- [Notas da versão 1.0.0](docs/release-notes/v1.0.0.md)
+
+## Estrutura do repositório
+
+```text
+src/                  Backend Python e entrada PyWebView
+assets/icons/         Ícone e logotipo
+assets/screenshots/   Capturas reais da interface
+docs/installation/    Guias por distribuição
+docs/usage/           Manual do usuário
+docs/development/     Arquitetura e testes
+docs/release-notes/   Notas de lançamento
+packaging/            Arch, Debian, AppImage e metadados comuns
+tests/                Testes automatizados
+```
+
+## Limitações conhecidas
+
+- Recursos específicos de Arch (pacman, `paccache`, órfãos) ficam indisponíveis em outras distribuições; a interface se adapta ao que existe no sistema.
+- SMART depende do disco, da controladora e do `smartmontools`; alguns dispositivos não expõem todos os atributos.
+- O isolamento de blocos defeituosos **formata uma partição** e deve ser usado somente como último recurso, com backup.
+- O AppImage depende das bibliotecas nativas do sistema e não funciona em ambientes sem GTK 3/WebKitGTK 4.1.
+- Não há atualização automática; baixe a nova release e repita a instalação do seu formato.
+
+## Contribuição
+
+Contribuições, relatos de bugs e sugestões são bem-vindos. Leia [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir um pull request.
+
+## Licença
+
+Distribuído sob a licença MIT. Consulte [LICENSE](LICENSE).
+
+Avisos de dependências de terceiros: [packaging/THIRD_PARTY_NOTICES.md](packaging/THIRD_PARTY_NOTICES.md).
 
 ---
 
-## ✨ Funcionalidades Principais
-
-- 📊 **Análise de Disco:** Visualização clara do espaço utilizado por tipo de arquivo.
-- 🧹 **Limpeza Segura:** Remoção de caches de aplicativos, logs do sistema, pacotes órfãos e arquivos temporários.
-- 📂 **Exploração de Pastas:** Acesso rápido às pastas principais do usuário (Documentos, Downloads, etc.).
-- 📦 **Gestão de Aplicativos:** Listagem detalhada de apps instalados (Pacman e Flatpak) com tamanho e data de instalação.
-- 🛠️ **Verificação Profunda:** Identificação de arquivos duplicados, grandes ou antigos.
-- 🛡️ **Integridade do Disco:** Monitoramento de saúde via SMART.
-- 🔄 **Snapshots Btrfs:** Integração com Snapper para gestão de snapshots.
-
-## 🚀 Instalação Rápida
-
-Escolha sua distribuição e siga as instruções:
-
-- 🐧 **Arch Linux:** [Ver Guia de Instalação](./docs/installation/arch.md)
-- 📦 **Debian / Ubuntu:** [Ver Guia de Instalação](./docs/installation/debian_ubuntu.md)
-- 🌀 **Fedora:** [Ver Guia de Instalação](./docs/installation/fedora.md)
-- 🚀 **Versão Portátil (AppImage):** [Ver Guia de Instalação](./docs/installation/appimage.md)
-
-## 🛠️ Tecnologias Utilizadas
-
-- **Backend:** Python 3
-- **Interface:** PyWebView & WebKitGTK (HTML/CSS/JS)
-- **Gerenciamento de Pacotes:** Integração com Pacman e Flatpak
-
-## 🤝 Contribuição
-
-Contribuições são bem-vindas! Veja nosso [Guia de Contribuição](./CONTRIBUTING.md) para saber como ajudar.
-
-## 📜 Licença
-
-Distribuído sob a licença MIT. Veja `LICENSE` para mais detalhes.
-
----
-*Desenvolvido por **Mateus Bastos Santos** com o auxílio de Inteligência Artificial para otimização de código e documentação.*
+Desenvolvido por **Mateus Bastos Santos** com auxílio de inteligência artificial na revisão de código, testes e documentação.
