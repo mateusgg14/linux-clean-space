@@ -1,0 +1,8 @@
+linux-clean-space (1.0.0) unstable; urgency=medium
+
+  * First official release.
+  * Disk usage overview, safe cleanup categories and application management.
+  * Deep storage scan, SMART health checks, trash management and Btrfs info.
+  * Native PyWebView window with a token-protected local HTTP interface.
+
+ -- Mateus Bastos Santos <187395472+mateusgg14@users.noreply.github.com>  Mon, 23 Nov 2026 12:00:00 +0000

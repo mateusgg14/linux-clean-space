@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.mateusgg14.linux-clean-space</id>
+  <name>Linux Clean Space</name>
+  <summary>Analyze disk usage and clean safe caches on Linux</summary>
+  <summary xml:lang="pt-BR">Analise o uso do disco e limpe caches com segurança no Linux</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.mateusgg14">
+    <name>Mateus Bastos Santos</name>
+  </developer>
+  <description>
+    <p>
+      Linux Clean Space is a local storage manager for Linux. It shows how much
+      space each disk, folder and application uses, and helps you remove
+      regenerable data such as application caches, temporary files, old package
+      versions, journal logs and Flatpak runtimes.
+    </p>
+    <p>
+      The application runs a local web interface inside a native PyWebView
+      window. It never sends data to the internet, never deletes personal
+      documents automatically, and protects essential system packages from
+      accidental removal.
+    </p>
+    <p xml:lang="pt-BR">
+      O Linux Clean Space é um gerenciador de armazenamento local para Linux.
+      Ele mostra quanto espaço cada disco, pasta e aplicativo ocupa e ajuda a
+      remover dados recriáveis, como caches de aplicativos, arquivos
+      temporários, versões antigas de pacotes, logs do journal e runtimes do
+      Flatpak.
+    </p>
+    <p xml:lang="pt-BR">
+      O aplicativo usa uma interface web local dentro de uma janela nativa
+      PyWebView. Ele não envia dados para a internet, não apaga documentos
+      pessoais automaticamente e protege pacotes essenciais do sistema contra
+      remoção acidental.
+    </p>
+  </description>
+  <launchable type="desktop-id">linux-clean-space.desktop</launchable>
+  <url type="homepage">https://github.com/mateusgg14/linux-clean-space</url>
+  <url type="bugtracker">https://github.com/mateusgg14/linux-clean-space/issues</url>
+  <url type="vcs-browser">https://github.com/mateusgg14/linux-clean-space</url>
+  <categories>
+    <category>System</category>
+  </categories>
+  <keywords>
+    <keyword>storage</keyword>
+    <keyword>disk</keyword>
+    <keyword>cleanup</keyword>
+    <keyword>cache</keyword>
+    <keyword>space</keyword>
+    <keyword>armazenamento</keyword>
+    <keyword>limpeza</keyword>
+  </keywords>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Disk usage overview</caption>
+      <caption xml:lang="pt-BR">Visão geral do uso do disco</caption>
+      <image type="source">https://raw.githubusercontent.com/mateusgg14/linux-clean-space/main/assets/screenshots/home.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Safe cleanup confirmation</caption>
+      <caption xml:lang="pt-BR">Confirmação de limpeza segura</caption>
+      <image type="source">https://raw.githubusercontent.com/mateusgg14/linux-clean-space/main/assets/screenshots/cleanup.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Deep storage analysis</caption>
+      <caption xml:lang="pt-BR">Verificação profunda de armazenamento</caption>
+      <image type="source">https://raw.githubusercontent.com/mateusgg14/linux-clean-space/main/assets/screenshots/scan.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="1.0.0" date="2026-11-23">
+      <description>
+        <p>First official release.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

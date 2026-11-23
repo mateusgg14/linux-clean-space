@@ -1,10 +1,15 @@
 [Desktop Entry]
 Type=Application
-Name=ClearSpace
-Comment=Storage manager for Linux
-Exec=clearspace
-Icon=clearspace
+Name=Linux Clean Space
+Name[pt_BR]=Linux Clean Space
+GenericName=Storage manager
+GenericName[pt_BR]=Gerenciador de armazenamento
+Comment=Analyze disk usage and clean safe caches
+Comment[pt_BR]=Analise o uso do disco e limpe caches com segurança
+Exec=linux-clean-space
+Icon=linux-clean-space
 Terminal=false
-Categories=System;Utility;
+Categories=System;
+Keywords=storage;disk;cleanup;space;manager;linux;armazenamento;limpeza;
 StartupNotify=true
-Keywords=storage;disk;cleanup;space;manager;linux;
+StartupWMClass=linux-clean-space
