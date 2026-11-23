@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-ClearSpace para Linux — estilo "Configurações > Armazenamento" do Windows.
+Linux Clean Space para Linux — estilo "Configurações > Armazenamento" do Windows.
 
-Abre uma janela no navegador (servidor local, só nesta máquina) com:
+Abre uma janela nativa PyWebView/WebKitGTK (servidor local, só nesta máquina) com:
   • uso dos discos, com barra dividida por tipo
   • arquivos temporários/cache que podem ser limpos com segurança
   • suas pastas (Documentos, Downloads...) — só leitura
@@ -17,18 +17,13 @@ só acontece depois de você confirmar numa janelinha, e pacotes essenciais do
 sistema (kernel, systemd, pacman, drivers NVIDIA, Plasma...) ficam protegidos.
 
 Uso:
-  python3 armazenamento                    # abre como janela própria (veja abaixo)
-  python3 armazenamento --dry-run          # limpar só simula
-  python3 armazenamento --instalar         # cria o ícone no menu de aplicativos
-  python3 armazenamento --desinstalar      # remove o ícone e a cópia instalada
-  python3 armazenamento --modo navegador   # força abrir numa aba do navegador
-  python3 armazenamento --no-browser       # só imprime o endereço
-  python3 armazenamento --keep-alive       # não fecha sozinho ao fechar a janela/aba
-  python3 armazenamento --versao           # mostra a versão e sai
-
-Como a janela é aberta (modo automático, nesta ordem):
-  1. Janela sem abas do Chromium/Chrome/Brave/Edge/Vivaldi, se algum estiver instalado
-  2. Aba normal do navegador padrão
+  python3 src/main.py                     # abre a janela nativa (PyWebView/GTK)
+  python3 src/main.py --dry-run           # limpar só simula
+  python3 src/main.py --instalar          # cria o atalho no menu de aplicativos
+  python3 src/main.py --desinstalar       # remove o atalho e a cópia instalada
+  python3 src/main.py --no-browser        # só imprime o endereço local
+  python3 src/main.py --keep-alive        # não fecha sozinho ao fechar a janela
+  python3 src/main.py --versao            # mostra a versão e sai
 """
 import argparse
 import fcntl
@@ -579,8 +574,7 @@ def montar_categorias():
         cats.append(JournalCat())
     if tem("flatpak"):
         cats.append(FlatpakUnusedCat())
-    for c in cats:
-        return {c.key: c for c in cats}
+    return {c.key: c for c in cats}
 
 
 def user_dir(nome_xdg, fallback):
@@ -889,12 +883,12 @@ def caminho_icone(nome):
 # configurações (tema etc.) e créditos
 # ======================================================================
 AUTOR = "Mateus Bastos Santos"
-VERSAO = "1.0"
+VERSAO = "1.0.0"
 DATA_DIR = HOME / ".local/share/linux-clean-space"
 ICON_DEST = HOME / ".local/share/icons/hicolor/scalable/apps/linux-clean-space.svg"
 
 # Logo do Linux Clean Space embutido: funciona igual no AppImage, no pacote e rodando direto do código.
-LOGO_SVG = r'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="ClearSpace — pinguim jogando papel na lixeira">
+LOGO_SVG = r'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Linux Clean Space — pinguim jogando papel na lixeira">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#34404d"/>
@@ -1199,7 +1193,7 @@ def _usos_kde():
     db = HOME / ".local/share/kactivitymanagerd/resources/database"
     if not db.is_file():
         return res
-    tmp = tempfile.mkdtemp(prefix="cachy-kde-")
+    tmp = tempfile.mkdtemp(prefix="linux-clean-space-kde-")
     try:
         import sqlite3
         for suf in ("", "-wal", "-shm"):
@@ -1443,21 +1437,15 @@ SCAN_CANCEL = threading.Event()
 SCAN = {"state": "idle"}
 
 def está_ocupado():
-    """Verifica se há qualquer operação crítica em andamento."""
-    # Verifica se o scan está rodando
-    if SCAN["state"] != "idle":
+    """Verifica se há alguma operação crítica em andamento."""
+    if SCAN.get("state") == "running":
         return True
-    # Verifica se a análise de uso está rodando
-    if USO["estado"] == "running":
+    if USO.get("estado") == "running":
         return True
-    # Verifica se as travas de disco/ISO estão presas (estão bloqueadas)
-    # Como são locks do threading, verificamos se conseguimos adquirir sem bloquear
-    if not HD_LOCK.acquire(blocking=False):
+    if HD.get("state") == "running":
         return True
-    HD_LOCK.release()
-    if not ISO_LOCK.acquire(blocking=False):
+    if ISO.get("state") == "running":
         return True
-    ISO_LOCK.release()
     return False
 
 RESULTADO = {"key": None, "dados": None}
@@ -2543,7 +2531,7 @@ HD_COLS = 40
 HD = {"state": "idle"}
 HD_LOCK = threading.RLock()
 HD_CANCEL_FILE = str(PRIVATE_TMP / ("hd-cancel-%d" % os.getpid()))
-HELPER_BIN = "/usr/lib/armazenamento/helper"
+HELPER_BIN = "/usr/lib/linux-clean-space/helper"
 
 # Roda como root via pkexec (python3 -c). Valida o dispositivo, lê o SMART e percorre o disco.
 HD_HELPER = r"""
@@ -3299,7 +3287,7 @@ def smart_log(dev):
 
 
 class H(BaseHTTPRequestHandler):
-    server_version = "CachyStorage"
+    server_version = "LinuxCleanSpace"
 
     def log_message(self, *a):
         pass
@@ -3609,7 +3597,7 @@ def vigia(srv):
 HTML = r'''<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ClearSpace</title>
+<title>Linux Clean Space</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <style>
 :root{
@@ -3941,7 +3929,7 @@ label.chk input{margin:0}
 @keyframes splash-in{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
 @keyframes title-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes tux-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
-/* ===== ClearSpace 2.1 — camada visual (só sobrescreve estilos) ===== */
+/* ===== Linux Clean Space 2.1 — camada visual (só sobrescreve estilos) ===== */
 :root{--sw:244px;--r:16px;--pad:20px 22px}
 body{font-variant-numeric:tabular-nums}
 .brand svg{width:28px;height:28px;padding:5px;border-radius:8px;background:var(--accs);border:1px solid var(--accb)}
@@ -4014,8 +4002,8 @@ body{font-variant-numeric:tabular-nums}
 </style></head><body>
 <div id="splash" aria-hidden="true">
   <div class="splash-inner">
-    <img class="tux" src="/logo.svg" alt="ClearSpace" width="140" height="140">
-    <div class="splash-title">ClearSpace</div>
+    <img class="tux" src="/logo.svg" alt="Linux Clean Space" width="140" height="140">
+    <div class="splash-title">Linux Clean Space</div>
     <div class="splash-sub">Storage manager for Linux</div>
   </div>
 </div>
@@ -4086,7 +4074,7 @@ function sideHtml(){
   };
   const lbl=n=>n[0]==="hd"&&hdSt()?n[1]+": "+hdSt():n[1];
   const b=n=>`<button class="nav${S.view===n[0]?" on":""}" data-a="view" data-v="${n[0]}" title="${n[1]}" aria-label="${lbl(n)}"${S.view===n[0]?' aria-current="page"':""}>${svg(n[2])}<span class="nt">${n[1]}${n[3]?`<small>${n[3]}</small>`:""}</span>${badge(n)}</button>`;
-  return `<div class="brand"><img src="/logo.svg" alt="" width="30" height="30"><span>ClearSpace</span></div><div class="nsec">Espaço</div>${b(NAV[0])}${b(NAV[1])}<div class="nsec">Análise</div>${b(NAV[2])}${b(NAV[3])}${b(NAV[4])}<div class="grow"></div>${b(["settings","Configurações","gear"])}`;
+  return `<div class="brand"><img src="/logo.svg" alt="" width="30" height="30"><span>Linux Clean Space</span></div><div class="nsec">Espaço</div>${b(NAV[0])}${b(NAV[1])}<div class="nsec">Análise</div>${b(NAV[2])}${b(NAV[3])}${b(NAV[4])}<div class="grow"></div>${b(["settings","Configurações","gear"])}`;
 }
 
 function syncSide(){const el=$("#side");if(!el)return;const h=sideHtml();if(el.__h!==h){el.innerHTML=h;el.__h=h}}
@@ -4114,7 +4102,7 @@ function renderHome(){
   if(!S.col)S.col=new Set(["man"]);
   if(S.hist===undefined){S.hist=null;loadHist()}
   const d=curDisk(),used=d?d.used:0;
-  let h=`<div class="crumb"><span>Sistema</span><i>›</i>ClearSpace</div>`;
+  let h=`<div class="crumb"><span>Sistema</span><i>›</i>Linux Clean Space</div>`;
   if(S.last&&Date.now()-S.last.t<10300)h+=`<div class="banner done" role="status" style="--el:-${((Date.now()-S.last.t)/1000).toFixed(2)}s"><span class="bck">✓</span><span>${S.dry?"Simulação: eu liberaria ":"Liberei "}${fmt(S.last.freed)}${S.last.note?` <span class="mut" style="font-weight:400">· ${esc(S.last.note)}</span>`:""}${S.last.errs.length?` <span class="err" style="font-weight:400">· ${esc(S.last.errs.join(" · "))}</span>`:""}</span><i class="bbar"></i></div>`;
   if(S.disks.length>1)h+=`<div class="chips">${S.disks.map(x=>`<button class="chip${x.mount===S.disk?" on":""}" data-a="disk" data-v="${esc(x.mount)}">${esc(x.label)}</button>`).join("")}</div>`;
   if(d){
@@ -4455,9 +4443,14 @@ function dupsView(){
 let scanTimer=null;
 async function scanPoll(){
   clearTimeout(scanTimer);let st;try{st=await api("/api/scan/status")}catch(e){return}
-  const prev=S.scan.state;S.scan=st;
+  S.scan=st;
   if(st.state==="running")scanTimer=setTimeout(scanPoll,1000);
-  else if(st.state==="done"&&prev==="running"){if(await loadResult(st.scope))S.rview="result"}
+  else if(st.state==="done"){
+    // Carrega o resultado mesmo quando a verificação termina antes do primeiro poll.
+    if(S.rview!=="result"||!S.result||S.result.scope!==st.scope){
+      if(await loadResult(st.scope))S.rview="result";
+    }
+  }
   if(S.view==="scan")renderScan();
 }
 
@@ -4628,20 +4621,20 @@ function dupSelect(keepOldest){
 function renderSettings(){
   let h=`<div class="crumb"><span>Sistema</span><i>›</i>Configurações</div>`;
   h+=`<h3>Aplicativos</h3><div class="card"><div class="top" style="align-items:center"><span class="nm" style="font-size:14.5px;font-weight:600">Considerar aplicativo sem uso após</span><select class="sel" id="dayscfg">${[30,60,90,180,365].map(n=>`<option value="${n}"${n===S.cfg.dias_sem_uso?" selected":""}>${n} dias</option>`).join("")}</select></div><div class="desc" style="margin-top:6px">Define quando um app entra no filtro "Não usados recentemente".</div><div class="tip" style="margin-top:10px">O último uso é estimado a partir de atalhos, histórico do terminal e arquivos na pasta pessoal. Apps em segundo plano podem parecer ativos.</div></div>`;
-  h+=`<h3>Dados</h3><div class="card"><div class="top" style="align-items:center"><span class="nm" style="font-size:14.5px;font-weight:600">Configurações e históricos</span><button class="btn" data-a="opendata">Abrir pasta</button></div><div class="desc" style="margin-top:6px">Armazenados em <code>~/.local/share/cachy-storage</code> (somente seu usuário). Remover essa pasta restaura o padrão.</div></div>`;
+  h+=`<h3>Dados</h3><div class="card"><div class="top" style="align-items:center"><span class="nm" style="font-size:14.5px;font-weight:600">Configurações e históricos</span><button class="btn" data-a="opendata">Abrir pasta</button></div><div class="desc" style="margin-top:6px">Armazenados em <code>~/.local/share/linux-clean-space</code> (somente seu usuário). Remover essa pasta restaura o padrão.</div></div>`;
   h+=`<div class="savebar"><button class="btn pri" data-a="savecfg">Salvar configurações</button>${S.cfgMsg?`<span class="mut small" role="status">${esc(S.cfgMsg)}</span>`:""}</div>`;
-  h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar ClearSpace</span><button class="btn danger" data-a="selfuninstall">Desinstalar…</button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div></div>`;
+  h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar Linux Clean Space</span><button class="btn danger" data-a="selfuninstall">Desinstalar…</button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div></div>`;
   h+=`<h3>Sobre</h3><div class="card about">
   <div class="about-hero">
     <div class="about-mark">${svg("disk")}</div>
     <div class="about-head">
-      <div class="about-title">ClearSpace <span class="badge">v${esc(VERSAO)}</span></div>
+      <div class="about-title">Linux Clean Space <span class="badge">v${esc(VERSAO)}</span></div>
       <div class="about-tag">Espaço, limpeza e saúde do disco — em português, para Linux.</div>
       <div class="about-credit">Criado por <b>${esc(AUTOR)}</b> <svg class="flag" viewBox="0 0 20 14" width="18" height="13" role="img" aria-label="Brasil" style="vertical-align:-2px;border-radius:2px"><title>Brasil</title><rect width="20" height="14" fill="#009c3b"/><path d="M10 1.2L18.4 7L10 12.8L1.6 7Z" fill="#ffdf00"/><circle cx="10" cy="7" r="3.2" fill="#002776"/></svg>, com o uso de <b>inteligência artificial (Claude IA)</b> no desenvolvimento.</div>
     </div>
   </div>
   <div class="about-body">
-    <p class="about-lead">O ClearSpace reúne em um só lugar o que você precisa para entender e cuidar do seu disco: <b>quanto espaço cada pasta ocupa</b>, quais arquivos são grandes, antigos ou duplicados, o que pode ser limpo com segurança e como está a saúde do HD ou SSD.</p>
+    <p class="about-lead">O Linux Clean Space reúne em um só lugar o que você precisa para entender e cuidar do seu disco: <b>quanto espaço cada pasta ocupa</b>, quais arquivos são grandes, antigos ou duplicados, o que pode ser limpo com segurança e como está a saúde do HD ou SSD.</p>
     <div class="about-feats">
       <div class="afeat"><div class="afi">${svg("home")}</div><div><b>Visão do espaço</b><span>Pastas, categorias e gráficos para saber onde o disco está sendo usado.</span></div></div>
       <div class="afeat"><div class="afi">${svg("trash")}</div><div><b>Limpeza segura</b><span>Caches, temporários e lixeira, sempre com confirmação.</span></div></div>
@@ -4653,7 +4646,7 @@ function renderSettings(){
     <div class="about-free"><div class="afree-ic">${svg("shield")}</div><div><b>Gratuito, para usar e modificar.</b> Use, estude e adapte o projeto como quiser. É um projeto brasileiro, feito para o Brasil e para a comunidade Linux — sem anúncios, sem conta e sem enviar seus dados para fora do PC.</div></div>
     <div class="about-terms"><b>Termos de uso</b>Fornecido “como está”, sem garantias. A limpeza é definitiva: confira sempre a lista antes de confirmar e mantenha backup dos seus arquivos. Você é responsável pelo que escolher remover.${S.dry?`<br><span class="err">Modo simulação ativo: nenhuma remoção real será feita.</span>`:""}</div>
   </div>
-  <div class="about-foot"><span>Dados do app: <code>~/.local/share/cachy-storage</code></span><span>Histórico de limpezas zerado a cada reinício do PC.</span></div>
+  <div class="about-foot"><span>Dados do app: <code>~/.local/share/linux-clean-space</code></span><span>Histórico de limpezas zerado a cada reinício do PC.</span></div>
 </div>`;
   $("#app").innerHTML=h;
 }
@@ -4791,7 +4784,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="fk"){S.fk=v;renderApps()}
   else if(a==="uninstall"){const r=S.rows[+v];if(!r||r.lock)return;startUninstall(r)}
   else if(a==="confirmuninstall"){runUninstall()}
-  else if(a==="selfuninstall"){modal(`<h4>Desinstalar o ClearSpace?</h4><div class="mut" style="margin-bottom:12px">Vai remover o atalho do menu de aplicativos, o programa instalado e as configurações e resultados salvos do aplicativo. Nenhum arquivo seu é apagado. O aplicativo será fechado em seguida.${S.dry?" Modo simulação: nada será removido.":""}</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmselfuninstall">Desinstalar</button></div>`)}
+  else if(a==="selfuninstall"){modal(`<h4>Desinstalar o Linux Clean Space?</h4><div class="mut" style="margin-bottom:12px">Vai remover o atalho do menu de aplicativos, o programa instalado e as configurações e resultados salvos do aplicativo. Nenhum arquivo seu é apagado. O aplicativo será fechado em seguida.${S.dry?" Modo simulação: nada será removido.":""}</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmselfuninstall">Desinstalar</button></div>`)}
   else if(a==="confirmselfuninstall"){modal(`<h4>Desinstalando...</h4><div class="mut"><span class="spin"></span> Aguarde.</div>`);let r={};try{r=await post("/api/self-uninstall",{})}catch(e){}
     modal(r&&r.ok?`<h4 class="ok">✓ ${r.dry?"Simulação concluída":"Desinstalado"}</h4><div class="mut">${r.dry?"Modo simulação: nada foi removido.":"O aplicativo vai fechar sozinho. Se a janela continuar aberta, pode fechá-la."}</div>${r.dry?`<div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`:""}`:`<h4 class="err">Não foi possível desinstalar</h4><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}
   else if(a==="scope"){S.scope=v;S.scanErr="";renderScan()}
@@ -4870,7 +4863,7 @@ def abrir_janela_chromium(url):
     exe = next((shutil.which(n) for n in NAVEGADORES_CHROMIUM if shutil.which(n)), None)
     if not exe:
         return None
-    perfil = HOME / ".local/share/cachy-storage/chromium"
+    perfil = DATA_DIR / "chromium"
     perfil.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     try:
@@ -4895,8 +4888,12 @@ def esperar(thread, srv, usar_vigia):
 # ======================================================================
 # instalar / desinstalar no menu de aplicativos
 # ======================================================================
-BIN_DEST = HOME / ".local/bin/armazenamento"
-DESKTOP_DEST = HOME / ".local/share/applications/cachy-storage.desktop"
+BIN_DEST = HOME / ".local/bin/linux-clean-space"
+DESKTOP_DEST = HOME / ".local/share/applications/linux-clean-space.desktop"
+# Caminhos da identidade antiga, usados apenas para limpeza na desinstalação.
+BIN_ANTIGO = HOME / ".local/bin/armazenamento"
+DESKTOP_ANTIGO = HOME / ".local/share/applications/cachy-storage.desktop"
+DATA_DIR_ANTIGO = HOME / ".local/share/cachy-storage"
 
 
 def instalar():
@@ -4925,29 +4922,46 @@ def instalar():
     DESKTOP_DEST.write_text(
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=ClearSpace\n"
-        "Comment=Storage manager for Linux\n"
+        "Name=Linux Clean Space\n"
+        "Name[pt_BR]=Linux Clean Space\n"
+        "GenericName=Storage manager\n"
+        "GenericName[pt_BR]=Gerenciador de armazenamento\n"
+        "Comment=Analyze disk usage and clean safe caches\n"
+        "Comment[pt_BR]=Analise o uso do disco e limpe caches com segurança\n"
         f"Exec={exec_cmd}\n"
-        "Icon=clearspace\n"
+        "Icon=linux-clean-space\n"
         "Terminal=false\n"
-        "Categories=System;Utility;\n"
-        "StartupNotify=true\n",
+        "Categories=System;\n"
+        "Keywords=storage;disk;cleanup;space;manager;linux;armazenamento;limpeza;\n"
+        "StartupNotify=true\n"
+        "StartupWMClass=linux-clean-space\n",
         encoding="utf-8")
     if tem("update-desktop-database"):
         run(["update-desktop-database", str(DESKTOP_DEST.parent)])
     print(f"Instalado!\n  programa: {BIN_DEST}\n  atalho:   {DESKTOP_DEST}")
-    print("Procure por 'ClearSpace' no menu de aplicativos (pode levar alguns segundos para aparecer).")
+    print("Procure por 'Linux Clean Space' no menu de aplicativos (pode levar alguns segundos para aparecer).")
     print("Para fixar na barra de tarefas: clique com o botão direito no item do menu > Fixar.")
 
 
 def desinstalar():
-    for p in (BIN_DEST, BIN_DEST.parent / "armazenamento.py", DESKTOP_DEST, ICON_DEST):
+    for p in (BIN_DEST, BIN_DEST.parent / "armazenamento.py", DESKTOP_DEST, ICON_DEST,
+              BIN_ANTIGO, BIN_ANTIGO.parent / "armazenamento.py", DESKTOP_ANTIGO):
         try:
             p.unlink()
             print(f"Removido: {p}")
         except FileNotFoundError:
             pass
-    shutil.rmtree(HOME / ".local/share/cachy-storage", ignore_errors=True)
+    for cache in BIN_DEST.parent.glob("__pycache__/armazenamento.*.pyc"):
+        try:
+            cache.unlink()
+        except OSError:
+            pass
+    shutil.rmtree(DATA_DIR, ignore_errors=True)
+    shutil.rmtree(DATA_DIR_ANTIGO, ignore_errors=True)
+    if tem("update-desktop-database"):
+        run(["update-desktop-database", str(DESKTOP_DEST.parent)])
+    if tem("gtk-update-icon-cache"):
+        run(["gtk-update-icon-cache", "-f", "-t", str(ICON_DEST.parents[2])])
     print("Pronto.")
 
 
@@ -5034,7 +5048,7 @@ def _run_server(args):
 
 def main():
     global PORT, DRY, KEEP_ALIVE, CATS, PASTAS
-    ap = argparse.ArgumentParser(description="ClearSpace — Storage manager for Linux")
+    ap = argparse.ArgumentParser(description="Linux Clean Space — Storage manager for Linux")
     ap.add_argument("--no-browser", action="store_true", help="não abre nada, só imprime o endereço")
     ap.add_argument("--dry-run", action="store_true", help="limpar só simula")
     ap.add_argument("--keep-alive", action="store_true", help="não encerra ao fechar a janela/aba")
@@ -5044,7 +5058,7 @@ def main():
     ap.add_argument("--versao", action="store_true", help="mostra a versão e sai")
     args = ap.parse_args()
     if args.versao:
-        print(f"ClearSpace {VERSAO}")
+        print(f"Linux Clean Space {VERSAO}")
         return 0
     if args.instalar:
         return instalar()
@@ -5056,9 +5070,9 @@ def main():
     if not trava:
         url = existente.get("url") if isinstance(existente, dict) else ""
         if url:
-            print(f"O ClearSpace já está aberto em: {url}")
+            print(f"O Linux Clean Space já está aberto em: {url}")
         else:
-            print("O ClearSpace já está em execução.")
+            print("O Linux Clean Space já está em execução.")
         return 0
 
     try:
@@ -5068,7 +5082,7 @@ def main():
         vigia_ativo = not KEEP_ALIVE
 
         if args.no_browser:
-            print(f"ClearSpace rodando em: {url}\nCtrl+C para encerrar.", flush=True)
+            print(f"Linux Clean Space rodando em: {url}\nCtrl+C para encerrar.", flush=True)
             esperar(servidor, srv, vigia_ativo)
         else:
             # Modo compatibilidade: abre no navegador padrão (para uso sem PyWebView)

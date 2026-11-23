@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
-Entry point nativo PyWebView para ClearSpace.
-Preserva o backend existente em armazenamento.py inalterado.
+Entry point nativo PyWebView para Linux Clean Space.
+
+Cuida da janela nativa, da linha de comando e da instância única; o backend e
+a interface local ficam em armazenamento.py.
 """
 import argparse
 import sys
@@ -9,18 +11,20 @@ import os
 import threading
 import time
 from pathlib import Path
-import webbrowser
+
+# Identidade do aplicativo no ambiente gráfico (WM_CLASS / app id).
+try:
+    import gi
+    from gi.repository import GLib
+    GLib.set_prgname("linux-clean-space")
+    GLib.set_application_name("Linux Clean Space")
+except Exception:
+    pass
 
 
 # Adiciona o diretório do script ao path para importar armazenamento
 script_dir = Path(__file__).parent.absolute()
 sys.path.insert(0, str(script_dir))
-
-# Fallback para ambiente de desenvolvimento: se não achou armazenamento.py aqui, tenta na pasta do projeto
-if not Path(script_dir / "armazenamento.py").exists():
-    dev_path = Path("/home/mateus/armazenamento-work/")
-    if dev_path.exists():
-        sys.path.insert(0, str(dev_path))
 
 # Importa o backend existente
 import armazenamento as backend
@@ -95,7 +99,7 @@ def _icone_janela():
 def main():
     global _window_ref
 
-    parser = argparse.ArgumentParser(description="ClearSpace — Storage manager for Linux")
+    parser = argparse.ArgumentParser(description="Linux Clean Space — Storage manager for Linux")
     parser.add_argument("--no-browser", action="store_true", help="não abre janela, só imprime o endereço")
     parser.add_argument("--dry-run", action="store_true", help="limpar só simula")
     parser.add_argument("--keep-alive", action="store_true", help="não encerra ao fechar a janela")
@@ -141,13 +145,16 @@ def main():
         PORT = srv.server_address[1]
 
         if args.no_browser:
-            print(f"ClearSpace rodando em: {url}\nCtrl+C para encerrar.", flush=True)
+            print(f"Linux Clean Space rodando em: {url}\nCtrl+C para encerrar.", flush=True)
             try:
                 while True:
                     time.sleep(1)
             except KeyboardInterrupt:
                 pass
         else:
+            # O projeto usa GTK/WebKitGTK; evita a tentativa (e o ruído) do
+            # backend Qt em sessões KDE.
+            os.environ.setdefault("PYWEBVIEW_GUI", "gtk")
             # Cria janela nativa PyWebView
             import webview
             window = webview.create_window(
@@ -198,6 +205,14 @@ def main():
                 storage_path=str(backend.DATA_DIR),
                 icon=_icone_janela(),
             )
+            if args.keep_alive:
+                print(f"Janela fechada. Servidor ainda ativo em: {url}\nCtrl+C para encerrar.",
+                      flush=True)
+                try:
+                    while True:
+                        time.sleep(1)
+                except KeyboardInterrupt:
+                    pass
 
         return 0
 

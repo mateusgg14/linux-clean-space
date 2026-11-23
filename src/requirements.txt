@@ -1,2 +1,4 @@
-pywebview[gtk]>=5.0
-pyinstaller>=6.0
+# Runtime Python dependency for the native window.
+# PyGObject, GTK 3 and WebKitGTK 4.1 are native system packages and are not
+# installed by pip. See docs/installation/ for the package names per distro.
+pywebview>=5.0
