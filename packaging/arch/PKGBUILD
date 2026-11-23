@@ -6,19 +6,20 @@ pkgdesc="Storage manager and safe cleaner for Linux (local PyWebView interface)"
 arch=('any')
 url="https://github.com/mateusgg14/linux-clean-space"
 license=('MIT')
-depends=('python' 'python-gobject' 'gtk3' 'webkit2gtk-4.1' 'python-pywebview')
+depends=('python' 'python-gobject' 'gtk3' 'webkit2gtk-4.1' 'python-pywebview' 'util-linux')
 optdepends=(
   'pacman-contrib: limpeza segura do cache do pacman'
   'flatpak: gerenciamento e limpeza de aplicativos Flatpak'
   'smartmontools: verificação SMART e testes de disco'
   'btrfs-progs: informações de volumes Btrfs'
+  'e2fsprogs: formatação ext4 e verificação de blocos defeituosos'
   'polkit: autorização gráfica via pkexec'
 )
 install="$pkgname.install"
 
 source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
 # Preenchido pelo script de release depois de gerar o tarball de fontes.
-sha256sums=('61a7f276322b5837a3431650d73c88efcaec5057477a2a89e0ba973f9f8967bf')
+sha256sums=('efb50358b4792fa2b7a3655118f80aeba8913a283a3ae986897881e6e88affc8')
 
 package() {
   cd "$srcdir/$pkgname-$pkgver"

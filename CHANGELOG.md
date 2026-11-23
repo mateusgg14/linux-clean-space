@@ -31,6 +31,8 @@ First official release under the **Linux Clean Space** name.
   disks.
 - Disk health area with SMART data, read-only surface tests, disk self-tests and
   an explicitly destructive bad-block isolation operation.
+- Bad-block isolation history tied to the new ext4 filesystem UUID, with clear
+  verification status and warnings when detected and mapped block counts differ.
 - Btrfs/Snapper summary with snapshot count and dates.
 - Settings for the unused-application threshold (30, 60, 90, 180 or 365 days),
   plus a data-folder shortcut and self-uninstall.
@@ -41,8 +43,9 @@ First official release under the **Linux Clean Space** name.
   is postponed while a scan or disk operation is running.
 - Packaging for Arch Linux/CachyOS (`PKGBUILD`), Debian/Ubuntu (`.deb` build
   script) and a portable AppImage, plus shared desktop and AppStream metadata.
-- Automated test suite with 18 tests covering path safety, cleanup, the HTTP
-  API, authentication, configuration, self-install and uninstall.
+- Automated test suite with 28 tests covering path safety, cleanup, the HTTP
+  API, authentication, configuration, self-install, uninstall and simulated
+  bad-block isolation flows.
 - Portuguese and English READMEs, installation guides, user manual,
   architecture notes, testing report and third-party notices.
 
@@ -65,6 +68,11 @@ First official release under the **Linux Clean Space** name.
 
 ### Fixed
 
+- Bad-block isolation is restricted to mechanical hard drives; SSD, NVMe and
+  removable flash media are rejected because filesystem bad-block mapping is not
+  an appropriate repair mechanism for those devices.
+- A failed `dumpe2fs` verification is no longer reported as if no bad blocks were
+  found, and an isolation is not remembered as verified unless both counts match.
 - Fast deep scans could finish before the first status poll and leave the result
   screen empty.
 - The close guard reported an operation in progress after a scan had already
@@ -95,7 +103,8 @@ First official release under the **Linux Clean Space** name.
 - SMART attributes depend on the disk, controller and `smartmontools`; some
   devices expose only part of the data.
 - Bad-block isolation formats a partition and must be used only as a last
-  resort, with a backup.
+  resort, with a backup. It is intended only for mechanical hard drives; it does
+  not repair the physical disk and a failing drive should be replaced.
 - The AppImage bundles the application and pywebview but relies on the system
   Python, PyGObject, GTK 3 and WebKitGTK 4.1.
 - There is no automatic updater.

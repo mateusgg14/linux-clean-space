@@ -32,7 +32,7 @@ python3 -m unittest discover -s tests -v
 Resultado em 2026-11-23:
 
 ```text
-Ran 18 tests in 0.937s
+Ran 28 tests in 0.914s
 
 OK
 ```
@@ -40,7 +40,12 @@ OK
 Os testes redirecionam `HOME` para um diretório temporário antes de importar o
 backend. Nenhum deles lê ou apaga arquivos reais do usuário.
 
-### `tests/test_backend.py` — 9 testes
+A revisão de isolamento adicionou testes simulados para registro por UUID,
+bloqueio de mídias flash, contagens verificadas/divergentes e falhas/cancelamento.
+Nenhum teste executa `mkfs.ext4` ou altera uma partição real. A interface da
+revisão ainda precisa de uma validação manual após a reconstrução dos pacotes.
+
+### `tests/test_backend.py` — 19 testes
 
 | Teste | O que verifica |
 |---|---|
@@ -53,6 +58,7 @@ backend. Nenhum deles lê ou apaga arquivos reais do usuário.
 | `test_real_cleanup_deletes_only_regenerable_test_file` | Uma limpeza real remove somente o arquivo de teste dentro de `$HOME` temporário. |
 | `test_roundtrip_and_permissions` | Configuração grava/lê corretamente, com `config.json` em `0600` e a pasta em `0700`; valor inválido é ignorado. |
 | `test_old_data_directory_is_not_used_for_new_data` | O diretório novo é `~/.local/share/linux-clean-space`, não o antigo `cachy-storage`. |
+| `IsolationRegistryTests` e `IsolationFlowTests` | Registro por UUID, invalidação após reformatação, bloqueio de SSD/NVMe/cartão, sucesso verificado, falha de verificação, contagens divergentes, erro e cancelamento. |
 
 ### `tests/test_http.py` — 9 testes
 

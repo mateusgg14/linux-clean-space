@@ -2851,6 +2851,36 @@ RE_PART = r"sd[a-z]+[0-9]+|vd[a-z]+[0-9]+|nvme[0-9]+n[0-9]+p[0-9]+|mmcblk[0-9]+p
 MONTAGENS_PROTEGIDAS = ("/", "/home", "/boot", "/boot/efi", "/efi", "/usr", "/var", "/etc", "/opt", "/srv", "/root", "/nix")
 
 
+ISO_REG = DATA_DIR / "isolamentos.json"
+
+
+def iso_registro():
+    """Isolamentos já concluídos, indexados pelo UUID do ext4 criado pelo mkfs."""
+    d = _ler_json(ISO_REG, {})
+    return d if isinstance(d, dict) else {}
+
+
+def _uuid_fs(part):
+    for _ in range(6):  # o udev pode demorar um instante para enxergar o sistema de arquivos novo
+        u = (run(["lsblk", "-dno", "UUID", part], 10) or "").strip()
+        if u:
+            return u
+        time.sleep(0.5)
+    return ""
+
+
+def iso_registrar(part, nome, mapeados, encontrados):
+    """Guarda que a partição foi isolada. A chave é o UUID do ext4 novo: se alguém reformatar a
+    partição depois, o UUID muda e o registro deixa de valer sozinho."""
+    uuid = _uuid_fs(part)
+    if not uuid:
+        return
+    reg = iso_registro()
+    reg[uuid] = {"quando": datetime.now().isoformat(timespec="seconds"), "nome": nome,
+                 "mapeados": mapeados, "encontrados": encontrados}
+    _gravar_json(ISO_REG, reg)
+
+
 def hd_diagnostico(st):
     """Decide se mostra o painel de isolamento e com que gravidade. None = disco saudável (nada a mostrar)."""
     sm = st.get("smart") or {}
@@ -2878,6 +2908,11 @@ def hd_diagnostico(st):
     grave = bool(motivos)
     dados = {"nivel": "grave" if grave else "leve", "bad": bad, "grupos": grupos, "pend": pend, "offl": offl,
              "realoc": realoc, "motivos": motivos, "ssd": bool(n.get("ssd")), "inicio_gb": None}
+    try:  # partições deste disco que já foram isoladas (o app lembra, mesmo com SMART igual)
+        dados["isoladas"] = [{**x["isolada"], "nome": x["nome"]} for x in hd_particoes(st.get("dev") or "")
+                             if isinstance(x.get("isolada"), dict)]
+    except Exception:  # noqa: BLE001
+        dados["isoladas"] = []
     # falhas só no começo do disco (e varredura completa): sugere pular os primeiros X GB no particionamento
     cell = st.get("cell", 0)
     if bad and st.get("state") == "done" and st.get("mode") == "deep" and nc and cell:
@@ -2892,15 +2927,17 @@ def hd_particoes(dev):
     if not any(x["dev"] == dev for x in hd_listar()):
         return []
     try:
-        j = json.loads(run(["lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,FSTYPE,LABEL,TYPE,MOUNTPOINTS", dev], 15) or "{}")
+        j = json.loads(run(["lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,FSTYPE,LABEL,TYPE,MOUNTPOINTS,UUID", dev], 15) or "{}")
     except ValueError:
         return []
     swaps = set()
     try:
-        swaps = {ln.split()[0] for ln in open("/proc/swaps").read().splitlines()[1:] if ln.strip()}
+        with open("/proc/swaps", encoding="utf-8") as f:
+            swaps = {ln.split()[0] for ln in f.read().splitlines()[1:] if ln.strip()}
     except OSError:
         pass
     out = []
+    reg = iso_registro()
     for disco in j.get("blockdevices", []):
         for f in disco.get("children") or []:
             nome = f.get("name", "")
@@ -2916,7 +2953,8 @@ def hd_particoes(dev):
                 motivo = "está em uso por outro dispositivo (LVM/RAID/criptografia)"
             out.append({"dev": f.get("path") or "/dev/" + nome, "nome": nome, "size": int(f.get("size") or 0),
                         "fs": f.get("fstype") or "", "label": f.get("label") or "", "mounts": mps,
-                        "bloqueada": bool(motivo), "motivo": motivo})
+                        "bloqueada": bool(motivo), "motivo": motivo,
+                        "isolada": reg.get(f.get("uuid") or "") if f.get("uuid") else None})
     return out
 
 
@@ -2992,9 +3030,11 @@ if rc != 0:
     fim('mkfs.ext4 falhou (codigo %%d). Ultima saida: %%s' %% (rc, re.sub(r'\s+', ' ', acc)[-160:]), 5)
 try:
     r = subprocess.run(['dumpe2fs', '-b', part], capture_output=True, text=True, env=env, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError('dumpe2fs falhou')
     print('B %%d' %% len([x for x in r.stdout.split() if x.isdigit()]), flush=True)
 except Exception:
-    pass
+    print('N', flush=True)  # não foi possível conferir a lista gravada no sistema de arquivos
 print('D', flush=True)
 """ % (repr(MONTAGENS_PROTEGIDAS), RE_PART)
 
@@ -3025,6 +3065,9 @@ def _iso_worker(part, label):
                 elif ln.startswith("B "):
                     with ISO_LOCK:
                         ISO["mapeados"] = int(ln[2:])
+                elif ln == "N":
+                    with ISO_LOCK:
+                        ISO["sem_verificacao"] = True
                 elif ln.startswith("E "):
                     with ISO_LOCK:
                         ISO["erro"] = ln[2:]
@@ -3036,6 +3079,18 @@ def _iso_worker(part, label):
             except (ValueError, IndexError):
                 continue
         rc = p.wait()
+        with ISO_LOCK:
+            snap = dict(ISO)
+            # Só memoriza como isolado quando a lista foi lida e as contagens coincidem.
+            ok = (not (ISO.get("cancelado") or rc in (126, 127) or ISO.get("erro") or rc != 0)
+                  and not snap.get("sem_verificacao")
+                  and snap.get("mapeados") is not None
+                  and snap.get("mapeados") == snap.get("errs", 0))
+        if ok:
+            try:
+                iso_registrar(part, snap.get("nome", ""), snap.get("mapeados"), snap.get("errs", 0))
+            except Exception:  # noqa: BLE001  (o registro é só informativo; não pode derrubar o resultado)
+                pass
         with ISO_LOCK:
             if ISO.get("cancelado"):
                 ISO["state"] = "cancelled"
@@ -3059,9 +3114,18 @@ def iso_iniciar(part, confirmacao):
     for t in ("pkexec", "mkfs.ext4", "badblocks"):
         if not tem(t):
             return {"ok": False, "error": f"{t} não encontrado (pacote polkit/e2fsprogs)."}
-    pt = next((x for d in hd_listar() for x in hd_particoes(d["dev"]) if x["dev"] == part), None)
+    pt, tipo = None, ""
+    for d in hd_listar():
+        pt = next((x for x in hd_particoes(d["dev"]) if x["dev"] == part), None)
+        if pt:
+            tipo = d["tipo"]
+            break
     if not pt:
         return {"ok": False, "error": "Partição inválida."}
+    if tipo != "HD":
+        return {"ok": False, "error": "O isolamento de blocos só vale para HD mecânico. Em SSD, NVMe, "
+                                      "pendrive e cartão o próprio controlador já troca as células ruins, "
+                                      "então formatar o disco não traria nenhum benefício."}
     if pt["bloqueada"]:
         return {"ok": False, "error": "Operação bloqueada: a partição " + pt["motivo"] + "."}
     if confirmacao != pt["nome"]:
@@ -3095,7 +3159,7 @@ def iso_status():
         if ISO.get("state", "idle") == "idle":
             return {"state": "idle"}
         d = dict(ISO)
-    return {k: d.get(k) for k in ("state", "dev", "nome", "size", "fase", "pct", "elapsed", "errs", "erro", "mapeados", "dry")} | \
+    return {k: d.get(k) for k in ("state", "dev", "nome", "size", "fase", "pct", "elapsed", "errs", "erro", "mapeados", "sem_verificacao", "dry")} | \
         {"t": round(time.monotonic() - d.get("t0", time.monotonic()))}
 
 
@@ -4462,15 +4526,19 @@ function hdIsoPanel(st){
   const g=st.diag;if(!g||st.state==="running")return "";
   const gr=g.nivel==="grave";
   let h=`<div class="card isop${gr?" grave":""}" style="margin-top:10px">`;
+  const iso=g.isoladas||[];
+  if(iso.length){
+    h+=`<div class="tipx">✓ ${iso.map(i=>`<b>${esc(i.nome)}</b> já teve os blocos defeituosos isolados em ${esc(new Date(i.quando).toLocaleDateString("pt-BR"))}${i.mapeados?` (${num(i.mapeados)} bloco(s) mapeado(s))`:""}`).join("; ")}. Os avisos abaixo continuam porque o disco ainda tem esses setores ruins; o sistema de arquivos apenas deixou de usá-los. Só refaça se aparecerem novos erros.</div>`;
+  }
   if(gr){
-    h+=`<div class="tt g">⚠ Disco bastante desgastado</div><p>Sinais encontrados: ${esc(g.motivos.join("; "))}. Não é recomendado confiar neste disco para arquivos importantes. <b>Faça backup imediato</b> do que ainda estiver nele.</p><p class="mut small" style="margin-top:6px">Se quiser usá-lo como secundário/temporário, você pode tentar isolar blocos defeituosos por sua conta e risco.</p>`;
+    h+=`<div class="tt g">⚠ Disco bastante desgastado</div><p>Sinais encontrados: ${esc(g.motivos.join("; "))}. Não é recomendado confiar neste disco para arquivos importantes. <b>Faça backup imediato</b> do que ainda estiver nele.</p>${g.ssd?"":`<p class="mut small" style="margin-top:6px">Se quiser usá-lo como secundário/temporário, você pode tentar isolar blocos defeituosos por sua conta e risco.</p>`}`;
   }else{
     const q=[];if(g.bad)q.push(num(g.bad)+" bloco(s) com falha na leitura");if(g.pend+g.offl)q.push(num(g.pend+g.offl)+" setor(es) pendente(s)");if(g.realoc)q.push(num(g.realoc)+" setor(es) já realocados");
-    h+=`<div class="tt l">● Setores defeituosos isolados detectados</div><p>${esc(q.join("; ")||"Poucos setores com problema foram detectados")}. Em alguns casos é possível mapear e isolar esses blocos para reduzir riscos no uso contínuo.</p>`;
+    h+=`<div class="tt l">● Setores defeituosos isolados detectados</div><p>${esc(q.join("; ")||"Poucos setores com problema foram detectados")}.${g.ssd?"":" Em alguns casos é possível mapear e isolar esses blocos para reduzir riscos no uso contínuo."}</p>`;
   }
   if(g.inicio_gb)h+=`<div class="tipx">💡 As falhas estão concentradas no início do disco. Ao particionar, considere deixar os primeiros <b>${g.inicio_gb} GB</b> sem partição.</div>`;
-  if(g.ssd)h+=`<div class="tipx">Este é um SSD/NVMe: o próprio firmware já gerencia setores ruins. Se os erros aumentarem, considere substituir o disco.</div>`;
-  h+=`<div style="margin-top:12px"><button class="btn${gr?"":" pri"}" data-a="hdiso">Isolar blocos defeituosos</button></div></div>`;
+  if(g.ssd)h+=`<div class="tipx">Este é um SSD/NVMe: o próprio controlador já troca as células ruins, então o isolamento de blocos não está disponível aqui e não traria benefício. Faça backup e, se os erros aumentarem, considere substituir o disco.</div></div>`;
+  else h+=`<div style="margin-top:12px"><button class="btn${gr||iso.length?"":" pri"}" data-a="hdiso">${iso.length?"Isolar novamente":"Isolar blocos defeituosos"}</button></div></div>`;
   return h;
 }
 const isoBusy=()=>S.iso&&S.iso.state==="running";
@@ -4480,6 +4548,14 @@ async function isoOpen(){
   const f=S.iso.parts.find(x=>!x.bloqueada);if(f)S.iso.sel=f.dev;
   isoModal();
 }
+function isoResumo(s){
+  const m=s.mapeados||0,e=s.errs||0;
+  if(s.dry)return "Simulação: nada foi alterado no disco.";
+  if(s.sem_verificacao)return `<b>Atenção:</b> não foi possível confirmar quantos blocos ruins foram gravados no sistema de arquivos. O teste encontrou <b>${num(e)}</b>. Confira com <code>sudo dumpe2fs -b ${esc(s.dev||"")}</code>.`;
+  if(!m&&!e)return "O teste não encontrou nenhum bloco ruim.";
+  if(m!==e)return `<b>Atenção:</b> o teste encontrou <b>${num(e)}</b> bloco(s) ruim(ns), mas o sistema de arquivos tem <b>${num(m)}</b> mapeado(s). Confira com <code>sudo dumpe2fs -b ${esc(s.dev||"")}</code>.`;
+  return `<b>${num(m)}</b> bloco(s) ruim(ns) foram mapeados e confirmados no sistema de arquivos.`;
+}
 function isoModal(){
   const o=S.iso;if(!o){modal("");return}
   let h="";
@@ -4488,7 +4564,8 @@ function isoModal(){
     h=`<h4>Isolar blocos defeituosos?</h4><div class="warnbox"><b>Isto APAGA todos os dados da partição escolhida.</b><ol><li>A partição será <b>formatada em ext4</b> e blocos ruins serão mapeados (<code style="display:inline;padding:1px 6px;margin:0">mkfs.ext4 -c</code>).</li><li>Ela será desmontada antes. Partições críticas em uso (<b>/</b>, <b>/home</b>, /boot...) ficam bloqueadas.</li><li>Será solicitada senha de administrador. O processo pode demorar muito em discos grandes.</li></ol></div>`;
     if(!o.parts.length)h+=`<div class="err">Este disco não tem partições. Crie uma partição e tente novamente.</div>`;
     else{
-      h+=`<div class="mut small mb8">Escolha a partição:</div>`+o.parts.map(x=>`<label class="pick${x.bloqueada?" off":""}"><input type="radio" name="isopart" data-a="isosel" data-v="${esc(x.dev)}" ${x.dev===o.sel?"checked":""} ${x.bloqueada?"disabled":""}><div class="mid"><div class="nm">${esc(x.nome)} · ${fmt(x.size)}${x.fs?" · "+esc(x.fs):""}${x.label?" · "+esc(x.label):""}</div><div class="${x.bloqueada?"err":"mut"} small">${x.bloqueada?"Bloqueada: "+esc(x.motivo):(x.mounts.length?"Montada em "+esc(x.mounts.join(", "))+" (será desmontada)":"Não montada")}</div></div></label>`).join("");
+      h+=`<div class="mut small mb8">Escolha a partição:</div>`+o.parts.map(x=>`<label class="pick${x.bloqueada?" off":""}"><input type="radio" name="isopart" data-a="isosel" data-v="${esc(x.dev)}" ${x.dev===o.sel?"checked":""} ${x.bloqueada?"disabled":""}><div class="mid"><div class="nm">${esc(x.nome)} · ${fmt(x.size)}${x.fs?" · "+esc(x.fs):""}${x.label?" · "+esc(x.label):""}${x.isolada?" · ✓ isolada em "+esc(new Date(x.isolada.quando).toLocaleDateString("pt-BR")):""}</div><div class="${x.bloqueada?"err":"mut"} small">${x.bloqueada?"Bloqueada: "+esc(x.motivo):(x.mounts.length?"Montada em "+esc(x.mounts.join(", "))+" (será desmontada)":"Não montada")}</div></div></label>`).join("");
+      if(p&&p.isolada)h+=`<div class="warnbox mt12">${esc(p.nome)} já foi isolada em ${esc(new Date(p.isolada.quando).toLocaleDateString("pt-BR"))}. Refazer apaga os dados de novo e só vale a pena se surgiram novos erros.</div>`;
       if(p)h+=`<label class="chk mt12"><input type="checkbox" data-a="isoack" ${o.ack?"checked":""}><span>Entendo que <b>todos os dados de ${esc(p.nome)} serão apagados</b> permanentemente.</span></label><div class="mut small mt8">Para confirmar, digite <b>${esc(p.nome)}</b>:</div><input type="text" id="isotype" autocomplete="off" spellcheck="false" value="${esc(o.typed)}">`;
     }
     h+=`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" id="isogo" data-a="isogo" ${ok?"":"disabled"}>Apagar e isolar blocos</button></div>`;
@@ -4497,7 +4574,7 @@ function isoModal(){
     h=`<h4>Isolando blocos em ${esc(o.nome)}...</h4><div class="mut small mb8"><span class="spin"></span> ${esc(s.fase||"Preparando...")}</div>${pct!=null?`<div class="bar big"><div class="seg" style="width:${pct}%;background:var(--acc)"></div></div><div class="row2"><span>${pct.toFixed(1)}%</span><span>${esc(s.elapsed||"")} decorridos</span></div>`:`<div class="mut small">Tempo decorrido: ${hms(s.t||0)}</div>`}<div class="mt8">Blocos ruins encontrados: <b>${num(s.errs||0)}</b></div><div class="tip mt10">Não desligue o computador nem desconecte o disco. Ao cancelar, a partição pode ficar sem sistema de arquivos.</div><div class="btns"><button class="btn" data-a="isocancel">Cancelar operação</button></div>`;
   }else if(o.state==="done"){
     const s=o.st||{};
-    h=`<h4 class="ok">✓ Concluído${s.dry?" (simulação)":""}</h4><div class="mut mb8">${esc(o.nome)} foi formatada em ext4. ${s.mapeados?`<b>${num(s.mapeados)}</b> bloco(s) ruim(ns) foram mapeados.`:"Nenhum bloco ruim precisou ser mapeado."}</div><div class="mut small">Monte a partição normalmente. Se erros continuarem aumentando, o disco pode estar degradando.</div><div class="btns"><button class="btn pri" data-a="closemodal">Fechar</button></div>`;
+    h=`<h4 class="ok">✓ Concluído${s.dry?" (simulação)":""}</h4><div class="mut mb8">${esc(o.nome)} foi formatada em ext4. ${isoResumo(s)}</div><div class="mut small">Monte a partição normalmente. Se erros continuarem aumentando, o disco pode estar degradando.</div><div class="btns"><button class="btn pri" data-a="closemodal">Fechar</button></div>`;
   }else if(o.state==="cancelled"){
     h=`<h4>Cancelado</h4><div class="mut">A operação foi interrompida. A partição ${esc(o.nome)} pode estar sem sistema de arquivos até ser formatada novamente.</div><div class="btns"><button class="btn" data-a="closemodal">Fechar</button></div>`;
   }else{

@@ -66,8 +66,11 @@ sistema:
 
 ```text
 python3 (>= 3.10), python3-webview (>= 5.0), python3-gi,
-gir1.2-gtk-3.0, gir1.2-webkit2-4.1
+gir1.2-gtk-3.0, gir1.2-webkit2-4.1, util-linux
 ```
+
+`e2fsprogs` e `policykit-1`/`polkitd` são recomendados para o recurso opcional
+e destrutivo de isolamento de blocos defeituosos (`mkfs.ext4`, `dumpe2fs` e `pkexec`).
 
 Para inspecionar sem instalar:
 

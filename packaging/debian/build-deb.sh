@@ -73,8 +73,8 @@ Priority: optional
 Architecture: all
 Maintainer: $MAINTAINER
 Installed-Size: $INSTALLED_SIZE
-Depends: python3 (>= 3.10), python3-webview (>= 5.0), python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1
-Recommends: flatpak, smartmontools, btrfs-progs, policykit-1 | polkitd
+Depends: python3 (>= 3.10), python3-webview (>= 5.0), python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, util-linux
+Recommends: flatpak, smartmontools, btrfs-progs, e2fsprogs, policykit-1 | polkitd
 Homepage: https://github.com/mateusgg14/linux-clean-space
 Description: storage manager and safe cleaner for Linux
  Linux Clean Space shows how much space each disk, folder and application
