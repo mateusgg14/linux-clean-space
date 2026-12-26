@@ -1,6 +1,6 @@
 # Maintainer: Mateus Bastos Santos <187395472+mateusgg14@users.noreply.github.com>
 pkgname=linux-clean-space
-pkgver=1.1.0
+pkgver=1.2.0
 pkgrel=1
 pkgdesc="Storage manager and safe cleaner for Linux (local PyWebView interface)"
 arch=('any')
@@ -26,6 +26,7 @@ package() {
 
   install -Dm755 src/main.py "$pkgdir/usr/share/$pkgname/main.py"
   install -Dm755 src/armazenamento.py "$pkgdir/usr/share/$pkgname/armazenamento.py"
+  install -Dm644 src/celular.py "$pkgdir/usr/share/$pkgname/celular.py"
   install -Dm644 src/requirements.txt "$pkgdir/usr/share/$pkgname/requirements.txt"
   install -Dm755 src/helper.py "$pkgdir/usr/lib/$pkgname/helper"
   cat > "$pkgdir/usr/lib/$pkgname/helper-hd" <<'EOF'

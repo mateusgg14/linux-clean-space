@@ -38,6 +38,7 @@ mkdir -p "$APPDIR/usr/bin" \
 # embutidos no AppImage; os testes privilegiados de disco ficam desativados nele.
 install -m755 "$REPO/src/main.py" "$APPDIR/usr/share/linux-clean-space/main.py"
 install -m755 "$REPO/src/armazenamento.py" "$APPDIR/usr/share/linux-clean-space/armazenamento.py"
+install -m644 "$REPO/src/celular.py" "$APPDIR/usr/share/linux-clean-space/celular.py"
 
 # Bundle pywebview and its pure-Python dependencies.
 python3 -m venv "$BUILD/venv"

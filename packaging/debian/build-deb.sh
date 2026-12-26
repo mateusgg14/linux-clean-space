@@ -27,6 +27,7 @@ mkdir -p "$ROOT/usr/bin" \
 # Application files
 install -Dm755 "$REPO/src/main.py" "$ROOT/usr/share/linux-clean-space/main.py"
 install -Dm755 "$REPO/src/armazenamento.py" "$ROOT/usr/share/linux-clean-space/armazenamento.py"
+install -Dm644 "$REPO/src/celular.py" "$ROOT/usr/share/linux-clean-space/celular.py"
 install -Dm755 "$REPO/src/helper.py" "$ROOT/usr/lib/linux-clean-space/helper"
 cat > "$ROOT/usr/lib/linux-clean-space/helper-hd" <<'EOF'
 #!/bin/sh
