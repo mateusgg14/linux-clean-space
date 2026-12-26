@@ -4310,9 +4310,262 @@ def hd_resumo_smart(d):
         itens.append(["Vida útil restante", f"{vida}%"])
     titulo = {"ok": "Saudável", "atencao": "Atenção", "risco": "Risco de falha"}[nivel]
     return {"ok": True, "nivel": nivel, "titulo": titulo, "avisos": avisos, "itens": itens,
-            "modelo": d.get("model_name", ""),
+            "modelo": d.get("model_name", ""), "temp_c": temp, "horas": horas,
+            "bad_sectors": (realoc or 0) + (pend or 0) + (offl or 0) if any(x is not None for x in (realoc, pend, offl)) else None,
             "num": {"passou": passou, "realoc": realoc or 0, "pend": pend or 0, "offl": offl or 0,
                     "merr": merr or 0, "ssd": bool(ssd)}}
+
+
+def _parse_udisks_kv(texto):
+    dados = {}
+    for ln in (texto or "").splitlines():
+        m = re.match(r"^\s+([A-Za-z0-9_]+):\s*(.*)$", ln)
+        if m:
+            k, v = m.group(1), m.group(2).strip()
+            if len(v) >= 2 and v[0] == "'" and v[-1] == "'":
+                v = v[1:-1]
+            dados[k] = v
+    return dados
+
+
+def _udisks_drive_info(d):
+    """Lê propriedades UDisks2 do disco sem precisar de root."""
+    if not tem("udisksctl"):
+        return {}
+    dev = d.get("dev", "")
+    nome = d.get("nome", "")
+    serial = (d.get("serial") or "").strip()
+    modelo = (d.get("modelo") or "").strip()
+
+    drive_id = ""
+    binfo = run(["udisksctl", "info", "-b", dev], 4)
+    m = re.search(r"Drive:\s+'(/org/freedesktop/UDisks2/drives/([^']+))'", binfo or "")
+    if m:
+        drive_id = m.group(2)
+
+    if not drive_id and tem("gdbus"):
+        intro = run(["gdbus", "introspect", "--system", "--dest", "org.freedesktop.UDisks2",
+                     "--object-path", "/org/freedesktop/UDisks2/drives"], 4)
+        nos = re.findall(r"node\s+([^\s{;]+)\s*\{", intro or "")
+        ctrl = re.sub(r"n\d+$", "", nome) if nome.startswith("nvme") else nome
+        for no in nos:
+            if serial and serial in no:
+                drive_id = no
+                break
+        if not drive_id:
+            for no in nos:
+                kv = _parse_udisks_kv(run(["udisksctl", "info", "-d", no], 4))
+                if serial and kv.get("Serial", "").strip() == serial:
+                    return kv
+                sk = kv.get("SortKey", "")
+                if ctrl and (sk.endswith("/" + ctrl) or sk.endswith(ctrl)):
+                    return kv
+                if modelo and kv.get("Model", "").strip() == modelo:
+                    return kv
+
+    if not drive_id:
+        return {}
+    return _parse_udisks_kv(run(["udisksctl", "info", "-d", drive_id], 4))
+
+
+def _sysfs_disk_info(d):
+    """Lê sensores e metadados básicos do disco via sysfs/hwmon sem privilégios."""
+    nome = d.get("nome", "")
+    out = {}
+    if not nome:
+        return out
+    try:
+        disc = Path(f"/sys/block/{nome}/queue/discard_max_bytes").read_text(encoding="utf-8").strip()
+        out["trim"] = int(disc) > 0
+    except (OSError, ValueError):
+        pass
+    for fw_p in (Path(f"/sys/block/{nome}/device/firmware_rev"), Path(f"/sys/block/{nome}/device/rev")):
+        try:
+            fw = fw_p.read_text(encoding="utf-8").strip()
+            if fw:
+                out["firmware"] = fw
+                break
+        except OSError:
+            pass
+    temp_globs = []
+    if nome.startswith("nvme"):
+        ctrl = re.sub(r"n\d+$", "", nome)
+        temp_globs.append(Path(f"/sys/class/nvme/{ctrl}"))
+    temp_globs.append(Path(f"/sys/block/{nome}/device"))
+    for base in temp_globs:
+        try:
+            for tp in sorted(base.glob("hwmon*/temp*_input")) + sorted(base.glob("hwmon/hwmon*/temp*_input")):
+                val = int(tp.read_text(encoding="utf-8").strip())
+                c = round(val / 1000)
+                if 5 <= c <= 115:
+                    out["temp_c"] = c
+                    break
+        except (OSError, ValueError):
+            continue
+        if "temp_c" in out:
+            break
+    return out
+
+
+def hd_smart_rapido(dev):
+    """Diagnóstico SMART e sensores sem privilégio (UDisks2 + sysfs/hwmon)."""
+    d = next((x for x in hd_listar() if x["dev"] == dev), None)
+    if not d:
+        return {"ok": False, "erro": "Disco inválido."}
+    ud = _udisks_drive_info(d)
+    sf = _sysfs_disk_info(d)
+
+    temp_c = None
+    if ud.get("SmartTemperature"):
+        try:
+            tk = float(ud["SmartTemperature"])
+            if 250.0 <= tk <= 400.0:
+                temp_c = round(tk - 273.15)
+        except ValueError:
+            pass
+    if temp_c is None and "temp_c" in sf:
+        temp_c = sf["temp_c"]
+
+    horas = None
+    if ud.get("SmartPowerOnHours"):
+        try:
+            h = int(float(ud["SmartPowerOnHours"]))
+            if h >= 0:
+                horas = h
+        except ValueError:
+            pass
+    elif ud.get("SmartPowerOnSeconds"):
+        try:
+            s = int(float(ud["SmartPowerOnSeconds"]))
+            if s >= 0:
+                horas = s // 3600
+        except ValueError:
+            pass
+
+    bad_sectors = None
+    if ud.get("SmartNumBadSectors") not in (None, "", "-1"):
+        try:
+            v = int(ud["SmartNumBadSectors"])
+            if v >= 0:
+                bad_sectors = v
+        except ValueError:
+            pass
+
+    attr_fail = 0
+    try:
+        attr_fail = max(0, int(ud.get("SmartNumAttributesFailing") or 0))
+    except ValueError:
+        pass
+    attr_past = 0
+    try:
+        attr_past = max(0, int(ud.get("SmartNumAttributesFailedInThePast") or 0))
+    except ValueError:
+        pass
+
+    crit_nvme = (ud.get("SmartCriticalWarning") or "").strip()
+    if crit_nvme.lower() in ("", "0", "none", "[]"):
+        crit_nvme = ""
+    smart_failing = ud.get("SmartFailing", "").lower() == "true"
+    selftest_raw = (ud.get("SmartSelftestStatus") or "").strip().lower()
+    selftest_map = {
+        "success": "Aprovado",
+        "inprogress": "Em andamento",
+        "aborted": "Cancelado",
+        "interrupted": "Interrompido",
+        "fatal": "Falha crítica",
+        "error_unknown": "Erro desconhecido",
+        "error_electrical": "Erro elétrico",
+        "error_servo": "Erro mecânico",
+        "error_read": "Erro de leitura",
+        "error_handling": "Erro de manuseio",
+    }
+    selftest_txt = selftest_map.get(selftest_raw, selftest_raw.capitalize() if selftest_raw else "")
+
+    firmware = (ud.get("Revision") or sf.get("firmware") or "").strip()
+    nvme_rev = (ud.get("NVMeRevision") or "").strip()
+    interface = f"NVMe {nvme_rev}" if nvme_rev else ((d.get("tran") or "").upper() or d.get("tipo", ""))
+    trim = sf.get("trim")
+    write_cache = ud.get("WriteCacheEnabled", "").lower()
+
+    tem_smart_ud = bool(
+        ud.get("SmartSupported", "").lower() == "true"
+        or nvme_rev
+        or ud.get("SmartUpdated")
+        or temp_c is not None
+        or horas is not None
+    )
+
+    ordem = {"ok": 0, "atencao": 1, "risco": 2}
+    nivel, avisos = "ok", []
+
+    def aviso(n, msg):
+        nonlocal nivel
+        avisos.append(msg)
+        if ordem[n] > ordem[nivel]:
+            nivel = n
+
+    if smart_failing or attr_fail > 0:
+        aviso("risco", "O autodiagnóstico SMART sinalizou falha. Faça backup dos dados importantes.")
+    if crit_nvme:
+        aviso("risco", f"O controlador NVMe emitiu um alerta crítico ({crit_nvme}).")
+    if bad_sectors and bad_sectors > 0:
+        aviso("atencao", f"{bad_sectors} setor(es) defeituoso(s) registrado(s) pelo disco.")
+    if attr_past > 0:
+        aviso("atencao", f"{attr_past} atributo(s) SMART já falharam anteriormente.")
+    if temp_c is not None and temp_c >= 65:
+        aviso("atencao", f"Temperatura elevada ({temp_c} °C). Verifique a ventilação do gabinete.")
+    if selftest_raw.startswith(("error", "fatal")):
+        aviso("risco", f"O último autoteste SMART reportou problema ({selftest_txt}).")
+
+    ssd = d.get("tipo") in ("SSD", "NVMe") or ud.get("RotationRate") == "0"
+    passou = False if (smart_failing or crit_nvme or attr_fail > 0) else (True if tem_smart_ud else None)
+
+    itens = []
+    if passou is not None:
+        itens.append(["Autodiagnóstico (SMART)", "Aprovado" if passou else "REPROVADO"])
+    if temp_c is not None:
+        itens.append(["Temperatura", f"{temp_c} °C"])
+    if horas is not None:
+        itens.append(["Tempo ligado", f"{horas:,} h (~{horas // 24} dias)".replace(",", ".")])
+    if bad_sectors is not None:
+        itens.append(["Setores defeituosos", str(bad_sectors)])
+    if selftest_txt:
+        itens.append(["Último autoteste", selftest_txt])
+    if interface:
+        itens.append(["Interface", interface])
+    if firmware:
+        itens.append(["Firmware", firmware])
+    if trim is not None and ssd:
+        itens.append(["TRIM (otimização SSD)", "Suportado" if trim else "Não suportado"])
+    if write_cache in ("true", "false"):
+        itens.append(["Cache de escrita", "Ativo" if write_cache == "true" else "Desativado"])
+
+    fonte = "UDisks2" if ud else ("sysfs" if sf else "lsblk")
+    titulo = {"ok": "Saudável", "atencao": "Atenção", "risco": "Risco de falha"}[nivel]
+    return {
+        "ok": bool(itens),
+        "nivel": nivel,
+        "titulo": titulo,
+        "avisos": avisos,
+        "itens": itens,
+        "modelo": ud.get("Model") or d.get("modelo", ""),
+        "fonte": fonte,
+        "temp_c": temp_c,
+        "horas": horas,
+        "bad_sectors": bad_sectors,
+        "selftest": selftest_txt,
+        "firmware": firmware,
+        "interface": interface,
+        "trim": trim,
+        "num": {
+            "passou": passou,
+            "realoc": bad_sectors or 0,
+            "pend": 0,
+            "offl": 0,
+            "merr": 1 if crit_nvme else 0,
+            "ssd": bool(ssd),
+        },
+    }
 
 
 def _hd_worker(dev, mode, cancel_file=None):
@@ -4927,7 +5180,26 @@ def smart_log(dev):
             _gravar_json(SMART_HIST, h[-500:])
         except OSError:
             pass
-    return {"ok": True, "items": itens, "historico": smart_historico(dev)}
+    return {"ok": True, "items": itens, "historico": smart_historico(dev), "smart": hd_resumo_smart(bruto)}
+
+
+def hd_verificar_smart(dev):
+    """Executa leitura SMART/sensores sem privilégio e salva no histórico do disco."""
+    d = next((x for x in hd_listar() if x["dev"] == dev), None)
+    if not d:
+        return {"ok": False, "error": "Disco inválido."}
+    sm = hd_smart_rapido(dev)
+    num = sm.get("num") or {}
+    bad = int(num.get("realoc") or 0) + int(num.get("pend") or 0) + int(num.get("offl") or 0) + int(num.get("merr") or 0)
+    st = {
+        "state": "done", "dev": dev, "nome": d["nome"], "tipo": d["tipo"], "modelo": sm.get("modelo") or d["modelo"],
+        "id": hd_chave(d), "mode": "smart", "size": d["size"], "nc": 0, "done": 0, "cell": 0, "cells": "",
+        "cols": HD_COLS, "bytes": 0, "vel": 0.0, "pos": 0, "bad": bad, "slow": 0, "t": 0, "erro": "",
+        "smart": sm,
+    }
+    if not DRY:
+        hd_salvar_resultado(st)
+    return {"ok": True, "dry": DRY, "smart": sm, "saved": hd_resultado_salvo(dev)}
 
 
 class H(BaseHTTPRequestHandler):
@@ -5092,6 +5364,8 @@ class H(BaseHTTPRequestHandler):
                 })
             if u.path == "/api/hd/status":
                 return self._send(200, hd_status(q.get("dev", [""])[0]))
+            if u.path == "/api/hd/health":
+                return self._send(200, hd_smart_rapido(q.get("dev", [""])[0]))
             if u.path == "/api/hd/parts":
                 return self._send(200, {"parts": hd_particoes(q.get("dev", [""])[0])})
             if u.path == "/api/hd/iso/status":
@@ -5272,6 +5546,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, smart_iniciar(str(corpo.get("dev", "")), str(corpo.get("tipo", ""))))
         if u.path == "/api/hd/selftest/log":
             return self._send(200, smart_log(str(corpo.get("dev", ""))))
+        if u.path == "/api/hd/check-smart":
+            return self._send(200, hd_verificar_smart(str(corpo.get("dev", ""))))
         if u.path == "/api/open-data":
             if tem("xdg-open"):
                 subprocess.Popen(["xdg-open", str(DATA_DIR)], stdout=subprocess.DEVNULL,
@@ -7302,6 +7578,22 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .mtile.light .mfoot{padding-top:6px;gap:6px}
 .mtile.light small{font-size:10.5px}
 .mtile.light .bv{padding:3px 8px;font-size:10.5px;border-radius:6px}
+.hd-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin:14px 0 12px}
+.hd-kpi{padding:11px 13px;border-radius:11px;background:var(--card2);border:1px solid var(--line)}
+.hd-kpi span{display:block;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.hd-kpi b{display:block;margin-top:4px;font-size:17px;font-weight:750;font-variant-numeric:tabular-nums;color:var(--fg)}
+.hd-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:650}
+.hd-pill svg{width:14px;height:14px;flex:none}
+.hd-pill.ok{background:var(--oks);color:var(--okfg);border:1px solid var(--okb)}
+.hd-pill.atencao{background:var(--warns);color:var(--warn);border:1px solid var(--warnb)}
+.hd-pill.risco{background:var(--errs);color:var(--errsfg);border:1px solid var(--errb)}
+.hd-setup{margin-top:12px;padding:12px 15px;border-radius:12px;background:var(--card);border:1px solid var(--line2);font-size:12.5px;color:var(--mut)}
+.hd-setup summary{cursor:pointer;font-weight:600;color:var(--fg);list-style:none;display:flex;align-items:center;gap:8px}
+.hd-setup summary::-webkit-details-marker{display:none}
+.hd-setup p{margin:8px 0 0;line-height:1.5}
+.hd-dis-why{margin-top:8px;font-size:11.5px;color:var(--mut);line-height:1.4}
+.danger-zone{margin-top:12px;padding:12px 15px;border-radius:12px;border:1px solid color-mix(in srgb,var(--err) 35%,var(--line));background:color-mix(in srgb,var(--err) 6%,var(--card))}
+.danger-zone summary{cursor:pointer;font-weight:650;color:var(--errsfg);font-size:13px}
 .app-item .app-item-size-inline{display:none;font-size:12px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
 .app-item .s{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;margin-top:6px;white-space:normal}
 .app-item .s .u{padding:3px 8px;border-radius:999px;font-size:10.5px;line-height:1.35}
@@ -7487,15 +7779,15 @@ details.un-sec .un-list{animation:dynRise .22s ease both}
 /* Barra lateral recolhível: só os símbolos, com botão para mostrar tudo */
 #side{transition:width .22s ease,padding .22s ease}
 #main{transition:margin-left .22s ease}
-.brandrow{display:flex;align-items:center;gap:4px}
-.brandrow .brand{flex:1;min-width:0}
+.brandrow{display:flex;align-items:center;gap:4px;min-height:46px;margin-bottom:10px}
+.brandrow .brand{flex:1;min-width:0;padding:6px 8px}
 .sidetoggle{flex:none;width:32px;height:32px;border:1px solid transparent;background:transparent;color:var(--mut);border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s,transform .22s ease}
 .sidetoggle:hover{background:var(--hover);color:var(--fg)}
 .sidetoggle svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 html[data-side="mini"]{--sw:64px}
-html[data-side="mini"] #side{padding:14px 8px}
-html[data-side="mini"] .brandrow{flex-direction:column;gap:8px}
-html[data-side="mini"] .brand{justify-content:center;padding:6px 0 2px}
+html[data-side="mini"] #side{padding:16px 8px}
+html[data-side="mini"] .brandrow{flex-direction:row;justify-content:center;min-height:46px;margin-bottom:10px}
+html[data-side="mini"] .brand{display:none}
 html[data-side="mini"] .brand span,html[data-side="mini"] .nsec,html[data-side="mini"] .nav .nt,html[data-side="mini"] .nav .nb{display:none}
 html[data-side="mini"] .nav{justify-content:center;padding:9px 0;min-height:38px}
 html[data-side="mini"] .nav .okd{position:absolute;top:6px;right:7px;margin:0}
@@ -7955,7 +8247,8 @@ Object.assign(I18N,{
 "Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"View: all pacman packages (apps + dependencies; does not add to Apps).",
 "Esvaziar tudo":"Empty all","Esvaziar selecionados":"Empty selected","Restaurar selecionados":"Restore selected","Buscar na lixeira...":"Search trash...","Ver caminho":"Show path","Ocultar caminho":"Hide path","Selecionar tudo":"Select all","Desmarcar tudo":"Clear selection","Desmarcar":"Clear",
 "Ver categorias como:":"View categories as:","Abrir Aplicativos":"Open Apps","Abrir Flatpak":"Open Flatpak","Abrir Verificação profunda":"Open Deep Scan","Marcar o que é seguro":"Select what is safe",
-"Arquivos pesados":"Heavy files","Arquivos mais leves":"Lighter files","Abrir":"Open","item(ns)":"item(s)",
+"Arquivos pesados":"Heavy files","Arquivos mais leves":"Lighter files",
+"Atualizar e salvar SMART":"Refresh and save SMART","Autoteste rápido (~2 min)":"Quick self-test (~2 min)","Diagnóstico completo (smartctl)":"Full diagnostics (smartctl)","Como ativar testes de superfície bloco a bloco (opcional)":"How to enable block-by-block surface tests (optional)","Zona de perigo — diagnóstico e isolamento de blocos defeituosos":"Danger zone — bad-block diagnostics and isolation","Abrir":"Open","item(ns)":"item(s)",
 "Toque em look inside › para ver o que cada bolha guarda.":"Tap look inside › to see what each bubble holds.","Toque em ver dentro › para ver o que cada bolha guarda.":"Tap look inside › to see what each bubble holds.",
 "Marcar o que é seguro":"Select what is safe","Recria sozinho":"Recreates itself","Veja antes de apagar":"Check before deleting",
 "Pacotes órfãos":"Orphan packages","Downloads de programação (npm)":"Programming downloads (npm)","Gráficos da placa NVIDIA":"NVIDIA graphics cache","Gráficos de jogos (Steam)":"Game graphics (Steam)","Cache de pacotes (pacman)":"Package cache (pacman)","Temporários dos apps Flatpak":"Flatpak app temporary files","Dados temporários dos apps":"App temporary data","Arquivos temporários":"Temporary files","Miniaturas de imagens":"Image thumbnails","Área de trabalho":"Desktop","Documentos":"Documents","Downloads":"Downloads","Imagens":"Pictures","Músicas":"Music","Vídeos":"Videos","Pasta pessoal":"Home folder",
@@ -7977,7 +8270,8 @@ Object.assign(I18N_ES,{
 "Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"Vista: todos los paquetes de pacman (aplicaciones + dependencias; no se suma con Aplicaciones).",
 "Esvaziar tudo":"Vaciar todo","Esvaziar selecionados":"Vaciar seleccionados","Restaurar selecionados":"Restaurar seleccionados","Buscar na lixeira...":"Buscar en la papelera...","Ver caminho":"Ver ruta","Ocultar caminho":"Ocultar ruta","Selecionar tudo":"Seleccionar todo","Desmarcar tudo":"Desmarcar todo","Desmarcar":"Desmarcar",
 "Ver categorias como:":"Ver categorías como:","Abrir Aplicativos":"Abrir Aplicaciones","Abrir Flatpak":"Abrir Flatpak","Abrir Verificação profunda":"Abrir Análisis profundo","Marcar o que é seguro":"Marcar lo seguro",
-"Arquivos pesados":"Archivos pesados","Arquivos mais leves":"Archivos más ligeros","Abrir":"Abrir","item(ns)":"elemento(s)",
+"Arquivos pesados":"Archivos pesados","Arquivos mais leves":"Archivos más ligeros",
+"Atualizar e salvar SMART":"Actualizar y guardar SMART","Autoteste rápido (~2 min)":"Autoprueba rápida (~2 min)","Diagnóstico completo (smartctl)":"Diagnóstico completo (smartctl)","Como ativar testes de superfície bloco a bloco (opcional)":"Cómo activar pruebas de superficie bloque a bloque (opcional)","Zona de perigo — diagnóstico e isolamento de blocos defeituosos":"Zona de peligro — diagnóstico y aislamiento de bloques defectuosos","Abrir":"Abrir","item(ns)":"elemento(s)",
 "Toque em ver dentro › para ver o que cada bolha guarda.":"Toca ver dentro › para ver qué guarda cada burbuja.",
 "Marcar o que é seguro":"Marcar lo seguro","Recria sozinho":"Se recrea solo","Veja antes de apagar":"Revisa antes de borrar",
 "Pacotes órfãos":"Paquetes huérfanos","Downloads de programação (npm)":"Descargas de programación (npm)","Gráficos da placa NVIDIA":"Gráficos de la tarjeta NVIDIA","Gráficos de jogos (Steam)":"Gráficos de juegos (Steam)","Cache de pacotes (pacman)":"Caché de paquetes (pacman)","Temporários dos apps Flatpak":"Temporales de apps Flatpak","Dados temporários dos apps":"Datos temporales de las apps","Miniaturas de imagens":"Miniaturas de imágenes","Área de trabalho":"Escritorio","Documentos":"Documentos","Imagens":"Imágenes","Músicas":"Música","Vídeos":"Videos","Pasta pessoal":"Carpeta personal",
@@ -8857,7 +9151,7 @@ async function loadResult(scope){const r=await api("/api/scan/result?scope="+enc
 function hdIsoPanel(st){
   const g=st.diag;if(!g||st.state==="running")return "";
   const gr=g.nivel==="grave";
-  let h=`<div class="card isop${gr?" grave":""}" style="margin-top:10px">`;
+  let h=`<details class="danger-zone"><summary>Zona de perigo — diagnóstico e isolamento de blocos defeituosos</summary><div class="card isop${gr?" grave":""}" style="margin-top:10px">`;
   const iso=g.isoladas||[];
   if(iso.length){
     h+=`<div class="tipx">✓ ${iso.map(i=>`<b>${esc(i.nome)}</b> já teve os blocos defeituosos isolados em ${esc(new Date(i.quando).toLocaleDateString("pt-BR"))}${i.mapeados?` (${num(i.mapeados)} bloco(s) mapeado(s))`:""}`).join("; ")}. Os avisos abaixo continuam porque o disco ainda tem esses setores ruins; o sistema de arquivos apenas deixou de usá-los. Só refaça se aparecerem novos erros.</div>`;
@@ -8869,8 +9163,8 @@ function hdIsoPanel(st){
     h+=`<div class="tt l">● Setores defeituosos isolados detectados</div><p>${esc(q.join("; ")||"Poucos setores com problema foram detectados")}.${g.ssd?"":" Em alguns casos é possível mapear e isolar esses blocos para reduzir riscos no uso contínuo."}</p>`;
   }
   if(g.inicio_gb)h+=`<div class="tipx">💡 As falhas estão concentradas no início do disco. Ao particionar, considere deixar os primeiros <b>${g.inicio_gb} GB</b> sem partição.</div>`;
-  if(g.ssd)h+=`<div class="tipx">Este é um SSD/NVMe: o próprio controlador já troca as células ruins, então o isolamento de blocos não está disponível aqui e não traria benefício. Faça backup e, se os erros aumentarem, considere substituir o disco.</div></div>`;
-  else h+=`<div style="margin-top:12px"><button class="btn${gr||iso.length?"":" pri"}" data-a="hdiso">${iso.length?"Isolar novamente":"Isolar blocos defeituosos"}</button></div></div>`;
+  if(g.ssd)h+=`<div class="tipx">Este é um SSD/NVMe: o próprio controlador já troca as células ruins, então o isolamento de blocos não está disponível aqui e não traria benefício. Faça backup e, se os erros aumentarem, considere substituir o disco.</div></div></details>`;
+  else h+=`<div style="margin-top:12px"><button class="btn danger" data-a="hdiso">${iso.length?"Isolar novamente (formata partição)":"Isolar blocos defeituosos (formata partição)"}</button></div></div></details>`;
   return h;
 }
 const isoBusy=()=>S.iso&&S.iso.state==="running";
@@ -8939,25 +9233,58 @@ function hdCheckResumo(c){
 }
 function hdUltimaTitulo(x){
   const u=x.ultima||{},p=[];
+  if(u.smart)p.push("SMART: "+hdCheckResumo(u.smart).txt);
   if(u.basic)p.push("Básica: "+hdCheckResumo(u.basic).txt);
   if(u.deep)p.push("Profunda: "+hdCheckResumo(u.deep).txt);
-  return p.join(" · ")||"Nenhuma verificação salva";
+  return p.join(" · ")||"Leitura ao vivo ativa";
 }
 function hdSavedPanel(saved){
   if(!saved||!saved.checks)return "";
-  const rows=[["deep","Verificação profunda"],["basic","Verificação básica"]].filter(([k])=>saved.checks[k]).map(([k,lbl])=>{
+  const rows=[["deep","Verificação profunda"],["basic","Verificação básica"],["smart","Diagnóstico SMART"]].filter(([k])=>saved.checks[k]).map(([k,lbl])=>{
     const c=saved.checks[k],r=hdCheckResumo(c);
     const antigo=r.quando&&(Date.now()/1000-r.quando)>30*86400;return `<div class="hlrow"><div><b>${lbl}${antigo?' <span class="badge warn">resultado antigo</span>':""}</b><span>${r.quando?dtime(r.quando):"data desconhecida"}${c.t?` · durou ${hms(c.t)}`:""}${antigo?" · repita a verificação para um retrato atual":""}</span></div><span class="hlres ${r.cls}">${r.txt}</span><button class="btn sm" data-a="hdshow" data-v="${k}">Ver resultado</button></div>`;
   }).join("");
   if(!rows)return "";
   return `<div class="card"><div class="card-head sm"><div><div class="card-title">Resultados salvos deste disco</div><div class="card-sub">Ficam guardados por disco. Ao trocar de SSD/HD, não precisa repetir a verificação.</div></div></div><div class="hdlast">${rows}</div></div>`;
 }
+async function hdLoadHealth(dev,force){
+  if(!dev)return;
+  S.hd.health=S.hd.health||{};
+  if(!force&&S.hd.health[dev]&&S.hd.health[dev]._loaded)return;
+  S.hd.health[dev]={_loading:true};
+  if(S.view==="hd")renderHd();
+  try{
+    const r=await api("/api/hd/health?dev="+encodeURIComponent(dev));
+    S.hd.health[dev]=Object.assign({_loaded:true},r);
+  }catch(e){
+    S.hd.health[dev]={_loaded:true,ok:false,erro:String(e)};
+  }
+  if(S.view==="hd")renderHd();
+}
+async function hdCheckSmart(){
+  const dev=S.hd.dev;if(!dev)return;
+  S.hd.smartBusy=true;S.hd.smartMsg="Atualizando sensores e diagnóstico SMART...";S.hd.smartOk=true;
+  if(S.view==="hd")renderHd();
+  try{
+    const r=await post("/api/hd/check-smart",{dev});
+    S.hd.health=S.hd.health||{};
+    if(r.ok&&r.smart)S.hd.health[dev]=Object.assign({_loaded:true},r.smart);
+    if(r.saved&&S.hd.st&&S.hd.st.state==="idle")S.hd.st.saved=r.saved;
+    S.hd.smartOk=!!r.ok;
+    S.hd.smartMsg=r.ok?(r.dry?"Leitura SMART concluída (modo simulação — histórico não salvo).":"Diagnóstico SMART atualizado e salvo no histórico."):(r.error||"Não foi possível ler o SMART.");
+    try{const _hr=await api("/api/hd/disks");S.hd.disks=_hr.disks}catch(e){}
+  }catch(e){
+    S.hd.smartOk=false;S.hd.smartMsg="Falha ao ler sensores: "+e;
+  }
+  S.hd.smartBusy=false;
+  if(S.view==="hd")renderHd();
+}
 async function hdInit(){
   S.hd.follow=true;
   if(!S.hd.disks){try{const _hr=await api("/api/hd/disks");S.hd.disks=_hr.disks;S.hd.helperHd=_hr.helper_hd!==false;S.hd.helperIso=_hr.helper_iso!==false}catch(e){S.hd.disks=[]}}
   if(!S.hd.dev&&S.hd.disks.length)S.hd.dev=S.hd.disks[0].dev;
   await hdPoll();
-  if(S.hd.dev)smartHist(true);
+  if(S.hd.dev){S.hd.disks.forEach(x=>hdLoadHealth(x.dev,false));smartHist(true)}
 }
 function updateHdLive(st){
   const set=(id,value)=>{const e=document.getElementById(id);if(e)e.textContent=String(value)};
@@ -9008,12 +9335,20 @@ async function hdPoll(){
 async function hdStart(mode){if(S.hd.helperHd===false)return;S.hd.err="";S.hd.savedMode="";const r=await post("/api/hd/start",{dev:S.hd.dev,mode:mode});if(!r.ok){S.hd.err=r.error||"Não foi possível iniciar.";renderHd();return}await hdPoll()}
 async function hdCancel(){await post("/api/hd/cancel");hdPoll()}
 const hms=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0")};
-function hdSmartCard(sm){
-  if(!sm)return `<div class="card"><div class="mut"><span class="spin"></span> Lendo diagnóstico SMART do disco...</div></div>`;
-  if(!sm.ok)return `<div class="card"><div class="nm">Diagnóstico SMART</div><div class="desc" style="margin-top:4px">Este disco não informou dados SMART. Isso é comum em adaptadores USB ou quando o pacote <code>smartmontools</code> não está instalado.</div></div>`;
-  const cor={ok:"var(--ok)",atencao:"var(--warn)",risco:"var(--err)"}[sm.nivel];
+function hdSmartCard(sm,disk){
+  if(!sm||sm._loading)return `<div class="card"><div class="mut"><span class="spin"></span> Lendo diagnóstico SMART e sensores do disco...</div></div>`;
+  if(!sm.ok)return `<div class="card"><div class="card-head sm"><div><div class="card-title">${disk?esc(disk.nome)+" · "+esc(disk.tipo)+" de "+fmtDisk(disk.size):"Diagnóstico SMART"}</div><div class="card-sub">Este disco não expôs sensores SMART sem privilégio. Você ainda pode tentar a leitura detalhada com <code>smartctl</code>.</div></div></div><div class="smartbtns mt10"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>Tentar novamente</button><button class="btn" data-a="smartread">Diagnóstico completo (smartctl)</button></div>${S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:8px">${esc(S.hd.smartMsg)}</div>`:""}</div>`;
+  const cor={ok:"var(--ok)",atencao:"var(--warn)",risco:"var(--err)"}[sm.nivel]||"var(--ok)";
+  const pillIc=sm.nivel==="ok"?svg("shield"):svg("alert");
+  const kpis=[];
+  if(sm.temp_c!=null)kpis.push(["Temperatura",sm.temp_c+" °C"]);
+  if(sm.horas!=null)kpis.push(["Tempo ligado",num(sm.horas)+" h"]);
+  if(sm.bad_sectors!=null)kpis.push(["Setores ruins",num(sm.bad_sectors)]);
+  if(sm.selftest)kpis.push(["Autoteste",sm.selftest]);
   const hist=(S.hd.smartHist||[]).slice(0,6).map(h=>`<div><b>${esc({short:"Rápido",long:"Completo"}[h.tipo]||h.tipo||"Teste")}</b><span>${h.estado==="concluido"?"concluído":esc(h.estado||"—")} · ${dtime(h.t)}</span></div>`).join("");
-  return `<div class="card"><div class="top" style="align-items:flex-start"><div><div class="nm" style="color:${cor};font-size:15px;font-weight:650">Saúde SMART: ${esc(sm.titulo)}</div>${sm.avisos.map(a=>`<div class="desc" style="color:${cor};margin-top:4px">${esc(a)}</div>`).join("")}</div></div><div class="hdkv" style="margin-top:12px">${sm.itens.map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join("")}</div><div class="smartbtns"><button class="btn" data-a="smartquick">Teste rápido</button><button class="btn" data-a="smartread">Ler resultado</button><button class="btn" data-a="smarthist">${S.hd.smartHist?"Atualizar histórico":"Ver histórico"}</button></div><div class="tip" style="margin-top:10px">O teste é executado pelo próprio disco e pode continuar após fechar o app. Rápido: ~2 min. Completo: pode levar horas. “Ler resultado” pode pedir senha.</div>${S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:8px">${esc(S.hd.smartMsg)}</div>`:""}${hist?`<div class="smart-hist">${hist}</div>`:""}</div>`;
+  const headTitle=disk?`${esc(disk.nome)} · ${esc(disk.tipo)} de ${fmtDisk(disk.size)}`:"Diagnóstico SMART";
+  const headSub=[sm.modelo||(disk&&disk.modelo)||"",sm.fonte?"Leitura via "+sm.fonte:""].filter(Boolean).join(" · ");
+  return `<div class="card"><div class="card-head sm"><div><div class="card-title">${headTitle}</div>${headSub?`<div class="card-sub">${esc(headSub)}</div>`:""}</div><span class="hd-pill ${esc(sm.nivel||"ok")}">${pillIc}<span>Saúde: ${esc(sm.titulo)}</span></span></div>${(sm.avisos||[]).map(a=>`<div class="desc" style="color:${cor};margin-top:8px">${esc(a)}</div>`).join("")}${kpis.length?`<div class="hd-kpis">${kpis.map(k=>`<div class="hd-kpi"><span>${esc(k[0])}</span><b>${esc(k[1])}</b></div>`).join("")}</div>`:""}<div class="hdkv" style="margin-top:8px">${(sm.itens||[]).map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join("")}</div><div class="smartbtns"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>${S.hd.smartBusy?"Lendo...":"Atualizar e salvar SMART"}</button><button class="btn" data-a="smartquick">Autoteste rápido (~2 min)</button><button class="btn" data-a="smartread">Diagnóstico completo (smartctl)</button><button class="btn" data-a="smarthist">${S.hd.smartHist?"Atualizar histórico":"Ver histórico"}</button></div>${S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:10px">${esc(S.hd.smartMsg)}</div>`:""}${hist?`<div class="smart-hist">${hist}</div>`:""}</div>`;
 }
 async function smartHist(silent){
   try{const r=await api("/api/hd/selftest?dev="+encodeURIComponent(S.hd.dev));S.hd.smartHist=r.items||[];if(!silent){S.hd.smartOk=true;S.hd.smartMsg=(r.items||[]).length?"Histórico atualizado.":"Nenhum autoteste registrado ainda."}}
@@ -9027,18 +9362,26 @@ async function smartRun(tipo){
   await smartHist(true);
 }
 async function smartRead(){
-  S.hd.smartOk=true;S.hd.smartMsg="Lendo o resultado do último teste... pode pedir sua senha.";
+  const dev=S.hd.dev;
+  S.hd.smartOk=true;S.hd.smartMsg="Lendo diagnóstico detalhado com smartctl... pode pedir sua senha.";
   if(S.view==="hd")renderHd();
-  let r;try{r=await post("/api/hd/selftest/log",{dev:S.hd.dev})}catch(e){r={ok:false,error:String(e)}}
+  let r;try{r=await post("/api/hd/selftest/log",{dev})}catch(e){r={ok:false,error:String(e)}}
   S.hd.smartOk=!!r.ok;
-  S.hd.smartMsg=r.ok?(r.dry?"Modo simulação: nada foi lido.":((r.items||[]).length?"Resultado do autoteste atualizado.":"O disco ainda não informou um resultado; tente de novo mais tarde.")):("Não foi possível ler: "+(r.error||"erro"));
+  if(r.ok&&r.smart&&r.smart.ok){
+    S.hd.health=S.hd.health||{};
+    S.hd.health[dev]=Object.assign({_loaded:true,fonte:"smartctl"},S.hd.health[dev]||{},r.smart);
+  }
+  S.hd.smartMsg=r.ok?(r.dry?"Modo simulação: nada foi lido.":"Diagnóstico detalhado (smartctl) atualizado."):("Não foi possível ler: "+(r.error||"erro"));
   await smartHist(true);
 }
 function hdResult(st){
-  const run=st.state==="running",modo=st.mode==="deep"?"profunda":"básica",pct=st.nc?Math.round(st.done/st.nc*100):0;
+  const run=st.state==="running",modo=st.mode==="deep"?"profunda":(st.mode==="smart"?"SMART":"básica"),pct=st.nc?Math.round(st.done/st.nc*100):0;
   let ver="";
   if(st.state==="done"){
-    if(st.bad>0)ver=`<span class="err">● ${num(st.bad)} bloco(s) com falha de leitura.</span> Faça backup dos arquivos importantes e considere substituir o disco.`;
+    if(st.mode==="smart"){
+      const sm=st.smart||{};
+      ver=sm.nivel==="risco"?`<span class="err">● Alerta de risco no diagnóstico SMART.</span>`:sm.nivel==="atencao"?`<span style="color:var(--warn)">● Pontos de atenção detectados no SMART.</span>`:`<span class="ok">● Diagnóstico SMART e sensores verificados sem alertas.</span>`;
+    }else if(st.bad>0)ver=`<span class="err">● ${num(st.bad)} bloco(s) com falha de leitura.</span> Faça backup dos arquivos importantes e considere substituir o disco.`;
     else if(st.slow>0)ver=`<span style="color:var(--warn)">● Sem falhas de leitura, mas ${num(st.slow)} bloco(s) responderam lentamente.</span> Pode indicar desgaste; repita a verificação depois.`;
     else ver=`<span class="ok">● Todos os blocos testados foram lidos sem problemas.</span>${st.mode==="basic"?" A verificação básica testa amostras; para análise completa use a profunda.":""}`;
   }else if(st.state==="cancelled")ver="Verificação cancelada.";
@@ -9062,21 +9405,23 @@ function renderHd(){syncSide();
   const liveHere=st.state!=="idle"&&st.dev===d.dev;
   const saved=st.saved||null;
   const viewMode=H.savedMode&&saved&&saved.checks&&saved.checks[H.savedMode]?H.savedMode:"";
-  const dot=x=>{const u=x.ultima||{},c=u.deep||u.basic;if(!c)return "";const r=hdCheckResumo(c);return ` <span class="okd${r.cls==="warn"?" w":r.cls==="err"?" e":""}" style="margin:0 0 0 2px;width:6px;height:6px;box-shadow:none"></span>`};
+  const liveHealth=(H.health&&H.health[d.dev])||null;
+  const dot=x=>{const u=x.ultima||{},c=u.deep||u.basic||u.smart;const lh=H.health&&H.health[x.dev];if(c){const r=hdCheckResumo(c);return ` <span class="okd${r.cls==="warn"?" w":r.cls==="err"?" e":""}" style="margin:0 0 0 2px;width:6px;height:6px;box-shadow:none"></span>`}if(lh&&lh.ok){return ` <span class="okd${lh.nivel==="atencao"?" w":lh.nivel==="risco"?" e":""}" style="margin:0 0 0 2px;width:6px;height:6px;box-shadow:none"></span>`}return ""};
   h+=`<div class="chips tight mb12">${H.disks.map(x=>`<button class="chip${x.dev===d.dev?" on":""}" data-a="hdsel" data-v="${esc(x.dev)}" title="${esc(hdUltimaTitulo(x))}">${esc(x.nome)} · ${esc(x.tipo)} ${fmt(x.size)}${x.modelo?" · "+esc(x.modelo):""}${dot(x)}</button>`).join("")}</div>`;
   if(H.err&&H.helperHd!==false)h+=`<div class="banner bad">${esc(H.err)}</div>`;
-  if(H.helperHd===false)h+=`<div class="warnbox mb12"><b>Auxiliar privilegiado não instalado:</b> os testes de superfície e o isolamento de blocos exigem o pacote nativo (<code>.pkg.tar.zst</code> ou <code>.deb</code>) com a policy do Polkit instalada no sistema. No AppImage ou executando direto do código-fonte, essas operações ficam desativadas por segurança.</div>`;
   if(viewMode){
     h+=`<div class="row between mb10"><span class="badge">Resultado salvo em ${esc(d.nome)}</span><button class="link" data-a="hdshow" data-v="">Voltar ao resumo</button></div>`;
     h+=hdResult(Object.assign({},saved.checks[viewMode],{savedView:true,nome:d.nome}));
   }else if(!run){
+    h+=hdSmartCard(liveHealth,d);
     const est=d.size/(d.tipo==="HD"?110e6:d.tipo==="SSD"?350e6:1500e6);
-    h+=`<div class="hdopts"><div class="card"><div class="card-title">Verificação básica</div><div class="card-sub">Lê o diagnóstico SMART e testa uma amostra de cada região. Boa visão geral da saúde em cerca de 1 minuto.</div><div class="mt14"><button class="btn pri" data-a="hdstart" data-v="basic"${H.helperHd===false?' disabled title="Instale o pacote nativo para usar este recurso"':""}>Iniciar verificação básica</button></div></div><div class="card"><div class="card-title">Verificação profunda</div><div class="card-sub">Lê o disco inteiro, bloco por bloco, identificando falhas e leituras lentas. Tempo estimado: <span class="fw600">${fmtDur(est)}</span>.</div><div class="mt14"><button class="btn" data-a="hdstart" data-v="deep"${H.helperHd===false?' disabled title="Instale o pacote nativo para usar este recurso"':""}>Iniciar verificação profunda</button></div></div></div>`;
-    h+=`<div class="card"><div class="card-head sm"><div><div class="card-title">${esc(d.nome)} · ${esc(d.tipo)} de ${fmtDisk(d.size)}</div><div class="card-sub">${d.modelo?esc(d.modelo)+" · ":""}${esc(hdUltimaTitulo(d))}</div></div></div></div>`;
-    h+=`<div class="tip">Somente leitura: nada é gravado ou apagado. Pode ser solicitada senha de administrador. O uso do computador pode ficar mais lento durante a verificação.</div>`;
+    const needPkg=`<div class="hd-dis-why">Disponível no pacote nativo (<code>.pkg.tar.zst</code> ou <code>.deb</code>) com policy Polkit.</div>`;
+    h+=`<div class="hdopts mt12"><div class="card"><div class="card-title">Teste de superfície (básico)</div><div class="card-sub">Testa leitura de amostras em cada região do disco em cerca de 1 minuto (somente leitura).</div><div class="mt14"><button class="btn${H.helperHd===false?"":" pri"}" data-a="hdstart" data-v="basic"${H.helperHd===false?' disabled title="Requer o pacote nativo instalado no sistema"':""}>Iniciar verificação básica</button>${H.helperHd===false?needPkg:""}</div></div><div class="card"><div class="card-title">Teste de superfície (profundo)</div><div class="card-sub">Lê o disco inteiro bloco por bloco para detectar falhas e áreas lentas. Estimativa: <span class="fw600">${fmtDur(est)}</span>.</div><div class="mt14"><button class="btn" data-a="hdstart" data-v="deep"${H.helperHd===false?' disabled title="Requer o pacote nativo instalado no sistema"':""}>Iniciar verificação profunda</button>${H.helperHd===false?needPkg:""}</div></div></div>`;
+    if(H.helperHd===false){
+      h+=`<details class="hd-setup"><summary>${svg("info")} Como ativar testes de superfície bloco a bloco (opcional)</summary><p>A leitura de saúde SMART, temperatura, tempo ligado e autotestes já funcionam normalmente aqui no AppImage. Para habilitar também a leitura direta de superfície bloco a bloco e o isolamento de blocos, instale o pacote nativo do Linux Clean Space (<code>.pkg.tar.zst</code> no Arch/CachyOS ou <code>.deb</code> no Ubuntu/Debian), que inclui o auxiliar com policy Polkit em <code>/usr/lib/linux-clean-space</code>.</p></details>`;
+    }
     if(liveHere)h+=hdResult(st);
     else if(saved)h+=hdSavedPanel(saved);
-    else h+=`<div class="tip">Ainda não há resultado salvo para este disco. A primeira verificação fica guardada aqui automaticamente.</div>`;
   }else if(liveHere){
     h+=hdResult(st);
   }else{
@@ -9459,7 +9804,8 @@ document.addEventListener("click",async ev=>{
   const a=el.dataset.a,v=el.dataset.v;
   if(el.tagName==="BUTTON"&&el.disabled)return;
   if(a==="view"){S.focus=null;S.view=v;render();if(v==="home"){loadHist();loadTrash()}if(v==="apps"){if(!S.apps)loadApps();loadUse()}if(v==="scan")scanPoll();if(v==="hd")hdInit();if(v==="trash")loadTrash()}
-  else if(a==="hdsel"){S.hd.dev=v;S.hd.follow=false;S.hd.err="";S.hd.savedMode="";S.hd.smartHist=null;S.hd.smartMsg="";S.hd.st={state:"idle"};renderHd();hdPoll();smartHist(true)}
+  else if(a==="hdsel"){S.hd.dev=v;S.hd.follow=false;S.hd.err="";S.hd.savedMode="";S.hd.smartHist=null;S.hd.smartMsg="";S.hd.st={state:"idle"};renderHd();hdPoll();hdLoadHealth(v,false);smartHist(true)}
+  else if(a==="hdchecksmart"){hdCheckSmart()}
   else if(a==="hdstart"){hdStart(v)}
   else if(a==="hdcancel"){hdCancel()}
   else if(a==="hdshow"){S.hd.savedMode=v||"";renderHd();const mm=$("#main");if(mm)mm.scrollTop=0}

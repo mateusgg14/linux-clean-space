@@ -1337,6 +1337,64 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertNotIn("Saúde dos discos", html)
         self.assertIn("Voltar ao padrão", html)
         self.assertIn("about-hero", html)
+        # Sidebar mini oculta o logo para manter botão expandir/recolher na mesma altura
+        self.assertIn('html[data-side="mini"] .brand{display:none}', html)
+        # Integridade do disco: leitura SMART ao vivo, KPIs, setup informativo e zona de perigo recolhida
+        self.assertIn("/api/hd/health", html)
+        self.assertIn("hd-kpis", html)
+        self.assertIn("hd-setup", html)
+        self.assertIn("danger-zone", html)
+
+    def test_unprivileged_smart_parser_nvme_and_ata(self):
+        nvme_txt = (
+            "  org.freedesktop.UDisks2.Drive:\n"
+            "    Model:                      ADATA LEGEND 710\n"
+            "    Revision:                   VC2SAD01\n"
+            "    RotationRate:               0\n"
+            "  org.freedesktop.UDisks2.NVMe.Controller:\n"
+            "    NVMeRevision:               1.4\n"
+            "    SmartCriticalWarning:\n"
+            "    SmartPowerOnHours:          590\n"
+            "    SmartSelftestStatus:        success\n"
+            "    SmartTemperature:           314\n"
+            "    SmartUpdated:               1798263167\n"
+        )
+        ata_txt = (
+            "  org.freedesktop.UDisks2.Drive:\n"
+            "    Model:                      SSD 256GB\n"
+            "    Revision:                   ZD0R3G5J\n"
+            "    RotationRate:               0\n"
+            "  org.freedesktop.UDisks2.Drive.Ata:\n"
+            "    SmartSupported:             true\n"
+            "    SmartFailing:               false\n"
+            "    SmartNumAttributesFailing:  0\n"
+            "    SmartNumBadSectors:         2\n"
+            "    SmartPowerOnSeconds:        360000\n"
+            "    SmartSelftestStatus:        success\n"
+            "    SmartTemperature:           323.0\n"
+            "    WriteCacheEnabled:          true\n"
+        )
+        disks = [
+            {"dev": "/dev/nvme0n1", "nome": "nvme0n1", "size": 512110190592, "tipo": "NVMe", "modelo": "ADATA LEGEND 710", "tran": "nvme", "serial": "SER1", "wwn": ""},
+            {"dev": "/dev/sda", "nome": "sda", "size": 256060514304, "tipo": "SSD", "modelo": "SSD 256GB", "tran": "sata", "serial": "SER2", "wwn": ""},
+        ]
+        with mock.patch.object(backend, "hd_listar", return_value=disks), \
+             mock.patch.object(backend, "_sysfs_disk_info", return_value={"trim": True}):
+            with mock.patch.object(backend, "_udisks_drive_info", return_value=backend._parse_udisks_kv(nvme_txt)):
+                nv = backend.hd_smart_rapido("/dev/nvme0n1")
+                self.assertTrue(nv["ok"])
+                self.assertEqual(nv["nivel"], "ok")
+                self.assertEqual(nv["temp_c"], 41)
+                self.assertEqual(nv["horas"], 590)
+                self.assertEqual(nv["selftest"], "Aprovado")
+                self.assertEqual(nv["interface"], "NVMe 1.4")
+            with mock.patch.object(backend, "_udisks_drive_info", return_value=backend._parse_udisks_kv(ata_txt)):
+                ata = backend.hd_smart_rapido("/dev/sda")
+                self.assertTrue(ata["ok"])
+                self.assertEqual(ata["nivel"], "atencao")
+                self.assertEqual(ata["temp_c"], 50)
+                self.assertEqual(ata["horas"], 100)
+                self.assertEqual(ata["bad_sectors"], 2)
 
     def test_selective_trash_empty_dry_and_real(self):
         trash_files = TEST_HOME / ".local/share/Trash/files"
