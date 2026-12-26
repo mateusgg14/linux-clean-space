@@ -1214,12 +1214,12 @@ def parse_pacman():
     return pkgs
 
 
-def parse_desktop_files():
+def parse_desktop_files(pastas=("/usr/share/applications", "/usr/local/share/applications")):
     """Lê os .desktop e devolve {caminho: {name, icon}} só de apps visíveis."""
     lang = (os.environ.get("LANG") or "pt_BR.UTF-8").split(".")[0]
     chaves = [f"Name[{lang}]", f"Name[{lang.split('_')[0]}]", "Name"]
     res = {}
-    for pasta in ("/usr/share/applications", "/usr/local/share/applications"):
+    for pasta in pastas:
         for arq in glob.glob(pasta + "/*.desktop"):
             try:
                 dados, dentro = {}, False
@@ -1237,10 +1237,84 @@ def parse_desktop_files():
                 nome = next((dados[k] for k in chaves if dados.get(k)), "")
                 if nome:
                     res[arq] = {"name": nome, "icon": dados.get("Icon", ""), "bin": _bin_do_exec(dados.get("Exec", "")),
+                            "exec": dados.get("Exec", ""),
                             "id": os.path.basename(arq)}
             except OSError:
                 continue
     return res
+
+
+_INTERPRETADORES = re.compile(r"^(python[\d.]*|bash|sh|zsh|fish|node|java|perl|ruby|wine|wine64)$")
+
+
+def _alvo_do_exec(ex):
+    """(arquivo do programa ou None, via_interpretador, argumentos) a partir de Exec=."""
+    try:
+        partes = shlex.split(ex)
+    except ValueError:
+        partes = ex.split()
+    while partes and (os.path.basename(partes[0]) == "env" or partes[0].startswith("-")
+                      or re.match(r"^[A-Za-z_]\w*=", partes[0])):
+        partes.pop(0)
+    if not partes:
+        return None, False, []
+    cmd, args = os.path.expanduser(partes[0]), partes[1:]
+    busca = os.environ.get("PATH", os.defpath) + os.pathsep + str(HOME / ".local/bin")
+    exe = cmd if os.path.isabs(cmd) else shutil.which(cmd, path=busca)
+    if _INTERPRETADORES.match(os.path.basename(cmd)):
+        script = next((a for a in args if os.path.isabs(a) and os.path.isfile(a)), None)
+        return script, True, args
+    return (exe if exe and os.path.isfile(exe) else None), False, args
+
+
+def _tamanho_manual(alvo):
+    """Pasta própria do programa, quando reconhecível; senão, só o arquivo."""
+    real = os.path.realpath(alvo)
+    for base in ("/opt", HOME / ".local/opt", HOME / ".local/share", HOME / "Applications"):
+        base = os.path.realpath(str(base))
+        if not real.startswith(base + os.sep):
+            continue
+        partes = os.path.relpath(real, base).split(os.sep)
+        if len(partes) > 1 and partes[0] not in ("applications", "Steam", "flatpak", "Trash"):
+            return tamanho_dir(os.path.join(base, partes[0]))
+    try:
+        return os.stat(real).st_blocks * 512
+    except OSError:
+        return 0
+
+
+def parse_manual():
+    """Atalhos da conta do usuário que não vêm do pacman nem do Flatpak. Somente leitura."""
+    do_sistema = set()
+    for pasta in ("/usr/share/applications", "/usr/local/share/applications",
+                  "/var/lib/flatpak/exports/share/applications",
+                  str(HOME / ".local/share/flatpak/exports/share/applications")):
+        do_sistema.update(os.path.basename(a) for a in glob.glob(pasta + "/*.desktop"))
+    itens, contados = [], set()
+    atalhos = parse_desktop_files((str(HOME / ".local/share/applications"),))
+    for arq, d in sorted(atalhos.items()):
+        if d["id"] in do_sistema:  # cópia personalizada de um atalho já existente
+            continue
+        ex = d["exec"]
+        alvo, interpretado, args = _alvo_do_exec(ex)
+        # web apps, jogos abertos por outro programa e apps Flatpak
+        if any(a.startswith(("--app-id=", "--app=", "steam://", "lutris:", "heroic://")) for a in args) \
+                or d["bin"] in ("", "steam", "xdg-open") or re.search(r"(^|[\s/])flatpak\s+run\b", ex):
+            continue
+        real = os.path.realpath(alvo) if alvo else ""
+        if real and not interpretado:
+            if real.startswith(("/usr/bin/", "/usr/lib/", "/usr/share/", "/bin/")):
+                continue
+            if real.startswith(("/opt/", "/usr/local/")) and tem("pacman") \
+                    and " is owned by " in run(["pacman", "-Qo", real], 30):
+                continue
+        tam = 0
+        if real and real not in contados:
+            contados.add(real)
+            tam = _tamanho_manual(real)
+        itens.append({"id": d["id"], "name": d["name"], "icon": d["icon"], "bin": d["bin"],
+                      "path": alvo or "", "shortcut": arq, "size": tam})
+    return itens
 
 
 def parse_flatpak():
@@ -1463,9 +1537,10 @@ def coletar_apps(forcar=False):
                          "confirmados": 0, "revisao": 0, "opcionais_grafo": 0,
                          "opcionais_pacman": None, "fontes": []}
         flat = parse_flatpak() if tem("flatpak") else []
+        manual = parse_manual()
         apps = [p for p in pkgs if p.get("app")]
         deps = [p for p in pkgs if not p.get("app")]
-        data = {"pacman": pkgs, "flatpak": flat, "auditoria": auditoria,
+        data = {"pacman": pkgs, "flatpak": flat, "manual": manual, "auditoria": auditoria,
                 "pacman_total": sum(p["size"] for p in pkgs),
                 "flatpak_total": sum(f["size"] for f in flat),
                 "apps_count": len(apps), "apps_total": sum(p["size"] for p in apps),
@@ -2430,6 +2505,14 @@ def calcular_uso():
         if cam.is_dir():
             add(ev, mt(str(cam), limite=3000, prof=3), "arquivos do aplicativo", str(cam))
         res["flatpak:" + f["id"]] = fechar(ev)
+
+    for m in dados["manual"]:
+        ev = []
+        if m["bin"][:15] in rodando:
+            add(ev, agora, "em execução", "processo em execução")
+        if m["id"] in kde:
+            add(ev, kde[m["id"]], "atalhos do KDE", m["id"])
+        res["manual:" + m["id"]] = fechar(ev)
 
     # Dependências: o uso é herdado dos aplicativos que precisam delas.
     for p in dados["pacman"]:
@@ -8345,6 +8428,7 @@ Object.assign(I18N,{
 "Visão geral › Runtimes Flatpak sem uso":"Overview › Unused Flatpak runtimes","Modo simulação ativo: nenhuma remoção real será feita.":"Simulation mode on: nothing will actually be removed."
 });
 
+Object.assign(I18N,{"Instalado manualmente":"Manually installed","Só leitura":"Read only","A remoção de aplicativos instalados manualmente ainda não é feita por aqui.":"Removing manually installed apps is not supported here yet."});
 const I18N_RE=[
  [/^(\d[\d.]*)\s+itens?\s+·\s+(.+?)\s+exibidos(?:\s+·\s+(.+?)\s+protegidos\/necessários)?$/,(m,a,b,c)=>a+" items · "+b+" shown"+(c?" · "+c+" protected/required":"")],
  [/^(\d[\d.]*)\s+aplicativos$/,(m,a)=>a+" apps"],[/^(\d[\d.]*)\s+dependências$/,(m,a)=>a+" dependencies"],
@@ -8432,6 +8516,7 @@ const I18N_ES={
 "para reinstalar depois. Suas configurações na pasta pessoal não são apagadas. Pode ser solicitada sua senha.":"para reinstalar después. Tu configuración en la carpeta personal no se borra. Puede pedirse tu contraseña.",
 "Visão geral › Runtimes Flatpak sem uso":"Resumen › Runtimes Flatpak sin uso","Modo simulação ativo: nenhuma remoção real será feita.":"Modo simulación activo: no se hará ninguna eliminación real."
 };
+Object.assign(I18N_ES,{"Instalado manualmente":"Instalado manualmente","Só leitura":"Solo lectura","A remoção de aplicativos instalados manualmente ainda não é feita por aqui.":"Todavía no se pueden eliminar aquí las aplicaciones instaladas manualmente."});
 const I18N_RE_ES=[
  [/^(\d[\d.]*)\s+itens?\s+·\s+(.+?)\s+exibidos(?:\s+·\s+(.+?)\s+protegidos\/necessários)?$/,(m,a,b,c)=>a+" elementos · "+b+" mostrados"+(c?" · "+c+" protegidos/necesarios":"")],
  [/^(\d[\d.]*)\s+aplicativos$/,(m,a)=>a+" aplicaciones"],[/^(\d[\d.]*)\s+dependências$/,(m,a)=>a+" dependencias"],
@@ -8454,7 +8539,7 @@ const I18N_RE_ES=[
 Object.assign(I18N,{
 "Estado geral":"Overall status","Capacidade":"Capacity","em uso":"in use","Sistema (/)":"System (/)","Armazenamento":"Storage",
 "Modo simulação (--dry-run)":"Simulation mode (--dry-run)","Nada será apagado ou alterado de verdade.":"Nothing will actually be deleted or changed.","nenhuma alteração real será feita.":"no real changes will be made.",
-"Recorte: aplicativos principais (pacman + Flatpak). Os totais das abas são recortes do mesmo conjunto e não se somam.":"View: main applications (pacman + Flatpak). Tab totals are views of the same set and do not add up.",
+"Recorte: aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.":"View: main applications (pacman + Flatpak + manually installed). Tab totals are views of the same set and do not add up.",
 "Recorte: aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"View: Flatpak apps and runtimes. Shared runtimes are listed once.",
 "Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"View: pacman libraries and dependencies (also included in Packages).",
 "Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"View: all pacman packages (apps + dependencies; does not add to Apps).",
@@ -8477,7 +8562,7 @@ Object.assign(I18N,{
 Object.assign(I18N_ES,{
 "Estado geral":"Estado general","Capacidade":"Capacidad","em uso":"en uso","Sistema (/)":"Sistema (/)","Armazenamento":"Almacenamiento",
 "Modo simulação (--dry-run)":"Modo simulación (--dry-run)","Nada será apagado ou alterado de verdade.":"No se borrará ni cambiará nada de verdad.","nenhuma alteração real será feita.":"no se realizará ningún cambio real.",
-"Recorte: aplicativos principais (pacman + Flatpak). Os totais das abas são recortes do mesmo conjunto e não se somam.":"Vista: aplicaciones principales (pacman + Flatpak). Los totales de las pestañas son vistas del mismo conjunto y no se suman.",
+"Recorte: aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.":"Vista: aplicaciones principales (pacman + Flatpak + instaladas manualmente). Los totales de las pestañas son vistas del mismo conjunto y no se suman.",
 "Recorte: aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"Vista: aplicaciones y runtimes Flatpak. Los runtimes compartidos se listan una vez.",
 "Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"Vista: bibliotecas y dependencias de pacman (incluidas también en Paquetes).",
 "Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"Vista: todos los paquetes de pacman (aplicaciones + dependencias; no se suma con Aplicaciones).",
@@ -8749,7 +8834,7 @@ function sideHtml(){
     const sv=st.saved&&st.saved.checks;if(sv){const c=sv.deep||sv.basic;if(c)return c.state==="done"?(c.bad>0?"Última verificação: falhas":"Última verificação: sem problemas"):c.state==="cancelled"?"Última verificação cancelada":"Última verificação com erro"}
     return ""};
   const badge=n=>{
-    if(n[0]==="apps"&&S.apps)return `<span class="nb">${S.apps.pacman.filter(p=>p.app).length+S.apps.flatpak.filter(f=>f.kind==="app").length}</span>`;
+    if(n[0]==="apps"&&S.apps)return `<span class="nb">${S.apps.pacman.filter(p=>p.app).length+S.apps.flatpak.filter(f=>f.kind==="app").length+(S.apps.manual||[]).length}</span>`;
     const t=n[0]==="hd"?hdSt():"",st=S.hd&&S.hd.st;
     if(t)return `<span class="okd${st.bad>0?" e":st.slow>0?" w":""}" title="${esc(t)}"></span>`;
     return "";
@@ -8977,7 +9062,9 @@ function buildRows(applyUsage){
   const fp=f=>{const rTitle=f.kind==="runtime"&&f.branch&&!String(f.name||"").includes(f.branch)?`${f.name} (${f.branch})`:f.name;return{title:rTitle,sub:f.id+(f.version?" · "+f.version:"")+(f.branch?" · ramo "+f.branch:""),desc:f.kind==="runtime"?"Runtime compartilhado do Flatpak":"",size:f.size,date:"",badge:f.kind==="runtime"?"Runtime compartilhado":"Flatpak",isSystem:false,systemWhy:"",groups:[],url:f.url||"",protectWhy:"",canProtect:false,dataSize:f.data_size||0,icon:f.id,kind:"flatpak",id:f.id,inst:f.inst,fid:f.id,fkind:f.kind,fver:f.version||"",fbranch:f.branch||"",farch:f.arch||"",fruntime:f.runtime||"",fusedBy:f.used_by||[],fextensions:f.extension_of||[],ukey:f.kind==="app"?"flatpak:"+f.id:"",
     actionLabel:"Desinstalar",
     lock:f.kind==="runtime"?{l:(f.used_by&&f.used_by.length)?("Compartilhado · "+f.used_by.length+" app"+(f.used_by.length>1?"s":"")):"Runtime",t:(f.used_by&&f.used_by.length)?("Runtime compartilhado (contado uma vez em Flatpak) — usado por: "+f.used_by.join(", ")+(f.extension_of&&f.extension_of.length?" · extensão do runtime "+f.extension_of.join(", "):"")):"Runtime/extensão gerenciada pelo Flatpak. A falta de referência direta não prova que está sobrando.",cls:"okb"}:null}};
-  if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp));
+  const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:"Instalado manualmente. Atalho: "+m.shortcut,size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:"",canProtect:false,dataSize:0,icon:m.icon||m.id,kind:"manual",id:m.id,ukey:"manual:"+m.id,actionLabel:"",
+    lock:{l:"Só leitura",t:"A remoção de aplicativos instalados manualmente ainda não é feita por aqui.",cls:"okb"}});
+  if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp),(A.manual||[]).map(mn));
   else if(S.tab==="deps")rows=A.pacman.filter(p=>!p.app).map(pk);
   else if(S.tab==="all")rows=A.pacman.map(pk);
   else{rows=A.flatpak.map(fp);marcarAntigos(rows);if(S.fk==="app")rows=rows.filter(r=>r.fkind==="app");else if(S.fk==="runtime")rows=rows.filter(r=>r.fkind==="runtime")}
@@ -9053,7 +9140,7 @@ function renderApps(keepFocus){syncSide();
   S.rows=S.uf!=="all"&&S.use.state==="done"?base.filter(r=>{if(!r.ukey)return false;const u=usageOf(r);if(S.uf==="now")return !!(u&&u.now);if(S.uf==="old")return !!(u&&u.ts&&!u.now&&daysSince(u.ts)>=thr);if(S.uf==="none")return !(u&&u.ts)&&!(u&&u.now);return true}):base;
   const visibleRows=S.rows.slice(0,Math.max(50,S.appsLimit||100));
   const total=S.rows.reduce((a,r)=>a+r.size,0),lockedTotal=S.rows.filter(r=>r.lock).reduce((a,r)=>a+r.size,0),A=S.apps;
-  const nPk=A.pacman.filter(p=>p.app).length,tabN={apps:nPk+A.flatpak.filter(f=>f.kind==="app").length,deps:A.pacman.length-nPk,all:A.pacman.length,flatpak:A.flatpak.length};
+  const nPk=A.pacman.filter(p=>p.app).length,tabN={apps:nPk+A.flatpak.filter(f=>f.kind==="app").length+(A.manual||[]).length,deps:A.pacman.length-nPk,all:A.pacman.length,flatpak:A.flatpak.length};
   const totalAll=A.pacman_total+A.flatpak_total;
   const appsSum=(A.apps_total||0)+A.flatpak.filter(f=>f.kind==="app").reduce((a,f)=>a+(f.size||0),0);
   const restSum=Math.max(0,totalAll-appsSum);
@@ -9061,7 +9148,7 @@ function renderApps(keepFocus){syncSide();
     ?`${num(tabN.apps)} aplicativos · ${num(A.deps_count||0)} dependências · ${num(A.flatpak.length)} Flatpak · <span class="fw600">${fmt(totalAll)}</span> (${fmt(appsSum)} em apps · ${fmt(restSum)} em sistema/deps/runtimes)`
     :`${num(S.rows.length)} ${S.rows.length===1?"item":"itens"} · <span class="fw600">${fmt(total)}</span>`;
   const tabExplain={
-    apps:"Recorte: aplicativos principais (pacman + Flatpak). Os totais das abas são recortes do mesmo conjunto e não se somam.",
+    apps:"Recorte: aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.",
     flatpak:"Recorte: aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.",
     deps:"Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).",
     all:"Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos)."
@@ -9157,12 +9244,12 @@ function renderApps(keepFocus){syncSide();
       return groupHead+`<article class="card app app-item${r.isOrfao?" orf":""}${r.isOpc?" opcl":""}${inGroup?" in-group":""}">
         ${icon}
         <div class="mid app-item-main" data-a="appexpand" data-v="${esc(r.id)}" style="cursor:pointer">
-          <div class="app-item-heading"><div class="t" title="${esc(r.title)}">${esc(r.title)}</div><div class="app-item-size-inline">${fmt(r.size)}</div></div>
+          <div class="app-item-heading"><div class="t" title="${esc(r.title)}">${esc(r.title)}</div><div class="app-item-size-inline">${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div></div>
           ${meta?`<div class="s">${meta}</div>`:""}
           ${showDetail?`<div class="app-extra">${extra.join("<br>")}</div>`:""}
         </div>
         <div class="r app-item-actions">
-          <div class="sz2"${r.date?` title="Instalado em ${esc(r.date)}"`:""}>${fmt(r.size)}</div>
+          <div class="sz2"${r.date?` title="Instalado em ${esc(r.date)}"`:""}>${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div>
           <div class="app-btnrow">${r.lock?`<span class="pill ${r.lock.cls||""}" title="${esc(r.lock.t)}">${lockIcon}<span>${esc(r.lock.l)}</span></span>`:`<button class="btn dng" data-a="uninstall" data-v="${i}" title="${esc(r.actionLabel)} ${esc(r.title)}">${esc(r.actionLabel)}</button>`}${moreBtn}</div>
         </div>
       </article>`}).join("")+`</div>`;
