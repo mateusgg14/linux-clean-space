@@ -39,6 +39,7 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import stat
 import struct
 import subprocess
@@ -1364,6 +1365,30 @@ def _processos_do_programa(caminhos):
     return pids
 
 
+def _info_processos(pids):
+    """Nome e onde cada processo parece estar (bandeja/segundo plano), p/ o aviso."""
+    infos = []
+    for pid in pids:
+        nome, onde = "", "em execução"
+        try:
+            nome = (Path("/proc") / str(pid) / "comm").read_text().strip()
+            args = (Path("/proc") / str(pid) / "cmdline").read_bytes().decode(
+                "utf-8", "replace").split("\0")
+            junto = " ".join(args).lower()
+            if any(x in junto for x in ("--tray", "tray", "--background", "minimi")):
+                onde = "bandeja do sistema"
+            elif os.getppid() != pid:
+                try:
+                    ppid = int((Path("/proc") / str(pid) / "stat").read_text().rsplit(") ", 1)[1].split()[1])
+                    if ppid == 1:
+                        onde = "segundo plano"
+                except (OSError, ValueError, IndexError):
+                    pass
+        except OSError:
+            pass
+        infos.append({"pid": pid, "nome": nome or "processo", "onde": onde})
+    return infos
+
 def _dentro_da_home(caminho):
     return os.path.abspath(caminho).startswith(os.path.abspath(str(HOME)) + os.sep)
 
@@ -1450,8 +1475,10 @@ def pre_remover_manual(ident):
     avisos = []
     if any(real in _ler_texto(u) or alvo in _ler_texto(u) for u in (HOME / ".config/systemd/user").glob("*.service")):
         avisos.append("Há um serviço do systemd apontando para este programa; ele não será alterado.")
-    if _processos_do_programa([raiz, alvo]):
-        return {"ok": False, "error": "O programa está aberto. Feche (inclusive na bandeja) e tente de novo."}
+    pids = _processos_do_programa([raiz, alvo])
+    if pids:
+        return {"ok": False, "aberto": True, "processos": _info_processos(pids),
+                "error": "O programa está aberto."}
     return {"ok": True, "items": itens, "avisos": avisos,
             "size": sum(i["size"] for i in itens if i["marcado"])}
 
@@ -1466,6 +1493,83 @@ def _ler_texto(arq):
 def parse_desktop_files_brutos(arq):
     """Linhas Exec= de um .desktop, inclusive os ocultos."""
     return [ln[5:].strip() for ln in _ler_texto(arq).splitlines() if ln.startswith("Exec=")][:1]
+
+
+def _vivo(pid):
+    try:
+        estado = (Path("/proc") / str(pid) / "stat").read_text().rsplit(") ", 1)[1].split()[0]
+        return estado != "Z"
+    except (OSError, IndexError):
+        return False
+
+def fechar_manual(ident, forcar=False, espera=5.0):
+    """Fecha o programa manual aberto (SIGTERM; SIGKILL só se forcar=True).
+
+    Só mexe em processos do próprio usuário que casam com o programa da
+    prévia. Não remove nada: quem chama volta para a prévia depois.
+    """
+    app = next((m for m in parse_manual() if m["id"] == ident), None)
+    if not app:
+        return {"ok": False, "error": "Aplicativo desconhecido."}
+    nomes = {str(app["bin"]).lower(), app["name"].lower(), ident.lower()}
+    if any("linux-clean-space" in n or "linux clean space" in n for n in nomes):
+        return {"ok": False, "error": "O Linux Clean Space não fecha a si mesmo."}
+    alvo = app["path"]
+    real = os.path.realpath(alvo) if alvo else ""
+    if not alvo or not _dentro_da_home(alvo) or not _dentro_da_home(real):
+        return {"ok": False, "error": "O programa fica fora da sua pasta pessoal."}
+    raiz = _pasta_propria(real) or real
+    pids = []
+    for pid in _processos_do_programa([raiz, alvo]):
+        if pid <= 1 or pid in (os.getpid(), os.getppid()):
+            continue
+        try:
+            dono = (Path("/proc") / str(pid)).stat().st_uid
+        except OSError:
+            continue
+        if dono == UID:
+            pids.append(pid)
+    if not pids:
+        return {"ok": True, "fechados": 0}
+    if DRY:
+        return {"ok": True, "fechados": 0, "dry": True}
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL if forcar else signal.SIGTERM)
+        except OSError:
+            pass
+    limite = time.time() + max(0.1, espera)
+    vivos = [pid for pid in pids if _vivo(pid)]
+    while vivos and time.time() < limite:
+        time.sleep(0.1)
+        vivos = [pid for pid in pids if _vivo(pid)]
+    if vivos:
+        return {"ok": False, "aberto": True, "travado": not forcar,
+                "processos": _info_processos(vivos),
+                "error": "Ele não fechou sozinho." if not forcar
+                         else "Não consegui fechar o programa."}
+    return {"ok": True, "fechados": len(pids)}
+
+def abrir_pasta_manual(ident):
+    """Abre no gerenciador de arquivos a pasta do programa manual.
+
+    O caminho vem da varredura (parse_manual), nunca de texto livre do
+    cliente: o cliente só manda o id do aplicativo listado.
+    """
+    app = next((m for m in parse_manual() if m["id"] == ident), None)
+    if not app:
+        return {"ok": False, "error": "Aplicativo desconhecido."}
+    alvo = app["path"] or app["shortcut"]
+    pasta = os.path.dirname(alvo) if alvo else ""
+    if not pasta or not os.path.isdir(pasta):
+        return {"ok": False, "error": "Não encontrei a pasta deste programa."}
+    if DRY:
+        return {"ok": True, "dry": True, "pasta": pasta}
+    if not tem("xdg-open"):
+        return {"ok": False, "error": "xdg-open não encontrado"}
+    subprocess.Popen(["xdg-open", pasta], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+    return {"ok": True, "pasta": pasta}
 
 
 def remover_manual(ident, extras=()):
@@ -1716,6 +1820,7 @@ def coletar_apps(forcar=False):
         apps = [p for p in pkgs if p.get("app")]
         deps = [p for p in pkgs if not p.get("app")]
         data = {"pacman": pkgs, "flatpak": flat, "manual": manual, "auditoria": auditoria,
+                "home": str(HOME),
                 "pacman_total": sum(p["size"] for p in pkgs),
                 "flatpak_total": sum(f["size"] for f in flat),
                 "apps_count": len(apps), "apps_total": sum(p["size"] for p in apps),
@@ -6010,6 +6115,17 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, abrir_consulta_app(corpo))
             except Exception as e:  # noqa: BLE001
                 return self._send(200, {"ok": False, "error": str(e)})
+        if u.path == "/api/manual/close":
+            try:
+                return self._send(200, fechar_manual(str(corpo.get("id", "")),
+                                                     forcar=corpo.get("forcar") is True))
+            except Exception as e:  # noqa: BLE001
+                return self._send(200, {"ok": False, "error": str(e)})
+        if u.path == "/api/manual/open-folder":
+            try:
+                return self._send(200, abrir_pasta_manual(str(corpo.get("id", ""))))
+            except Exception as e:  # noqa: BLE001
+                return self._send(200, {"ok": False, "error": str(e)})
         if u.path == "/api/uninstall":
             if not CLEAN_LOCK.acquire(blocking=False):
                 return self._send(200, {"ok": False, "error": "outra operação em andamento"})
@@ -8070,6 +8186,16 @@ html[data-side="mini"] .nav.nav-gh .gh-arrow{display:none}
 .app-item .app-item-size-inline{display:none;font-size:12px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
 .app-item .s{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;margin-top:6px;white-space:normal}
 .app-item .s .u{padding:3px 8px;border-radius:999px;font-size:10.5px;line-height:1.35}
+.app-item .s{font-size:12.5px;color:var(--mut)}
+.app-item .meta-txt{font-size:12.5px;color:var(--mut);overflow-wrap:anywhere}
+.opill{--c:var(--mut);display:inline-flex;align-items:center;gap:5px;padding:2.5px 9px;border-radius:999px;font-size:11px;font-weight:650;line-height:1.5;color:var(--c);background:color-mix(in srgb,var(--c) 13%,transparent);border:1px solid color-mix(in srgb,var(--c) 32%,transparent);white-space:nowrap}
+.opill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--c);flex:none}
+.opill.op-manual{--c:#f472b6}.opill.op-appimage{--c:var(--warn)}.opill.op-pacman{--c:var(--acc)}.opill.op-flatpak{--c:var(--teal)}
+.pathchip{display:inline-flex;align-items:center;gap:2px;max-width:100%;padding:2px 3px 2px 9px;border-radius:8px;background:var(--card2);border:1px solid var(--line2)}
+.pathchip .pth{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px}
+.pathchip .pbtn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--mut);cursor:pointer}
+.pathchip .pbtn:hover{background:var(--hover);color:var(--fg)}
+.pathchip .pbtn svg{width:13px;height:13px}
 .app-item .d{margin-top:6px;font-size:12px;line-height:1.45;color:var(--mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-overflow:ellipsis}
 .app-item .uwhere{margin-top:5px;font-size:11px;line-height:1.4;color:var(--mut);white-space:normal}
 .app-item .uwhere b{color:var(--fg);font-weight:600}
@@ -8270,7 +8396,15 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 
 /* Desinstalação: revisão de dependências, escolha e animação */
 .modal:has(.un-wrap){max-width:680px}
-.un-wrap{animation:unIn .22s ease both}
+.un-wrap{animation:unIn .22s ease both;padding:4px 2px}
+.un-head .un-alert{margin-left:auto;flex:none;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#f5b544;background:color-mix(in srgb,#f5b544 13%,transparent);border:1px solid color-mix(in srgb,#f5b544 42%,var(--line))}
+.un-head .un-alert svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.un-aberto{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:13.5px;line-height:1.55;color:var(--mut)}
+.un-aberto b{color:var(--fg)}
+.un-procs{list-style:none;margin:10px 0 0;padding:10px 0 0;border-top:1px solid var(--line)}
+.un-procs li{display:flex;justify-content:space-between;gap:12px;padding:3px 0;font-size:12.5px}
+.un-procs .onde{color:#f5b544;white-space:nowrap}
+.un-err-body{color:var(--mut);font-size:13.5px;line-height:1.55;word-break:break-word;padding:2px 0 4px}
 @keyframes unIn{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
 .un-head{display:flex;align-items:center;gap:13px;margin-bottom:14px}
 .un-ic{width:48px;height:48px;flex:none;border-radius:13px;background:var(--hover);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:700;color:var(--mut);position:relative;overflow:hidden}
@@ -8483,7 +8617,7 @@ function fmtDur(s){s=Math.max(0,Math.round(s));if(s<5)return "alguns segundos";i
 function clock(s){s=Math.max(0,Math.round(s));const m=Math.floor(s/60);return m+":"+String(s%60).padStart(2,"0")}
 function ago(ts){const d=Math.floor((Date.now()/1000-ts)/86400);if(d<=0)return "hoje";if(d===1)return "ontem";if(d<60)return "há "+d+" dias";if(d<730)return "há "+Math.round(d/30)+" meses";return "há "+Math.round(d/365)+" anos"}
 const daysSince=ts=>Math.floor((Date.now()/1000-ts)/86400);
-const short=p=>{const h=S.result&&S.result.home;return h&&(p===h||p.startsWith(h+"/"))?"~"+p.slice(h.length):p};
+const short=p=>{const h=(S.result&&S.result.home)||(S.apps&&S.apps.home);return h&&(p===h||p.startsWith(h+"/"))?"~"+p.slice(h.length):p};
 async function api(p,o){o=o||{};const r=await fetch(p,Object.assign({},o,{headers:{"X-Token":T,"Content-Type":"application/json"}}));return r.json()}
 const post=(p,b)=>api(p,{method:"POST",body:JSON.stringify(b||{})});
 async function pool(items,n,fn){const q=[...items];await Promise.all(Array.from({length:n},async()=>{while(q.length){await fn(q.shift())}}))}
@@ -8609,6 +8743,7 @@ Object.assign(I18N,{
 
 Object.assign(I18N,{"Instalado manualmente":"Manually installed","Só leitura":"Read only","A remoção de aplicativos instalados manualmente ainda não é feita por aqui.":"Removing manually installed apps is not supported here yet."});
 Object.assign(I18N,{"Instalados manualmente":"Manually installed","Vai para a Lixeira":"Goes to the Trash","AppImage sem atalho no menu.":"AppImage without a menu shortcut."});
+Object.assign(I18N,{"O programa está aberto.":"The program is open.","Ele precisa fechar antes de ir para a Lixeira. Salve o que estiver aberto nele; depois eu fecho e continuo daqui.":"It needs to close before going to the Trash. Save anything open in it; then I will close it and continue from here.","Ele não fechou sozinho. Forçar o fechamento pode perder o que não foi salvo.":"It did not close on its own. Forcing it closed may lose unsaved work.","em execução":"running","bandeja do sistema":"system tray","segundo plano":"background","processo":"process"});
 const I18N_RE=[
  [/^(\d[\d.]*)\s+itens?\s+·\s+(.+?)\s+exibidos(?:\s+·\s+(.+?)\s+protegidos\/necessários)?$/,(m,a,b,c)=>a+" items · "+b+" shown"+(c?" · "+c+" protected/required":"")],
  [/^(\d[\d.]*)\s+aplicativos$/,(m,a)=>a+" apps"],[/^(\d[\d.]*)\s+dependências$/,(m,a)=>a+" dependencies"],
@@ -8630,7 +8765,7 @@ I18N_RE.push(
  [/^Não foi possível estimar o uso: (.+)$/,(m,a)=>"Could not estimate usage: "+a],
  [/^Filtros \((\d+)\)$/,(m,a)=>"Filters ("+a+")"]
 );
-
+I18N_RE.push([/^Fechar o (.+) e continuar$/,(m,a)=>"Close "+a+" and continue"],[/^Forçar fechamento de (.+) e continuar$/,(m,a)=>"Force close "+a+" and continue"],[/^Fechando o (.+)…$/,(m,a)=>"Closing "+a+"…"]);
 
 const I18N_ES={
 "Visão geral":"Resumen","Aplicativos instalados":"Aplicaciones instaladas","Verificação profunda":"Análisis profundo","Lixeira":"Papelera","Integridade do disco":"Salud del disco","Aparência":"Apariencia","Configurações":"Configuración","Espaço":"Espacio","Análise":"Análisis","Sistema":"Sistema","Automático":"Automático","Claro":"Claro","Escuro":"Oscuro","Tema":"Tema","Idioma":"Idioma",
@@ -8698,6 +8833,7 @@ const I18N_ES={
 };
 Object.assign(I18N_ES,{"Instalado manualmente":"Instalado manualmente","Só leitura":"Solo lectura","A remoção de aplicativos instalados manualmente ainda não é feita por aqui.":"Todavía no se pueden eliminar aquí las aplicaciones instaladas manualmente."});
 Object.assign(I18N_ES,{"Instalados manualmente":"Instalados manualmente","Vai para a Lixeira":"Va a la papelera","AppImage sem atalho no menu.":"AppImage sin acceso en el menú."});
+Object.assign(I18N_ES,{"O programa está aberto.":"El programa está abierto.","Ele precisa fechar antes de ir para a Lixeira. Salve o que estiver aberto nele; depois eu fecho e continuo daqui.":"Necesita cerrarse antes de ir a la papelera. Guarda lo que tengas abierto en él; luego lo cierro y sigo desde aquí.","Ele não fechou sozinho. Forçar o fechamento pode perder o que não foi salvo.":"No se cerró solo. Forzar el cierre puede perder lo que no se haya guardado.","em execução":"en ejecución","bandeja do sistema":"bandeja del sistema","segundo plano":"segundo plano","processo":"proceso"});
 const I18N_RE_ES=[
  [/^(\d[\d.]*)\s+itens?\s+·\s+(.+?)\s+exibidos(?:\s+·\s+(.+?)\s+protegidos\/necessários)?$/,(m,a,b,c)=>a+" elementos · "+b+" mostrados"+(c?" · "+c+" protegidos/necesarios":"")],
  [/^(\d[\d.]*)\s+aplicativos$/,(m,a)=>a+" aplicaciones"],[/^(\d[\d.]*)\s+dependências$/,(m,a)=>a+" dependencias"],
@@ -8715,7 +8851,7 @@ const I18N_RE_ES=[
  [/^Não foi possível estimar o uso: (.+)$/,(m,a)=>"No se pudo estimar el uso: "+a],
  [/^Filtros \((\d+)\)$/,(m,a)=>"Filtros ("+a+")"]
 ];
-
+I18N_RE_ES.push([/^Fechar o (.+) e continuar$/,(m,a)=>"Cerrar "+a+" y continuar"],[/^Forçar fechamento de (.+) e continuar$/,(m,a)=>"Forzar cierre de "+a+" y continuar"],[/^Fechando o (.+)…$/,(m,a)=>"Cerrando "+a+"…"]);
 
 Object.assign(I18N,{
 "Estado geral":"Overall status","Capacidade":"Capacity","em uso":"in use","Sistema (/)":"System (/)","Armazenamento":"Storage",
@@ -8944,6 +9080,8 @@ I18N_RE_ES.push(
  [/^([\d.]+ h) \(~(\d+) dias?\)$/,(m,h,a)=>h+" (~"+a+(a==="1"?" día":" días")+")"]
 );
 
+Object.assign(I18N,{"Manual":"Manual","Copiar caminho":"Copy path","Caminho copiado":"Path copied","Abrir pasta do programa":"Open program folder","Não foi possível abrir a pasta":"Could not open the folder","Instalado manualmente, fora do gerenciador de pacotes":"Manually installed, outside the package manager","Programa em arquivo AppImage":"Program in an AppImage file","Instalado via Flatpak":"Installed via Flatpak","Instalado pelo pacman (gerenciador de pacotes)":"Installed via pacman (package manager)"});
+Object.assign(I18N_ES,{"Manual":"Manual","Copiar caminho":"Copiar ruta","Caminho copiado":"Ruta copiada","Abrir pasta do programa":"Abrir carpeta del programa","Não foi possível abrir a pasta":"No se pudo abrir la carpeta","Instalado manualmente, fora do gerenciador de pacotes":"Instalado manualmente, fuera del gestor de paquetes","Programa em arquivo AppImage":"Programa en archivo AppImage","Instalado via Flatpak":"Instalado vía Flatpak","Instalado pelo pacman (gerenciador de pacotes)":"Instalado con pacman (gestor de paquetes)"});
 function langPref(){const i=S.cfg&&S.cfg.idioma;return i==="en"||i==="es"?i:"pt"}
 function trText(t){
   if(!t||!t.trim())return t;
@@ -9229,6 +9367,18 @@ function protLock(p){
   if(w==="voce")return{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"};
   return{l:"Protegido",t:"Pacote essencial do sistema",cls:"prot"};
 }
+function origemPills(r){
+  const P=[];
+  if(r.kind==="manual"){P.push(["op-manual","Manual","Instalado manualmente, fora do gerenciador de pacotes"]);
+    if(/\.appimage$/i.test(r.path||""))P.push(["op-appimage","AppImage","Programa em arquivo AppImage"]);}
+  else if(r.kind==="flatpak")P.push(["op-flatpak","Flatpak","Instalado via Flatpak"]);
+  else if(r.kind==="pacman")P.push(["op-pacman","pacman","Instalado pelo pacman (gerenciador de pacotes)"]);
+  return P.map(p=>`<span class="opill ${p[0]}" title="${esc(p[2])}">${esc(p[1])}</span>`).join("");
+}
+function caminhoChip(r,i){
+  if(r.kind!=="manual"||!r.path)return "";
+  return `<span class="pathchip"><span class="pth" title="${esc(r.path)}">${esc(prettyPath(r.path))}</span><button type="button" class="pbtn" data-a="appcopypath" data-v="${i}" title="Copiar caminho" aria-label="Copiar caminho">${svg("copy")}</button><button type="button" class="pbtn" data-a="appopenfolder" data-v="${i}" title="Abrir pasta do programa" aria-label="Abrir pasta do programa">${svg("folder")}</button></span>`;
+}
 function buildRows(applyUsage){
   const A=S.apps;if(!A)return[];let rows=[];
   const pk=p=>{
@@ -9244,7 +9394,7 @@ function buildRows(applyUsage){
   const fp=f=>{const rTitle=f.kind==="runtime"&&f.branch&&!String(f.name||"").includes(f.branch)?`${f.name} (${f.branch})`:f.name;return{title:rTitle,sub:f.id+(f.version?" · "+f.version:"")+(f.branch?" · ramo "+f.branch:""),desc:f.kind==="runtime"?"Runtime compartilhado do Flatpak":"",size:f.size,date:"",badge:f.kind==="runtime"?"Runtime compartilhado":"Flatpak",isSystem:false,systemWhy:"",groups:[],url:f.url||"",protectWhy:"",canProtect:false,dataSize:f.data_size||0,icon:f.id,kind:"flatpak",id:f.id,inst:f.inst,fid:f.id,fkind:f.kind,fver:f.version||"",fbranch:f.branch||"",farch:f.arch||"",fruntime:f.runtime||"",fusedBy:f.used_by||[],fextensions:f.extension_of||[],ukey:f.kind==="app"?"flatpak:"+f.id:"",
     actionLabel:"Desinstalar",
     lock:f.kind==="runtime"?{l:(f.used_by&&f.used_by.length)?("Compartilhado · "+f.used_by.length+" app"+(f.used_by.length>1?"s":"")):"Runtime",t:(f.used_by&&f.used_by.length)?("Runtime compartilhado (contado uma vez em Flatpak) — usado por: "+f.used_by.join(", ")+(f.extension_of&&f.extension_of.length?" · extensão do runtime "+f.extension_of.join(", "):"")):"Runtime/extensão gerenciada pelo Flatpak. A falta de referência direta não prova que está sobrando.",cls:"okb"}:null}};
-  const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:m.shortcut?"Instalado manualmente. Atalho: "+m.shortcut:"AppImage sem atalho no menu.",size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:"",canProtect:false,dataSize:0,icon:m.icon||m.id,kind:"manual",id:m.id,ukey:"manual:"+m.id,actionLabel:"Desinstalar",lock:null});
+  const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:m.shortcut?"Instalado manualmente. Atalho: "+m.shortcut:"AppImage sem atalho no menu.",size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:"",canProtect:false,dataSize:0,icon:m.icon||m.id,kind:"manual",path:m.path||m.shortcut||"",id:m.id,ukey:"manual:"+m.id,actionLabel:"Desinstalar",lock:null});
   if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp),(A.manual||[]).map(mn));
   else if(S.tab==="deps")rows=A.pacman.filter(p=>!p.app).map(pk);
   else if(S.tab==="all")rows=A.pacman.map(pk);
@@ -9385,23 +9535,25 @@ function renderApps(keepFocus){syncSide();
     }
     h+=`<div class="list${av?" adv-list":""}">`+(av?`<div class="adv-head"><span></span><span>Pacote</span><span>Estado · Tamanho</span></div>`:"")+displayRows.map(({r,i,group,inGroup})=>{const u=usoInfo(r);
       const sb=singleBadge(r,u);
-      const metaParts=[];
+      const metaParts=[origemPills(r)];
       if(av){
-        metaParts.push(esc((r.isDep?r.sub.split(" · ").slice(1).join(" · ")||r.sub:r.sub).replace(/ · /g," • ")));
+        if(r.kind==="manual")metaParts.push(caminhoChip(r,i));
+        else metaParts.push(`<span class="meta-txt">${esc((r.isDep?r.sub.split(" · ").slice(1).join(" · ")||r.sub:r.sub).replace(/ · /g," • "))}</span>`);
         if(r.isSystem)metaParts.push(`<span class="u sys" title="${esc(r.systemWhy||"Componente do sistema operacional")}">Sistema</span>`);
-        else if(r.badge&&!(r.isDep&&r.nvia))metaParts.push(esc(r.badge));
+        else if(r.badge&&(r.kind==="pacman"||r.fkind==="runtime")&&!(r.isDep&&r.nvia))metaParts.push(`<span class="meta-txt">${esc(r.badge)}</span>`);
         if(u)metaParts.push(`<span class="u ${u.cls}" title="${esc(u.tip)}">${esc(u.txt)}</span>`);
         if(r.isOrfao)metaParts.push(`<span class="u inutil" title="Nenhum aplicativo instalado usa este pacote.">Órfão</span>`);
         if(r.isOpc)metaParts.push(`<span class="u opc" title="Ninguém exige este pacote; ele só é um recurso opcional de: ${esc(r.optfor.slice(0,8).join(", ")||"outros pacotes")}.">Opcional</span>`);
         if(r.antigo)metaParts.push(`<span class="u velho" title="Há uma versão mais nova instalada.">Versão antiga</span>`);
-      }else if(sb){
-        metaParts.push(`<span class="u ${sb.cls}" title="${esc(sb.tip)}">${esc(sb.txt)}</span>`);
+      }else{
+        if(r.kind==="manual")metaParts.push(caminhoChip(r,i));
+        if(sb&&sb.txt!=="Flatpak")metaParts.push(`<span class="u ${sb.cls}" title="${esc(sb.tip)}">${esc(sb.txt)}</span>`);
       }
-      const meta=metaParts.join(` <span class="mut">•</span> `);
+      const meta=metaParts.filter(Boolean).join("");
       const exp=S.appOpen&&S.appOpen.has(r.id);
       let extra=[];
       if(r.desc)extra.push(esc(r.desc));
-      if(!av)extra.push(`<span class="mut">${esc(r.sub)}</span>`);
+      if(!av&&r.kind!=="manual")extra.push(`<span class="mut">${esc(r.sub)}</span>`);
       if(u){
         if(u.via&&u.via.length)extra.push(`<b>Usado por:</b> ${esc(u.via.slice(0,5).join(", "))}${u.via.length>5?` +${u.via.length-5}`:""}`);
         else if(u.onde)extra.push(`<b>${u.now?"Em execução":"Último sinal"}:</b> ${esc(short(u.onde))}`);
@@ -9444,8 +9596,8 @@ function unIcon(r,cls){
   if(r.kind==="orfaos"||r.kind==="opcionais"||r.isDep)return `<div class="un-ic ${cls||""}">${svg("package")}</div>`;
   return `<div class="un-ic ${cls||""}">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(r.icon||r.id)}"></div>`;
 }
-function unHead(r,sub,cls){
-  return `<div class="un-head">${unIcon(r,cls)}<div><h4>${esc(r.title)}</h4><div class="un-sub">${sub}</div></div></div>`;
+function unHead(r,sub,cls,alerta){
+  return `<div class="un-head">${unIcon(r,cls)}<div><h4>${esc(r.title)}</h4><div class="un-sub">${sub}</div></div>${alerta?`<div class="un-alert" aria-hidden="true">${svg("alert")}</div>`:""}</div>`;
 }
 function unList(items,empty){
   if(!items||!items.length)return `<div class="un-empty">${empty}</div>`;
@@ -9498,6 +9650,9 @@ function unModal(){
       +`<div class="warnbox mt10"><b>Atenção:</b> o programa deixará de funcionar. Confira a lista acima antes de continuar.</div>`
       +`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmuninstall">Desinstalar · ${fmt(chosenSize)}</button></div></div>`;
   }
+  else if(u.state==="closing"){
+    h=`<div class="un-wrap">${unHead(r,"Fechando o "+esc(r.title)+"…","un-run-ic")}<div class="mut">Pedindo para o programa fechar com calma, sem perder o que foi salvo.</div><div class="un-bar"><i></i></div></div>`;
+  }
   else if(u.state==="running"){
     const itens=(r.kind==="orfaos"||r.kind==="opcionais")?(u.items||[]):sai;
     h=`<div class="un-wrap">${unHead(r,"Desinstalando…","un-run-ic")}<div class="mut">Removendo ${num(itens.length)} ${itens.length===1?"pacote":"pacotes"} · cerca de <span class="fw600">${fmt(r.kind==="orfaos"||r.kind==="opcionais"?u.size:chosenSize)}</span>. Pode aparecer um pedido de senha — não feche o aplicativo.</div><div class="un-bar"><i></i></div><div class="un-sec"><summary>Removendo agora</summary><ul class="un-list un-run-list">${itens.slice(0,12).map((i,j)=>`<li style="animation-delay:${j*0.14}s"><span><span class="nm">${esc(i.display||i.name)}</span></span><em>${fmt(i.size||0)}</em></li>`).join("")}${itens.length>12?`<li><span class="mut">e mais ${itens.length-12} pacotes…</span></li>`:""}</ul></div></div>`;
@@ -9506,16 +9661,28 @@ function unModal(){
     const titulo=r.kind==="orfaos"?"Dependências órfãs removidas":r.kind==="opcionais"?"Pacotes opcionais removidos":esc(r.title)+" desinstalado";
     h=`<div class="un-wrap un-done"><svg class="un-check" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M20 33l8 8 16-17"/></svg><h4>${titulo}${S.dry?" (simulação)":""}</h4><div class="mut">${S.dry?"Modo simulação: nada foi removido.":r.kind==="manual"?`Movido para a Lixeira: <span class="fw600">${fmt(u.freed||0)}</span>. O espaço é liberado ao esvaziá-la.`:`Foram liberados cerca de <span class="fw600">${fmt(u.freed!=null?u.freed:chosenSize)}</span>. A lista de aplicativos já foi atualizada.`}</div><div class="btns" style="justify-content:center"><button class="btn pri" data-a="closemodal">Fechar</button></div></div>`;
   }
+  else if(u.aberto){
+    const procs=(u.processos||[]).map(x=>`<li><span>${esc(x.nome)} <span class="mut">· PID ${x.pid}</span></span><span class="onde">${esc(x.onde)}</span></li>`).join("");
+    h=`<div class="un-wrap">${unHead(r,"Não foi possível continuar","",true)}<div class="un-aberto"><b>O programa está aberto.</b> ${u.travado?"Ele não fechou sozinho. Forçar o fechamento pode perder o que não foi salvo.":"Ele precisa fechar antes de ir para a Lixeira. Salve o que estiver aberto nele; depois eu fecho e continuo daqui."}${procs?`<ul class="un-procs">${procs}</ul>`:""}</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button>${u.travado?`<button class="btn danger" data-a="unforceclose">Forçar fechamento de ${esc(r.title)} e continuar</button>`:`<button class="btn pri" data-a="unclose">Fechar o ${esc(r.title)} e continuar</button>`}</div></div>`;
+  }
   else{
-    h=`<div class="un-wrap">${unHead(r,"Não foi possível continuar")}<div class="err" style="word-break:break-word">${esc(u.error||"erro")}</div>${u.deps&&u.deps.length?`<div class="mut small mt10 mb8">Quem precisa dele:</div><ul>${u.deps.slice(0,12).map(n=>`<li>${esc(n)}</li>`).join("")}</ul><div class="mut small">Se quiser mesmo remover, desinstale esses primeiro. Se não sabe o que são, é melhor deixar como está.</div>`:""}<div class="btns"><button class="btn" data-a="closemodal">Fechar</button></div></div>`;
+    h=`<div class="un-wrap">${unHead(r,"Não foi possível continuar","",true)}<div class="un-err-body">${esc(u.error||"erro")}</div>${u.deps&&u.deps.length?`<div class="mut small mt10 mb8">Quem precisa dele:</div><ul>${u.deps.slice(0,12).map(n=>`<li>${esc(n)}</li>`).join("")}</ul><div class="mut small">Se quiser mesmo remover, desinstale esses primeiro. Se não sabe o que são, é melhor deixar como está.</div>`:""}<div class="btns"><button class="btn" data-a="closemodal">Fechar</button></div></div>`;
   }
   modal(h);
 }
 async function startUninstall(r){
   S.un={r,state:"loading",choice:"com"};unModal();
   try{const p=await api("/api/uninstall_preview?kind="+r.kind+"&id="+encodeURIComponent(r.id));
-    S.un=p.ok?Object.assign({},p,{r,state:"ready",choice:"com"}):{r,state:"error",error:p.error+(p.pasta?" Pasta: "+p.pasta:""),deps:p.deps};
+    S.un=p.ok?Object.assign({},p,{r,state:"ready",choice:"com"}):{r,state:"error",error:p.error+(p.pasta?" Pasta: "+p.pasta:""),deps:p.deps,aberto:!!p.aberto,processos:p.processos||[]};
   }catch(e){S.un={r,state:"error",error:String(e)}}
+  unModal();
+}
+async function closeManual(forcar){
+  const u=S.un;if(!u||!u.aberto)return;const r=u.r;
+  S.un=Object.assign({},u,{state:"closing"});unModal();
+  let x={};try{x=await post("/api/manual/close",{id:r.id,forcar:!!forcar})}catch(e){x={ok:false,error:String(e)}}
+  if(x.ok){startUninstall(r);return}
+  S.un=Object.assign({},u,{state:"error",error:x.error||"erro",aberto:!!x.aberto,travado:!!x.travado,processos:x.processos||u.processos||[]});
   unModal();
 }
 async function runUninstall(){
@@ -10329,7 +10496,7 @@ function syncDryBar(){const b=document.getElementById("drybar");if(!b)return;if(
 function render(){paperCleanup();syncDryBar();const sd=$("#side");sd.__h=sideHtml();sd.innerHTML=sd.__h;({home:renderHome,apps:renderApps,scan:renderScan,trash:renderTrash,hd:renderHd,settings:renderSettings}[S.view]||renderHome)();syncAppIcons($("#app"));if(S._animView!==S.view){S._animView=S.view;animateView()}}
 function modal(html){const m=$("#modal");const dryBanner=S.dry?`<div class="drybar-modal" role="status">${svg("alert")}<span><b>Modo simulação (--dry-run)</b> — nenhuma alteração real será feita.</span></div>`:"";m.innerHTML=html?`<div class="modalbg" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Janela de diálogo">${dryBanner}${html}</div></div>`:"";if(html){syncAppIcons(m);const f=m.querySelector("input,select,button:not([disabled])");if(f)setTimeout(()=>f.focus(),30)}}
 function announce(msg){const l=document.getElementById("live");if(l)l.textContent=String(msg||"")}
-function prettyPath(p){const h=(S.result&&S.result.home)||"";return h&&p&&(p===h||p.startsWith(h+"/"))?"~"+p.slice(h.length):(p||"")}
+function prettyPath(p){const h=(S.result&&S.result.home)||(S.apps&&S.apps.home)||"";return h&&p&&(p===h||p.startsWith(h+"/"))?"~"+p.slice(h.length):(p||"")}
 function dtime(ts){if(!ts)return "—";const d=new Date(ts*1000);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"short"})+" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}
 async function copy(t){try{await navigator.clipboard.writeText(t)}catch(e){}}
 async function loadSizes(keys){
@@ -10596,6 +10763,8 @@ document.addEventListener("click",async ev=>{
     const res=await post("/api/app-protect",{id:r.id,protect:r.protectWhy!=="voce"});
     if(res&&res.ok){S.cfg.protegidos_extra=res.protegidos_extra;await loadApps(true);announce(res.protected?`${r.title} protegido`:`${r.title} desprotegido`)}}
   else if(a==="applookup"){const r=S.rows[+v];S.appMenu=null;if(!r)return;await post("/api/app-lookup",{kind:r.kind,id:r.id});renderApps()}
+  else if(a==="appcopypath"){const r=S.rows[+v];if(r&&r.path){await copy(r.path);announce("Caminho copiado")}}
+  else if(a==="appopenfolder"){const r=S.rows[+v];if(!r)return;const res=await post("/api/manual/open-folder",{id:r.id});if(res&&!res.ok)alert("Não foi possível abrir a pasta: "+(res.error||"erro"))}
   else if(a==="fk"){S.fk=v;S.appsLimit=100;renderApps()}
   else if(a==="appsmore"){S.appsLimit=(S.appsLimit||100)+100;renderApps()}
   else if(a==="clearfilters"){S.q="";S.uf="all";S.sf="all";S.fk="all";S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
@@ -10604,6 +10773,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="unextra"){const u=S.un,i=u&&u.items&&u.items[+v];if(!i||!i.opcional)return;const x=new Set(u.extras||[]);x.has(i.path)?x.delete(i.path):x.add(i.path);u.extras=[...x];unModal()}
   else if(a==="unchoice"){if(S.un&&S.un.state==="ready"){S.un.choice=v==="so"?"so":"com";unModal()}}
   else if(a==="confirmuninstall"){runUninstall()}
+  else if(a==="unclose"){closeManual(false)}
+  else if(a==="unforceclose"){closeManual(true)}
   else if(a==="orphans"){startUninstall({title:"dependências inúteis",kind:"orfaos",id:"orfaos",size:0,sub:""})}
   else if(a==="orfview"){S.appsLimit=100;if(S.orfOnly)S.orfOnly=false;else{S.orfOnly=true;S.opcOnly=false;S.tab="deps";S.q="";S.uf="all"}renderApps()}
   else if(a==="opcionais"){startUninstall({title:"pacotes opcionais sem uso",kind:"opcionais",id:"opcionais",size:0,sub:""})}
