@@ -1497,6 +1497,27 @@ class SecurityHardeningTests(unittest.TestCase):
                 except FileNotFoundError:
                     pass
 
+    def test_trash_bases_skips_inaccessible_mount(self):
+        trash_files = TEST_HOME / ".local/share/Trash/files"
+        trash_info = TEST_HOME / ".local/share/Trash/info"
+        trash_files.mkdir(parents=True, exist_ok=True)
+        trash_info.mkdir(parents=True, exist_ok=True)
+
+        fake_mounts = "pstore /sys/fs/pstore pstore rw,nosuid,nodev,noexec,relatime 0 0\n"
+        orig_is_dir = Path.is_dir
+
+        def fake_is_dir(self_path):
+            if str(self_path).startswith("/sys/fs/pstore"):
+                raise PermissionError(13, "Permission denied", str(self_path))
+            return orig_is_dir(self_path)
+
+        with mock.patch("builtins.open", mock.mock_open(read_data=fake_mounts)), \
+             mock.patch.object(Path, "is_dir", fake_is_dir):
+            bases = backend._trash_bases(existentes=True)
+
+        self.assertIn(TEST_HOME / ".local/share/Trash", bases)
+        self.assertFalse(any(str(b).startswith("/sys/fs/pstore") for b in bases))
+
 
 import time  # noqa: E402
 

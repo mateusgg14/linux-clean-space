@@ -1068,7 +1068,8 @@ def listar_discos():
     ok = {"ext4", "btrfs", "xfs", "f2fs", "ntfs", "ntfs3", "fuseblk", "vfat", "exfat"}
     por_dev = {}
     try:
-        linhas = open("/proc/mounts").read().splitlines()
+        with open("/proc/mounts", encoding="utf-8", errors="replace") as fh:
+            linhas = fh.read().splitlines()
     except OSError:
         linhas = []
     for ln in linhas:
@@ -3675,7 +3676,8 @@ def _trash_bases(existentes=True):
     add(HOME / ".local/share/Trash")
     vistos = set()
     try:
-        linhas = open("/proc/mounts").read().splitlines()
+        with open("/proc/mounts", encoding="utf-8", errors="replace") as fh:
+            linhas = fh.read().splitlines()
     except OSError:
         linhas = []
     for ln in linhas:
@@ -3693,7 +3695,14 @@ def _trash_bases(existentes=True):
             add(mnt / ".Trash" / str(UID))
             add(mnt / f".Trash-{UID}")
     if existentes:
-        return [b for b in bases if (b / "files").is_dir() and (b / "info").is_dir()]
+        res = []
+        for b in bases:
+            try:
+                if (b / "files").is_dir() and (b / "info").is_dir():
+                    res.append(b)
+            except OSError:
+                continue
+        return res
     return bases
 
 
