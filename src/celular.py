@@ -162,12 +162,34 @@ def _nome_legivel_pacote(pkg: str) -> str:
     return " ".join(bonito) or pkg
 
 
+def _mdns_servicos() -> list[dict]:
+    """Lista serviços ADB Wi-Fi anunciados na rede local via mDNS (Android 11+)."""
+    rc, out, _ = _run_adb(["mdns", "services"], timeout=6)
+    if rc != 0 or not out.strip():
+        return []
+    servicos = []
+    for ln in out.splitlines():
+        ln = ln.strip()
+        if not ln or ln.lower().startswith("list of discovered"):
+            continue
+        # Formato: <nome>\t<tipo>\t<ip:porta>
+        parts = re.split(r"\s+", ln)
+        if len(parts) < 3:
+            continue
+        nome, stype, addr = parts[0], parts[1], parts[-1]
+        if not ADDR_RE.match(addr):
+            continue
+        kind = "pair" if "pairing" in stype else "connect"
+        servicos.append({"name": nome, "type": kind, "addr": addr})
+    return servicos
+
+
 def listar_dispositivos() -> dict:
     if not adb_disponivel():
-        return {"adb_ok": False, "devices": [], "error": ""}
+        return {"adb_ok": False, "devices": [], "mdns": [], "error": ""}
     rc, out, err = _run_adb(["devices", "-l"], timeout=10)
     if rc != 0:
-        return {"adb_ok": True, "devices": [], "error": (err or out).strip() or "Erro ao executar adb devices."}
+        return {"adb_ok": True, "devices": [], "mdns": [], "error": (err or out).strip() or "Erro ao executar adb devices."}
     devices = []
     for ln in out.splitlines():
         ln = ln.strip()
@@ -193,7 +215,8 @@ def listar_dispositivos() -> dict:
             "unauthorized": state == "unauthorized",
             "offline": state == "offline",
         })
-    return {"adb_ok": True, "devices": devices, "error": ""}
+    mdns = _mdns_servicos() if not any(d["ready"] for d in devices) else []
+    return {"adb_ok": True, "devices": devices, "mdns": mdns, "error": ""}
 
 
 def conectar_wifi(addr: str) -> dict:
@@ -278,6 +301,15 @@ def _parse_df(txt: str) -> dict:
     return {"total": 0, "used": 0, "free": 0, "pct": 0}
 
 
+def _parse_locked(txt: str) -> bool:
+    low = txt.lower()
+    if "isshowing=true" in low or "mshowinglockscreen=true" in low or "iskeyguardlocked=true" in low:
+        return True
+    if "mwakefulness=asleep" in low or "mwakefulness=dozing" in low:
+        return True
+    return False
+
+
 def visao_geral(serial: str) -> dict:
     if not serial:
         return {"ok": False, "error": "Nenhum celular selecionado."}
@@ -289,10 +321,13 @@ def visao_geral(serial: str) -> dict:
         'getprop ro.build.version.release;'
         'echo "===BATT===";'
         'dumpsys battery 2>/dev/null;'
+        'echo "===LOCK===";'
+        'dumpsys window policy 2>/dev/null | grep -iE "showing|keyguard|lockscreen" | head -n 8;'
+        'dumpsys power 2>/dev/null | grep -i "mWakefulness=" | head -n 2;'
         'echo "===DF===";'
         f'df -k {shlex.quote(STORAGE_ROOT)} 2>/dev/null;'
         'echo "===THUMBS===";'
-        f'du -sk {shlex.quote(STORAGE_ROOT + "/DCIM/.thumbnails")} {shlex.quote(STORAGE_ROOT + "/Pictures/.thumbnails")} 2>/dev/null;'
+        f'find {shlex.quote(STORAGE_ROOT + "/DCIM/.thumbnails")} {shlex.quote(STORAGE_ROOT + "/Pictures/.thumbnails")} -type f -exec stat -c "%s" {{}} + 2>/dev/null;'
         'echo "===FOLDERS===";'
         f'du -sk {shlex.quote(STORAGE_ROOT)}/* 2>/dev/null | sort -rn | head -n 15'
     )
@@ -311,18 +346,21 @@ def visao_geral(serial: str) -> dict:
 
     props = sections.get("PROP", [])
     fab = props[0].strip() if len(props) > 0 else ""
+    if fab and fab.islower():
+        fab = fab[0].upper() + fab[1:]
     mod = props[1].strip() if len(props) > 1 else serial
     android_ver = props[2].strip() if len(props) > 2 else ""
     display_model = mod if (not fab or mod.lower().startswith(fab.lower())) else f"{fab} {mod}".strip()
 
     battery = _parse_battery("\n".join(sections.get("BATT", [])))
+    locked = _parse_locked("\n".join(sections.get("LOCK", [])))
     storage = _parse_df("\n".join(sections.get("DF", [])))
 
     thumbs_bytes = 0
     for ln in sections.get("THUMBS", []):
-        p = ln.split("\t", 1)
-        if len(p) == 2 and p[0].strip().isdigit():
-            thumbs_bytes += int(p[0].strip()) * 1024
+        s = ln.strip()
+        if s.isdigit():
+            thumbs_bytes += int(s)
 
     folders = []
     for ln in sections.get("FOLDERS", []):
@@ -343,6 +381,7 @@ def visao_geral(serial: str) -> dict:
         "model": display_model,
         "android": android_ver,
         "connection": conn,
+        "locked": locked,
         "battery": battery,
         "storage": storage,
         "thumbs_bytes": thumbs_bytes,
@@ -358,14 +397,14 @@ def limpar_miniaturas(serial: str, dry: bool = False) -> dict:
     dirs = [f"{STORAGE_ROOT}/DCIM/.thumbnails", f"{STORAGE_ROOT}/Pictures/.thumbnails"]
     rc, out, err = _shell(
         serial,
-        "du -sk " + " ".join(shlex.quote(d) for d in dirs) + " 2>/dev/null",
+        "find " + " ".join(shlex.quote(d) for d in dirs) + " -type f -exec stat -c '%s' {} + 2>/dev/null",
         timeout=15,
     )
     total = 0
     for ln in out.splitlines():
-        p = ln.split("\t", 1)
-        if len(p) == 2 and p[0].strip().isdigit():
-            total += int(p[0].strip()) * 1024
+        s = ln.strip()
+        if s.isdigit():
+            total += int(s)
     if dry:
         return {"ok": True, "dry": True, "freed": total}
     rm_cmds = " ; ".join(

@@ -142,6 +142,28 @@ class CelularSecurityAndLogicTests(unittest.TestCase):
             self.assertEqual(r_edry["freed"], 4096)
             self.assertFalse(any("rm -rf" in c for c in calls))
 
+    def test_locked_and_mdns_parsing(self):
+        self.assertTrue(celular._parse_locked("mShowingLockscreen=true\nmWakefulness=Awake"))
+        self.assertTrue(celular._parse_locked("mWakefulness=Asleep"))
+        self.assertFalse(celular._parse_locked("mShowingLockscreen=false\nmWakefulness=Awake"))
+        mdns_out = (
+            "List of discovered mdns services\n"
+            "adb-ABC123._adb-tls-connect._tcp\t_adb-tls-connect._tcp\t192.168.1.50:38421\n"
+            "adb-ABC123._adb-tls-pairing._tcp\t_adb-tls-pairing._tcp\t192.168.1.50:37123\n"
+        )
+        with mock.patch.object(celular, "_run_adb", return_value=(0, mdns_out, "")):
+            svcs = celular._mdns_servicos()
+        self.assertEqual(len(svcs), 2)
+        self.assertEqual(svcs[0]["type"], "connect")
+        self.assertEqual(svcs[0]["addr"], "192.168.1.50:38421")
+        self.assertEqual(svcs[1]["type"], "pair")
+
+    def test_config_presets_returns_packages_and_folders(self):
+        presets = backend.opcoes_prontas_config()
+        self.assertIsInstance(presets.get("packages"), list)
+        self.assertIsInstance(presets.get("folders"), list)
+        self.assertTrue(len(presets["packages"]) > 0)
+
     def test_phone_ui_markers_present_in_html(self):
         html = backend.HTML
         for marker in (
@@ -149,10 +171,14 @@ class CelularSecurityAndLogicTests(unittest.TestCase):
             'data-a="phtutorial"',
             'data-a="phconnect"',
             'data-a="phpair"',
+            'data-a="phmdns"',
             'data-a="phmovetrash"',
             'data-a="phtrashrestore"',
             'data-a="phdupold"',
             'data-a="phdupnew"',
+            'data-a="cfgpresetpkg"',
+            'data-a="cfgpresetdir"',
+            "Registro histórico (somente leitura)",
             ".nomedia",
         ):
             self.assertIn(marker, html)

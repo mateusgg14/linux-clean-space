@@ -2099,6 +2099,37 @@ def ler_config():
     return cfg
 
 
+def opcoes_prontas_config():
+    """Sugestões prontas de pacotes instalados e pastas reais da HOME para Proteções pessoais."""
+    populares = [
+        "firefox", "chromium", "brave-bin", "google-chrome", "steam", "discord",
+        "obs-studio", "gimp", "kdenlive", "blender", "vlc", "spotify",
+        "docker", "podman", "neovim", "vim", "code", "visual-studio-code-bin",
+        "postgresql", "mariadb", "git", "python", "nodejs", "libreoffice-fresh", "thunderbird",
+    ]
+    pkgs = []
+    if tem("pacman"):
+        out = run(["pacman", "-Qq"], 10)
+        instalados = set(out.splitlines())
+        pkgs = [p for p in populares if p in instalados]
+    if not pkgs:
+        pkgs = ["firefox", "steam", "docker", "neovim", "code", "postgresql", "obs-studio", "vlc", "gimp", "git"]
+    prioridade = [
+        "Documentos", "Documents", "Projetos", "Projects", "Work", "Trabalho",
+        "Vídeos", "Videos", "Imagens", "Pictures", "Músicas", "Music",
+        "Jogos", "Games", "AppImages", "Backups", "Downloads",
+    ]
+    pastas = []
+    try:
+        nomes = sorted([e.name for e in os.scandir(HOME) if not e.name.startswith(".") and e.is_dir(follow_symlinks=False)])
+        pri_set = set(prioridade)
+        ordenados = [n for n in prioridade if n in nomes] + [n for n in nomes if n not in pri_set]
+        pastas = [f"~/{n}" for n in ordenados[:18]]
+    except OSError:
+        pastas = ["~/Documentos", "~/Projetos", "~/Vídeos", "~/Imagens", "~/Downloads"]
+    return {"packages": pkgs, "folders": pastas}
+
+
 def gravar_config(novo):
     cfg = ler_config()
     if not isinstance(novo, dict):
@@ -5597,6 +5628,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, coletar_apps(forcar=q.get("refresh", ["0"])[0] == "1"))
             if u.path == "/api/config":
                 return self._send(200, ler_config())
+            if u.path == "/api/config/presets":
+                return self._send(200, opcoes_prontas_config())
             if u.path == "/api/history":
                 return self._send(200, resumo_historico())
             if u.path == "/api/preview":
@@ -8432,7 +8465,8 @@ let S={view:"home",disks:[],disk:"/",cats:[],folders:[],sizes:{},sel:new Set(),s
   smartLog:null,cfgMsg:""};
 S.hd={disks:null,dev:"",st:{state:"idle"},err:"",savedMode:"",follow:true};
 S.iso=null;
-S.phone={adbOk:true,devices:null,serial:"",tab:"overview",overview:null,apps:null,appFilter:"user",appQ:"",trash:null,trashSel:new Set(),scan:{state:"idle"},scanRes:null,scanTab:"folders",scanDups:true,scanSel:new Set(),scanSz:{},msg:"",msgOk:true,busy:false,wifiAddr:"",pairAddr:"",pairCode:""};
+S.phone={adbOk:true,devices:null,mdns:[],serial:"",tab:"overview",overview:null,apps:null,appFilter:"user",appQ:"",trash:null,trashSel:new Set(),scan:{state:"idle"},scanRes:null,scanTab:"folders",scanDups:true,scanSel:new Set(),scanSz:{},msg:"",msgOk:true,busy:false,wifiAddr:"",pairAddr:"",pairCode:""};
+S.cfgPresets=null;S.cfgShowPkg=false;S.cfgShowDir=false;
 const curDisk=()=>S.disks.find(d=>d.mount===S.disk)||S.disks[0];
 const DIAS=[1,2,3,7,14,30,60,90,180,365];
 function themePref(){return "escuro"}
@@ -8639,7 +8673,8 @@ Object.assign(I18N,{
 "Analise o local escolhido para encontrar pastas grandes, arquivos antigos, tipos de arquivo, duplicados e lixo esquecido. Nada é apagado nesta etapa.":"Scan the chosen location to find large folders, old files, file types, duplicates and forgotten junk. Nothing is deleted at this step.",
 "Minha pasta pessoal":"My home folder","(mais demorado)":"(takes longer)","Última verificação:":"Last scan:","hoje":"today","arquivos":"files","Estimativa desta vez:":"Estimate this time:","alguns segundos":"a few seconds","~alguns segundos":"~a few seconds",
 "Atualizar SMART":"Refresh SMART","Mais opções ▾":"More options ▾","Mais detalhes técnicos ▾":"More technical details ▾","Ocultar detalhes técnicos ▴":"Hide technical details ▴","Ver histórico de autotestes":"View self-test history","Disco saudável — nenhum sinal de falha detectado.":"Healthy disk — no signs of failure detected.","Teste de superfície bloco a bloco":"Block-by-block surface test","Requer pacote nativo":"Requires native package","Como ativar ▾":"How to enable ▾","Teste de superfície":"Surface test","Iniciar verificação":"Start check","Básico (~1 min)":"Basic (~1 min)",
-"Dispositivos":"Devices","Celular":"Phone","Celular (Android)":"Phone (Android)","Conectado via ADB":"Connected via ADB","USB ou Wi-Fi (ADB)":"USB or Wi-Fi (ADB)","Conectar celular Android":"Connect Android phone","Como conectar?":"How to connect?","Conectar Wi-Fi":"Connect Wi-Fi","Atualizar":"Refresh","Parear pela 1ª vez (Android 11+ com código de 6 dígitos)":"Pair for the first time (Android 11+ with 6-digit code)","Parear":"Pair","ADB não encontrado neste computador":"ADB not found on this computer","Verificar novamente":"Check again","Lixeira do celular":"Phone trash","Desconectar Wi-Fi":"Disconnect Wi-Fi","Bateria":"Battery","Carregando":"Charging","Descarregando":"Discharging","Completa":"Full","Limpeza rápida: Miniaturas da galeria":"Quick cleanup: Gallery thumbnails","Limpar miniaturas":"Clean thumbnails","Principais pastas do armazenamento interno":"Largest internal storage folders","Usuário":"User","Protegido":"Protected","Buscar aplicativo ou pacote...":"Search app or package...","Verificação profunda do celular":"Phone deep scan","Procurar duplicados":"Find duplicates","Pastas":"Folders","Arquivos grandes":"Large files","Duplicados":"Duplicates","Lixo provável":"Likely junk","Selecionar cópias extras (manter mais antiga)":"Select extra copies (keep oldest)","Selecionar cópias extras (manter mais recente)":"Select extra copies (keep newest)","Mover para lixeira":"Move to trash","A lixeira do celular está vazia.":"Phone trash is empty.","Como conectar seu celular Android":"How to connect your Android phone","Ativado":"Enabled","Desativado":"Disabled"
+"Dispositivos":"Devices","Celular":"Phone","Celular (Android)":"Phone (Android)","Conectado via ADB":"Connected via ADB","USB ou Wi-Fi (ADB)":"USB or Wi-Fi (ADB)","Conectar celular Android":"Connect Android phone","Como conectar?":"How to connect?","Conectar Wi-Fi":"Connect Wi-Fi","Atualizar":"Refresh","Parear pela 1ª vez (Android 11+ com código de 6 dígitos)":"Pair for the first time (Android 11+ with 6-digit code)","Parear":"Pair","ADB não encontrado neste computador":"ADB not found on this computer","Verificar novamente":"Check again","Lixeira do celular":"Phone trash","Desconectar Wi-Fi":"Disconnect Wi-Fi","Bateria":"Battery","Carregando":"Charging","Descarregando":"Discharging","Completa":"Full","Limpeza rápida: Miniaturas da galeria":"Quick cleanup: Gallery thumbnails","Limpar miniaturas":"Clean thumbnails","Principais pastas do armazenamento interno":"Largest internal storage folders","Usuário":"User","Protegido":"Protected","Buscar aplicativo ou pacote...":"Search app or package...","Verificação profunda do celular":"Phone deep scan","Procurar duplicados":"Find duplicates","Pastas":"Folders","Arquivos grandes":"Large files","Duplicados":"Duplicates","Lixo provável":"Likely junk","Selecionar cópias extras (manter mais antiga)":"Select extra copies (keep oldest)","Selecionar cópias extras (manter mais recente)":"Select extra copies (keep newest)","Mover para lixeira":"Move to trash","A lixeira do celular está vazia.":"Phone trash is empty.","Como conectar seu celular Android":"How to connect your Android phone","Ativado":"Enabled","Desativado":"Disabled",
+"Opções prontas ▾":"Quick options ▾","Ocultar opções prontas ▴":"Hide quick options ▴","Registro histórico (somente leitura)":"Historical record (read-only)","Celular bloqueado:":"Phone locked:","Celulares detectados automaticamente na rede Wi-Fi (mDNS):":"Phones automatically discovered on Wi-Fi (mDNS):"
 });
 Object.assign(I18N_ES,{
 "Estado geral":"Estado general","Capacidade":"Capacidad","em uso":"en uso","Sistema (/)":"Sistema (/)","Armazenamento":"Almacenamiento",
@@ -8653,6 +8688,7 @@ Object.assign(I18N_ES,{
 "Arquivos pesados":"Archivos pesados","Arquivos mais leves":"Archivos más ligeros",
 "Atualizar SMART":"Actualizar SMART","Mais opções ▾":"Más opciones ▾","Mais detalhes técnicos ▾":"Más detalles técnicos ▾","Ocultar detalhes técnicos ▴":"Ocultar detalles técnicos ▴","Ver histórico de autotestes":"Ver historial de autopruebas","Disco saudável — nenhum sinal de falha detectado.":"Disco saludable — sin señales de fallo detectadas.","Teste de superfície bloco a bloco":"Prueba de superficie bloque a bloque","Requer pacote nativo":"Requiere paquete nativo","Como ativar ▾":"Cómo activar ▾","Teste de superfície":"Prueba de superficie","Iniciar verificação":"Iniciar verificación","Básico (~1 min)":"Básico (~1 min)",
 "Dispositivos":"Dispositivos","Celular":"Teléfono","Celular (Android)":"Teléfono (Android)","Conectado via ADB":"Conectado por ADB","USB ou Wi-Fi (ADB)":"USB o Wi-Fi (ADB)","Conectar celular Android":"Conectar teléfono Android","Como conectar?":"¿Cómo conectar?","Conectar Wi-Fi":"Conectar Wi-Fi","Atualizar":"Actualizar","Parear pela 1ª vez (Android 11+ com código de 6 dígitos)":"Emparejar por primera vez (Android 11+ con código de 6 dígitos)","Parear":"Emparejar","ADB não encontrado neste computador":"ADB no encontrado en este equipo","Verificar novamente":"Comprobar de nuevo","Lixeira do celular":"Papelera del teléfono","Desconectar Wi-Fi":"Desconectar Wi-Fi","Bateria":"Batería","Carregando":"Cargando","Descarregando":"Descargando","Completa":"Completa","Limpeza rápida: Miniaturas da galeria":"Limpieza rápida: Miniaturas de la galería","Limpar miniaturas":"Limpiar miniaturas","Principais pastas do armazenamento interno":"Carpetas principales del almacenamiento interno","Usuário":"Usuario","Protegido":"Protegido","Buscar aplicativo ou pacote...":"Buscar aplicación o paquete...","Verificação profunda do celular":"Análisis profundo del teléfono","Procurar duplicados":"Buscar duplicados","Pastas":"Carpetas","Arquivos grandes":"Archivos grandes","Duplicados":"Duplicados","Lixo provável":"Basura probable","Selecionar cópias extras (manter mais antiga)":"Seleccionar copias extra (mantener más antigua)","Selecionar cópias extras (manter mais recente)":"Seleccionar copias extra (mantener más reciente)","Mover para lixeira":"Mover a la papelera","A lixeira do celular está vazia.":"La papelera del teléfono está vacía.","Como conectar seu celular Android":"Cómo conectar tu teléfono Android","Ativado":"Activado","Desativado":"Desactivado",
+"Opções prontas ▾":"Opciones rápidas ▾","Ocultar opções prontas ▴":"Ocultar opciones rápidas ▴","Registro histórico (somente leitura)":"Registro histórico (solo lectura)","Celular bloqueado:":"Teléfono bloqueado:","Celulares detectados automaticamente na rede Wi-Fi (mDNS):":"Teléfonos detectados automáticamente en Wi-Fi (mDNS):",
 "Atualizar e salvar SMART":"Actualizar y guardar SMART","Autoteste rápido (~2 min)":"Autoprueba rápida (~2 min)","Diagnóstico completo (smartctl)":"Diagnóstico completo (smartctl)","Como ativar testes de superfície bloco a bloco (opcional)":"Cómo activar pruebas de superficie bloque a bloque (opcional)","Zona de perigo — diagnóstico e isolamento de blocos defeituosos":"Zona de peligro — diagnóstico y aislamiento de bloques defectuosos","Abrir":"Abrir","item(ns)":"elemento(s)",
 "Toque em ver dentro › para ver o que cada bolha guarda.":"Toca ver dentro › para ver qué guarda cada burbuja.",
 "Marcar o que é seguro":"Marcar lo seguro","Recria sozinho":"Se recrea solo","Veja antes de apagar":"Revisa antes de borrar",
@@ -9910,9 +9946,18 @@ function fmtDiskHours(h){
   if(dias>=30){const m=Math.floor(dias/30),rd=dias%30;const mt=m===1?"1 mês":m+" meses";return rd>=5?`~${mt} e ${rd===1?"1 dia":rd+" dias"}`:`~${mt}`}
   return `~${dias===1?"1 dia":dias+" dias"}`;
 }
-function hdSmartCard(sm,disk){
+function hdDiskTitle(disk){
+  if(!disk)return "Diagnóstico SMART";
+  const base=disk.modelo||disk.nome||"";
+  const hasType=disk.tipo&&new RegExp("\\b"+disk.tipo.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\b","i").test(base);
+  return hasType?`${base} · ${fmtDisk(disk.size)}`:`${base} · ${disk.tipo} de ${fmtDisk(disk.size)}`;
+}
+function hdSmartCard(sm,disk,readOnly,savedWhen){
   if(!sm||sm._loading)return `<div class="card"><div class="mut"><span class="spin"></span> Lendo diagnóstico SMART e sensores do disco...</div></div>`;
-  if(!sm.ok)return `<div class="card"><div class="card-head sm"><div><div class="card-title">${disk?esc(disk.modelo||disk.nome)+" · "+esc(disk.tipo)+" de "+fmtDisk(disk.size):"Diagnóstico SMART"}</div><div class="card-sub">Este disco não expôs sensores SMART sem privilégio. Você ainda pode tentar a leitura detalhada com <code>smartctl</code>.</div></div></div><div class="smartbtns mt10"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>Tentar novamente</button><button class="btn" data-a="smartread">Diagnóstico completo (smartctl)</button></div>${S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:8px">${esc(S.hd.smartMsg)}</div>`:""}</div>`;
+  if(!sm.ok){
+    if(readOnly)return "";
+    return `<div class="card"><div class="card-head sm"><div><div class="card-title">${esc(hdDiskTitle(disk))}</div><div class="card-sub">Este disco não expôs sensores SMART sem privilégio. Você ainda pode tentar a leitura detalhada com <code>smartctl</code>.</div></div></div><div class="smartbtns mt10"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>Tentar novamente</button><button class="btn" data-a="smartread">Diagnóstico completo (smartctl)</button></div>${S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:8px">${esc(S.hd.smartMsg)}</div>`:""}</div>`;
+  }
   const cor={ok:"var(--ok)",atencao:"var(--warn)",risco:"var(--err)"}[sm.nivel]||"var(--ok)";
   const pillIc=sm.nivel==="ok"?svg("shield"):svg("alert");
   const kpis=[];
@@ -9922,15 +9967,22 @@ function hdSmartCard(sm,disk){
   if(sm.bad_sectors!=null){kpis.push(["Setores ruins",num(sm.bad_sectors),""]);dupLabels.add("Setores defeituosos");dupLabels.add("Setores ruins")}
   if(sm.selftest){kpis.push(["Autoteste",sm.selftest,""]);dupLabels.add("Último autoteste");dupLabels.add("Autoteste")}
   const extraItens=(sm.itens||[]).filter(i=>!dupLabels.has(i[0]));
-  const hist=(S.hd.smartHist||[]).slice(0,6).map(h=>`<div><b>${esc({short:"Rápido",long:"Completo"}[h.tipo]||h.tipo||"Teste")}</b><span>${h.estado==="concluido"?"concluído":esc(h.estado||"—")} · ${dtime(h.t)}</span></div>`).join("");
-  const headTitle=disk?`${esc(disk.modelo||disk.nome)} · ${esc(disk.tipo)} de ${fmtDisk(disk.size)}`:"Diagnóstico SMART";
-  const headSub=[disk&&disk.modelo?disk.nome:"",sm.fonte?"Leitura via "+sm.fonte:""].filter(Boolean).join(" · ");
+  const hist=!readOnly?(S.hd.smartHist||[]).slice(0,6).map(h=>`<div><b>${esc({short:"Rápido",long:"Completo"}[h.tipo]||h.tipo||"Teste")}</b><span>${h.estado==="concluido"?"concluído":esc(h.estado||"—")} · ${dtime(h.t)}</span></div>`).join(""):"";
+  const headTitle=readOnly
+    ?(disk?`SMART registrado · ${esc(disk.modelo||disk.nome)}`:"SMART registrado")
+    :esc(hdDiskTitle(disk));
+  const headSub=readOnly
+    ?[disk&&disk.nome?disk.nome:"",savedWhen?"Salvo em "+dtime(savedWhen):""].filter(Boolean).join(" · ")
+    :[disk&&disk.modelo?disk.nome:"",sm.fonte?"Leitura via "+sm.fonte:""].filter(Boolean).join(" · ");
   const diagLines=(sm.avisos&&sm.avisos.length)
     ?sm.avisos.map(a=>`<div class="desc" style="color:${cor};margin-top:8px">${esc(a)}</div>`).join("")
     :(sm.nivel==="ok"?`<div class="desc" style="color:var(--ok);margin-top:8px">Disco saudável — nenhum sinal de falha detectado.</div>`:"");
   const showDet=!!S.hd.showDetails;
   const moreOpen=!!S.hd.moreOpen;
-  return `<div class="card"><div class="card-head sm"><div><div class="card-title">${headTitle}</div>${headSub?`<div class="card-sub">${esc(headSub)}</div>`:""}</div><span class="hd-pill ${esc(sm.nivel||"ok")}">${pillIc}<span>Saúde: ${esc(sm.titulo)}</span></span></div>${diagLines}${kpis.length?`<div class="hd-kpis">${kpis.map(k=>`<div class="hd-kpi"><span>${esc(k[0])}</span><b>${esc(k[1])}</b>${k[2]?`<small class="mut" style="display:block;font-size:11px;margin-top:2px">${esc(k[2])}</small>`:""}</div>`).join("")}</div>`:""}${extraItens.length&&showDet?`<div class="hdkv" style="margin-top:8px">${extraItens.map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join("")}</div>`:""}<div class="hd-details-row"><div class="smartbtns" style="margin-top:4px"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>${S.hd.smartBusy?"Lendo...":"Atualizar SMART"}</button><button class="btn" data-a="smartquick">Autoteste rápido (~2 min)</button><div class="hd-more-wrap"><button type="button" class="btn" data-a="hdmore" aria-expanded="${moreOpen}">Mais opções ▾</button>${moreOpen?`<div class="hd-more-menu" role="menu"><button type="button" data-a="smartread">Diagnóstico completo (smartctl)</button><button type="button" data-a="smarthist">${S.hd.smartHist?"Atualizar histórico":"Ver histórico de autotestes"}</button></div>`:""}</div></div>${extraItens.length?`<button type="button" class="link" data-a="hddetails" aria-expanded="${showDet}">${showDet?"Ocultar detalhes técnicos ▴":"Mais detalhes técnicos ▾"}</button>`:""}</div>${S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:10px">${esc(S.hd.smartMsg)}</div>`:""}${hist?`<div class="smart-hist">${hist}</div>`:""}</div>`;
+  const actions=readOnly
+    ?(extraItens.length?`<div class="hd-details-row"><span class="mut small">Registro histórico (somente leitura)</span><button type="button" class="link" data-a="hddetails" aria-expanded="${showDet}">${showDet?"Ocultar detalhes técnicos ▴":"Mais detalhes técnicos ▾"}</button></div>`:"")
+    :`<div class="hd-details-row"><div class="smartbtns" style="margin-top:4px"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>${S.hd.smartBusy?"Lendo...":"Atualizar SMART"}</button><button class="btn" data-a="smartquick">Autoteste rápido (~2 min)</button><div class="hd-more-wrap"><button type="button" class="btn" data-a="hdmore" aria-expanded="${moreOpen}">Mais opções ▾</button>${moreOpen?`<div class="hd-more-menu" role="menu"><button type="button" data-a="smartread">Diagnóstico completo (smartctl)</button><button type="button" data-a="smarthist">${S.hd.smartHist?"Atualizar histórico":"Ver histórico de autotestes"}</button></div>`:""}</div></div>${extraItens.length?`<button type="button" class="link" data-a="hddetails" aria-expanded="${showDet}">${showDet?"Ocultar detalhes técnicos ▴":"Mais detalhes técnicos ▾"}</button>`:""}</div>`;
+  return `<div class="card"><div class="card-head sm"><div><div class="card-title">${headTitle}</div>${headSub?`<div class="card-sub">${esc(headSub)}</div>`:""}</div><span class="hd-pill ${esc(sm.nivel||"ok")}">${pillIc}<span>Saúde: ${esc(sm.titulo)}</span></span></div>${diagLines}${kpis.length?`<div class="hd-kpis">${kpis.map(k=>`<div class="hd-kpi"><span>${esc(k[0])}</span><b>${esc(k[1])}</b>${k[2]?`<small class="mut" style="display:block;font-size:11px;margin-top:2px">${esc(k[2])}</small>`:""}</div>`).join("")}</div>`:""}${extraItens.length&&showDet?`<div class="hdkv" style="margin-top:8px">${extraItens.map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join("")}</div>`:""}${actions}${!readOnly&&S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:10px">${esc(S.hd.smartMsg)}</div>`:""}${hist?`<div class="smart-hist">${hist}</div>`:""}</div>`;
 }
 async function smartHist(silent){
   try{const r=await api("/api/hd/selftest?dev="+encodeURIComponent(S.hd.dev));S.hd.smartHist=r.items||[];if(!silent){S.hd.smartOk=true;S.hd.smartMsg=(r.items||[]).length?"Histórico atualizado.":"Nenhum autoteste registrado ainda."}}
@@ -9976,7 +10028,8 @@ function hdResult(st,skipSmart){
     const bp=st.done?(st.bad/st.done*100).toFixed(1):"0.0";
     h+=`<div class="hdwrap" data-hd-live="${run?1:0}"><div class="hdgrid" id="hd-grid" style="--cols:${st.cols}">${cells}</div><div class="hdside"><div class="hdleg"><div><i class="c1"></i>Ok</div><div><i class="c2"></i>Lento</div><div><i class="c3"></i>Com falha</div><div><i class="c0"></i>Não testado</div><div class="mut small mt8">Cada bloco = ${fmt(st.cell)}</div></div><div class="hdstat"><span>Falhas</span><b id="hd-bad-pct">${bp} %</b><span>Lentos</span><b id="hd-slow">${num(st.slow)}</b><span>Velocidade</span><b id="hd-speed">${st.vel?st.vel.toFixed(0)+" MB/s":"—"}</b><span>Posição</span><b id="hd-pos">${fmt(st.pos)}</b><span>Decorrido</span><b id="hd-elapsed">${hms(st.t)}</b></div></div></div>`;
   }else if(run)h+=`<div class="mut mt10"><span class="spin"></span> Aguardando autorização e preparando...</div>`;
-  return h+`</div>`+(skipSmart?"":hdSmartCard(st.smart))+(st.savedView?"":hdIsoPanel(st));
+  const _diskObj=(S.hd.disks||[]).find(x=>x.dev===(st.dev||S.hd.dev))||null;
+  return h+`</div>`+(skipSmart?"":hdSmartCard(st.smart,_diskObj,!!st.savedView,st.quando))+(st.savedView?"":hdIsoPanel(st));
 }
 function renderHd(){syncSide();
   const H=S.hd,st=H.st||{state:"idle"},run=st.state==="running";
@@ -9989,7 +10042,7 @@ function renderHd(){syncSide();
   const viewMode=H.savedMode&&saved&&saved.checks&&saved.checks[H.savedMode]?H.savedMode:"";
   const liveHealth=(H.health&&H.health[d.dev])||null;
   const dot=x=>{const u=x.ultima||{},c=u.deep||u.basic||u.smart;const lh=H.health&&H.health[x.dev];if(c){const r=hdCheckResumo(c);return ` <span class="okd${r.cls==="warn"?" w":r.cls==="err"?" e":""}" style="margin:0 0 0 2px;width:6px;height:6px;box-shadow:none"></span>`}if(lh&&lh.ok){return ` <span class="okd${lh.nivel==="atencao"?" w":lh.nivel==="risco"?" e":""}" style="margin:0 0 0 2px;width:6px;height:6px;box-shadow:none"></span>`}return ""};
-  h+=`<div class="chips tight mb12">${H.disks.map(x=>{const lbl=x.modelo?`${x.modelo} · ${fmt(x.size)} · ${x.tipo}`:`${x.nome} · ${x.tipo} ${fmt(x.size)}`;return `<button class="chip${x.dev===d.dev?" on":""}" data-a="hdsel" data-v="${esc(x.dev)}" title="${esc(x.dev+" — "+hdUltimaTitulo(x))}">${esc(lbl)}${dot(x)}</button>`}).join("")}</div>`;
+  h+=`<div class="chips tight mb12">${H.disks.map(x=>{const hasT=x.modelo&&x.tipo&&new RegExp("\\b"+x.tipo+"\\b","i").test(x.modelo);const lbl=x.modelo?(hasT?`${x.modelo} · ${fmt(x.size)}`:`${x.modelo} · ${fmt(x.size)} · ${x.tipo}`):`${x.nome} · ${x.tipo} ${fmt(x.size)}`;return `<button class="chip${x.dev===d.dev?" on":""}" data-a="hdsel" data-v="${esc(x.dev)}" title="${esc(x.dev+" — "+hdUltimaTitulo(x))}">${esc(lbl)}${dot(x)}</button>`}).join("")}</div>`;
   if(H.err&&H.helperHd!==false)h+=`<div class="banner bad">${esc(H.err)}</div>`;
   if(viewMode){
     h+=`<div class="row between mb10"><span class="badge">Resultado salvo em ${esc(d.nome)}</span><button class="link" data-a="hdshow" data-v="">Voltar ao resumo</button></div>`;
@@ -10057,7 +10110,12 @@ function renderSettings(){syncSide();
   const bgOn=!!S.cfg.segundo_plano;
   h+=`<h3>Segundo plano e atualizações</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🔔</span><span class="nm" style="font-size:14.5px;font-weight:600">Manter ativo em segundo plano</span></span><span style="display:inline-flex;align-items:center;gap:10px"><span class="small ${bgOn?"ok":"mut"}" style="font-weight:600">${bgOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgOn?" on":""}" data-a="togglebg" role="switch" aria-checked="${bgOn}" aria-label="Manter ativo em segundo plano"><i></i></button></span></div><div class="desc" style="margin-top:6px">Quando ativado, fechar a janela mantém o ícone do aplicativo na bandeja do sistema (painel) e continua verificando atualizações do repositório a cada 30 minutos.</div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn" data-a="updchecknow">Verificar atualizações agora</button>${S.updStatus?`<span class="mut small" role="status">${esc(S.updStatus)}</span>`:""}</div></div>`;
   h+=`<h3>Aplicativos</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🕐</span><span class="nm" style="font-size:14.5px;font-weight:600">Considerar aplicativo sem uso após</span></span><select class="sel" id="dayscfg">${DIAS.map(n=>`<option value="${n}"${n===S.cfg.dias_sem_uso?" selected":""}>${n} dia${n>1?"s":""}</option>`).join("")}</select></div><div class="desc" style="margin-top:6px">Define o filtro “Não usado há N dias” na aba Aplicativos.</div><div class="tip" style="margin-top:10px">O último uso é estimado a partir de processos em execução, atalhos, histórico do terminal e arquivos na pasta pessoal. Dependências herdam o uso dos aplicativos que precisam delas.</div></div>`;
-  h+=`<h3>Proteções pessoais</h3><div class="card"><label class="nm" for="protcfg" style="display:block;font-size:14.5px;font-weight:600">Pacotes protegidos (um por linha ou separados por vírgula)</label><textarea id="protcfg" rows="3" placeholder="ex: neovim, docker, postgresql" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc((S.cfg.protegidos_extra||[]).join("\n"))}</textarea><div class="desc" style="margin-top:6px">Pacotes listados aqui não podem ser removidos nem como dependência de outro pacote.</div><label class="nm" for="exclcfg" style="display:block;font-size:14.5px;font-weight:600;margin-top:14px">Pastas ignoradas na verificação profunda (uma por linha)</label><textarea id="exclcfg" rows="3" placeholder="ex: ~/Work&#10;~/Projetos" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc((S.cfg.exclusoes||[]).join("\n"))}</textarea><div class="desc" style="margin-top:6px">Essas pastas não entram na varredura nem nas sugestões de limpeza. Caminhos relativos ou de sistema são ignorados.</div></div>`;
+  const _protList=(S.cfg.protegidos_extra||[]).map(x=>x.trim()).filter(Boolean);
+  const _exclList=(S.cfg.exclusoes||[]).map(x=>x.trim()).filter(Boolean);
+  const _pr=S.cfgPresets||{packages:[],folders:[]};
+  const _pkgChips=S.cfgShowPkg?`<div class="chips tight mt8">${(_pr.packages||[]).length?_pr.packages.map(p=>`<button type="button" class="chip${_protList.includes(p)?" on":""}" data-a="togglepresetpkg" data-v="${esc(p)}">${esc(p)}</button>`).join(""):`<span class="mut small">Carregando opções...</span>`}</div>`:"";
+  const _dirChips=S.cfgShowDir?`<div class="chips tight mt8">${(_pr.folders||[]).length?_pr.folders.map(f=>`<button type="button" class="chip${_exclList.includes(f)?" on":""}" data-a="togglepresetdir" data-v="${esc(f)}">${esc(f)}</button>`).join(""):`<span class="mut small">Carregando opções...</span>`}</div>`:"";
+  h+=`<h3>Proteções pessoais</h3><div class="card"><div class="row between" style="gap:8px;flex-wrap:wrap"><label class="nm" for="protcfg" style="font-size:14.5px;font-weight:600">Pacotes protegidos (um por linha ou separados por vírgula)</label><button type="button" class="btn sm" data-a="cfgpresetpkg" aria-expanded="${!!S.cfgShowPkg}">${S.cfgShowPkg?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_pkgChips}<textarea id="protcfg" rows="3" placeholder="ex: neovim, docker, postgresql" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_protList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Pacotes listados aqui não podem ser removidos nem como dependência de outro pacote.</div><div class="row between" style="gap:8px;flex-wrap:wrap;margin-top:14px"><label class="nm" for="exclcfg" style="font-size:14.5px;font-weight:600">Pastas ignoradas na verificação profunda (uma por linha)</label><button type="button" class="btn sm" data-a="cfgpresetdir" aria-expanded="${!!S.cfgShowDir}">${S.cfgShowDir?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_dirChips}<textarea id="exclcfg" rows="3" placeholder="ex: ~/Work&#10;~/Projetos" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_exclList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Essas pastas não entram na varredura nem nas sugestões de limpeza. Caminhos relativos ou de sistema são ignorados.</div></div>`;
   h+=`<h3>Dados</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🗂️</span><span class="nm" style="font-size:14.5px;font-weight:600">Configurações e históricos</span></span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="opendata">Abrir pasta</button><button class="btn" data-a="cfgreset" title="Limpar proteções e pastas ignoradas e voltar aos valores padrão">Voltar ao padrão</button></div></div><div class="desc" style="margin-top:6px">Armazenados em <code>~/.local/share/linux-clean-space</code> (somente seu usuário). Remover essa pasta restaura o padrão.</div>${S.cfgMsg?`<div class="sn-res" role="status" style="margin-top:8px">${esc(S.cfgMsg)}</div>`:""}</div>`;
   h+=`<div class="savebar" id="savebar" hidden><button class="btn pri" id="savecfgbtn" data-a="savecfg" disabled>Salvar configurações</button><button class="btn" data-a="cfgundo">Desfazer</button><span class="mut small" id="cfgstate" role="status">Alterações não salvas</span></div>`;
   h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic danger">🗑️</span><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar Linux Clean Space</span></span><button class="btn danger" data-a="selfuninstall">Desinstalar…</button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div><div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><div class="nm" style="font-size:13.5px;font-weight:600;margin-bottom:6px">Limpeza rápida do sistema</div><div class="desc" style="margin-bottom:10px">Remove apenas caches e arquivos temporários recriáveis do sistema, sempre com confirmação antes de apagar.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="sysquickclean" data-v="cache">Apagar cache do sistema</button><button class="btn" data-a="sysquickclean" data-v="temp">Apagar temporários do sistema</button><button class="btn pri" data-a="sysquickclean" data-v="both">Apagar cache e temporários</button></div></div></div>`;
@@ -10247,6 +10305,7 @@ async function phonePollDevices(silent){
     const r=await api("/api/phone/devices");
     S.phone.adbOk=r.adb_ok!==false;
     S.phone.devices=r.devices||[];
+    S.phone.mdns=r.mdns||[];
     const ready=S.phone.devices.filter(d=>d.ready);
     if(!ready.some(d=>d.serial===S.phone.serial))S.phone.serial=ready.length?ready[0].serial:"";
     syncSide();
@@ -10343,6 +10402,10 @@ function renderPhone(keepFocus){
     }
     h+=`<div class="card"><div class="card-head sm"><div><div class="card-title">Conectar celular Android</div><div class="card-sub">Conecte por cabo USB com Depuração USB ativada ou informe o endereço Wi-Fi do ADB abaixo. Tudo funciona sem root, apenas no armazenamento interno do usuário.</div></div><button type="button" class="btn" data-a="phtutorial">Como conectar?</button></div>`;
     h+=`<div class="ph-connect-row"><input id="phwifi" type="text" placeholder="IP:porta (ex.: 192.168.1.50:38421)" value="${esc(P.wifiAddr||"")}" aria-label="Endereço IP e porta Wi-Fi"><button type="button" class="btn pri" data-a="phconnect" ${P.busy?"disabled":""}>Conectar Wi-Fi</button><button type="button" class="btn" data-a="phrefresh" ${P.busy?"disabled":""}>Atualizar</button></div>`;
+    const mdnsConn=(P.mdns||[]).filter(m=>m.type==="connect");
+    if(mdnsConn.length){
+      h+=`<div class="mt12"><div class="small mut mb6">Celulares detectados automaticamente na rede Wi-Fi (mDNS):</div><div class="chips tight">${mdnsConn.map(m=>`<button type="button" class="chip" data-a="phmdns" data-v="${esc(m.addr)}" title="${esc(m.name)}">Conectar ${esc(m.addr)}</button>`).join("")}</div></div>`;
+    }
     h+=`<details class="hd-setup" style="margin-top:12px"><summary>${svg("wifi")} Parear pela 1ª vez (Android 11+ com código de 6 dígitos)</summary><p>Se for a primeira vez usando Depuração por Wi-Fi, faça o pareamento rápido informando o IP:porta e o código mostrados em <b>Parear dispositivo com código de pareamento</b> no celular.</p><div class="ph-connect-row"><input id="phpairaddr" type="text" placeholder="IP:porta de pareamento" value="${esc(P.pairAddr||"")}"><input id="phpaircode" type="text" placeholder="Código (6 dígitos)" maxlength="6" style="max-width:165px" value="${esc(P.pairCode||"")}"><button type="button" class="btn" data-a="phpair" ${P.busy?"disabled":""}>Parear</button></div></details>`;
     if(P.msg)h+=`<div class="sn-res ${P.msgOk?"":"err"}" role="status" style="margin-top:10px">${esc(P.msg)}</div>`;
     h+=`</div>`;
@@ -10355,7 +10418,10 @@ function renderPhone(keepFocus){
   }
   const trashN=(P.trash&&P.trash.count)||0;
   const userN=(P.apps&&P.apps.ok)?P.apps.user_count:null;
-  h+=`<div class="pagehead"><div><div class="page-sub">${esc(dev.model)} · ${dev.connection==="wifi"?"Wi-Fi":"USB"} · <code>${esc(dev.serial)}</code></div></div><div class="row" style="gap:8px;flex-wrap:wrap"><div class="segctl" role="tablist" aria-label="Abas do celular">${[["overview","Visão geral",""],["apps","Aplicativos",userN!=null?userN:""],["scan","Verificação profunda",""],["trash","Lixeira do celular",trashN?trashN:""]].map(t=>`<button type="button" role="tab" class="${P.tab===t[0]?"on":""}" aria-selected="${P.tab===t[0]}" data-a="phtab" data-v="${t[0]}">${t[1]}${t[2]!==""?`<span class="cnt">${t[2]}</span>`:""}</button>`).join("")}</div><button type="button" class="btn sm" data-a="phrefresh">Atualizar</button><button type="button" class="btn sm" data-a="phtutorial">Como conectar?</button></div></div>`;
+  h+=`<div class="pagehead"><div><div class="page-sub" title="Serial ADB: ${esc(dev.serial)}">${esc(dev.model)} · ${dev.connection==="wifi"?"Conectado via Wi-Fi":"Conectado via USB"}</div></div><div class="row" style="gap:8px;flex-wrap:wrap"><div class="segctl" role="tablist" aria-label="Abas do celular">${[["overview","Visão geral",""],["apps","Aplicativos",userN!=null?userN:""],["scan","Verificação profunda",""],["trash","Lixeira do celular",trashN?trashN:""]].map(t=>`<button type="button" role="tab" class="${P.tab===t[0]?"on":""}" aria-selected="${P.tab===t[0]}" data-a="phtab" data-v="${t[0]}">${t[1]}${t[2]!==""?`<span class="cnt">${t[2]}</span>`:""}</button>`).join("")}</div><button type="button" class="btn sm" data-a="phrefresh">Atualizar</button><button type="button" class="btn sm" data-a="phtutorial">Como conectar?</button></div></div>`;
+  if(P.overview&&P.overview.ok&&P.overview.locked){
+    h+=`<div class="banner warn" style="margin-bottom:10px"><b>Celular bloqueado:</b> com a tela apagada ou bloqueada no Wi-Fi, a economia de energia do Android pode pausar ou derrubar verificações longas.</div>`;
+  }
   if(P.msg)h+=`<div class="sn-res ${P.msgOk?"":"err"}" role="status" style="margin-bottom:10px">${esc(P.msg)}</div>`;
 
   if(P.tab==="overview"){
@@ -10651,6 +10717,11 @@ document.addEventListener("click",async ev=>{
   else if(a==="phsel"){S.phone.serial=v;S.phone.overview=null;S.phone.apps=null;S.phone.trash=null;S.phone.scanSel.clear();S.phone.trashSel.clear();phoneInit()}
   else if(a==="phtab"){S.phone.tab=v;S.phone.msg="";renderPhone();if(v==="overview"&&!S.phone.overview)phoneLoadOverview();if(v==="apps"&&!S.phone.apps)phoneLoadApps();if(v==="trash")phoneLoadTrash();if(v==="scan")phoneScanPoll()}
   else if(a==="phconnect"){const ip=(document.getElementById("phwifi")||{}).value||S.phone.wifiAddr;S.phone.wifiAddr=ip;S.phone.busy=true;S.phone.msg="Conectando...";S.phone.msgOk=true;renderPhone();const r=await post("/api/phone/connect",{addr:ip});S.phone.busy=false;S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.message||"Conectado!"):(r.error||"Não foi possível conectar.");await phoneInit()}
+  else if(a==="phmdns"){S.phone.wifiAddr=v;S.phone.busy=true;S.phone.msg="Conectando a "+v+"...";S.phone.msgOk=true;renderPhone();const r=await post("/api/phone/connect",{addr:v});S.phone.busy=false;S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.message||"Conectado!"):(r.error||"Não foi possível conectar.");await phoneInit()}
+  else if(a==="cfgpresetpkg"){S.cfgShowPkg=!S.cfgShowPkg;if(S.cfgShowPkg&&!S.cfgPresets){api("/api/config/presets").then(r=>{S.cfgPresets=r;if(S.view==="settings")renderSettings()}).catch(()=>{})}renderSettings()}
+  else if(a==="cfgpresetdir"){S.cfgShowDir=!S.cfgShowDir;if(S.cfgShowDir&&!S.cfgPresets){api("/api/config/presets").then(r=>{S.cfgPresets=r;if(S.view==="settings")renderSettings()}).catch(()=>{})}renderSettings()}
+  else if(a==="togglepresetpkg"){const pe=document.getElementById("protcfg");if(pe){const cur=pe.value.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean);const nxt=cur.includes(v)?cur.filter(x=>x!==v):cur.concat([v]);pe.value=nxt.join("\n");S.cfg.protegidos_extra=nxt;pe.dispatchEvent(new Event("input",{bubbles:true}));el.classList.toggle("on",nxt.includes(v))}}
+  else if(a==="togglepresetdir"){const ex=document.getElementById("exclcfg");if(ex){const cur=ex.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);const nxt=cur.includes(v)?cur.filter(x=>x!==v):cur.concat([v]);ex.value=nxt.join("\n");S.cfg.exclusoes=nxt;ex.dispatchEvent(new Event("input",{bubbles:true}));el.classList.toggle("on",nxt.includes(v))}}
   else if(a==="phpair"){const pa=(document.getElementById("phpairaddr")||{}).value||S.phone.pairAddr,pc=(document.getElementById("phpaircode")||{}).value||S.phone.pairCode;S.phone.pairAddr=pa;S.phone.pairCode=pc;S.phone.busy=true;S.phone.msg="Pareando...";S.phone.msgOk=true;renderPhone();const r=await post("/api/phone/pair",{addr:pa,code:pc});S.phone.busy=false;S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.message||"Pareado! Agora informe o IP:porta principal e clique em Conectar Wi-Fi."):(r.error||"Falha no pareamento.");renderPhone()}
   else if(a==="phdisconnect"){const r=await post("/api/phone/disconnect",{serial:S.phone.serial});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?"Wi-Fi desconectado.":"Não foi possível desconectar.";S.phone.overview=null;S.phone.apps=null;S.phone.trash=null;await phonePollDevices(false)}
   else if(a==="phthumbs"){const sz=(S.phone.overview&&S.phone.overview.thumbs_bytes)||0;modal(`<h4>Limpar miniaturas da galeria?</h4><div class="mut">Isto remove <b>${fmt(sz)}</b> de miniaturas recriáveis em <code>DCIM/.thumbnails</code> e <code>Pictures/.thumbnails</code>. Suas fotos e vídeos originais não serão tocados.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn pri" data-a="phconfirmthumbs">Limpar miniaturas</button></div>`)}
