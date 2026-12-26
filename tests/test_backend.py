@@ -1254,6 +1254,13 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("syncDryBar", html)
         self.assertIn("drybar-modal", html)
         self.assertIn("Modo simulação (--dry-run)", html)
+        # P0: Lixeira sem pré-marcação, breadcrumb unificado e ações distintas
+        self.assertNotIn('<input type="checkbox" disabled checked', html)
+        self.assertIn('<span>Sistema</span><i>›</i>Lixeira', html)
+        self.assertIn("Esvaziar selecionados", html)
+        self.assertIn("Esvaziar tudo", html)
+        self.assertIn("Restaurar selecionados", html)
+        self.assertIn("trashbar", html)
         self.assertIn("app-group", html)
         self.assertIn("App relacionado sem uso há", html)
         self.assertIn("protegidos/necessários", html)
@@ -1336,6 +1343,44 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("tux-waddle", html)
         self.assertIn("Voltar ao padrão", html)
         self.assertIn("about-hero", html)
+
+    def test_selective_trash_empty_dry_and_real(self):
+        trash_files = TEST_HOME / ".local/share/Trash/files"
+        trash_info = TEST_HOME / ".local/share/Trash/info"
+        trash_files.mkdir(parents=True, exist_ok=True)
+        trash_info.mkdir(parents=True, exist_ok=True)
+        f1 = trash_files / "alvo_selecionado.bin"
+        f2 = trash_files / "manter_na_lixeira.bin"
+        f1.write_bytes(b"a" * 4096)
+        f2.write_bytes(b"b" * 2048)
+        for nm in ("alvo_selecionado.bin", "manter_na_lixeira.bin"):
+            (trash_info / f"{nm}.trashinfo").write_text(
+                f"[Trash Info]\nPath={TEST_HOME}/Downloads/{nm}\nDeletionDate=2026-12-26T01:00:00\n",
+                encoding="utf-8",
+            )
+        old_dry = backend.DRY
+        try:
+            itens = backend.lixeira_entradas()
+            id1 = next(x["id"] for x in itens if x["name"] == "alvo_selecionado.bin")
+            # dry-run: soma tamanho mas não apaga nada
+            backend.DRY = True
+            r_dry = backend.esvaziar_lixeira(ids=[id1])
+            self.assertEqual(r_dry["freed"], 4096)
+            self.assertTrue(f1.exists())
+            self.assertTrue(f2.exists())
+            # real: apaga apenas o selecionado e mantém o outro intacto
+            backend.DRY = False
+            r_real = backend.esvaziar_lixeira(ids=[id1])
+            self.assertEqual(r_real["freed"], 4096)
+            self.assertFalse(f1.exists())
+            self.assertTrue(f2.exists())
+        finally:
+            backend.DRY = old_dry
+            for p in (f1, f2, trash_info / "alvo_selecionado.bin.trashinfo", trash_info / "manter_na_lixeira.bin.trashinfo"):
+                try:
+                    p.unlink()
+                except FileNotFoundError:
+                    pass
 
 
 import time  # noqa: E402

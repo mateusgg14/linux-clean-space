@@ -4039,8 +4039,31 @@ def restaurar_lixeira(item_id):
     return {"ok": True, "path": orig}
 
 
-def esvaziar_lixeira():
+def esvaziar_lixeira(ids=None):
     total, erros = 0, []
+    if ids is not None:
+        alvo = {str(x) for x in ids if x}
+        for item in lixeira_entradas():
+            if item.get("id") not in alvo:
+                continue
+            p = Path(item["trash"])
+            inf = Path(item["info"])
+            try:
+                total += int(item.get("size") or _tamanho_lixeira(p))
+                if DRY:
+                    continue
+                if p.is_dir(follow_symlinks=False):
+                    shutil.rmtree(p)
+                elif p.exists() or p.is_symlink():
+                    p.unlink()
+            except OSError as exc:
+                erros.append(f"{p.name}: {exc}")
+                continue
+            try:
+                inf.unlink()
+            except OSError:
+                pass
+        return {"freed": total, "erros": erros}
     for base in _trash_bases():
         files, info = base / "files", base / "info"
         try:
@@ -5232,10 +5255,14 @@ class H(BaseHTTPRequestHandler):
             if not CLEAN_LOCK.acquire(blocking=False):
                 return self._send(200, {"ok": False, "error": "outra limpeza em andamento"})
             try:
-                r = esvaziar_lixeira()
+                ids = corpo.get("ids") if isinstance(corpo, dict) else None
+                if ids is not None and not isinstance(ids, list):
+                    return self._send(200, {"ok": False, "error": "lista de itens inválida"})
+                r = esvaziar_lixeira(ids=ids)
                 if not DRY:
                     invalidar_tamanhos()
-                registrar_limpeza("lixeira", "Esvaziou a lixeira", r["freed"])
+                desc = f"Esvaziou {len(ids)} item(ns) da lixeira" if ids else "Esvaziou a lixeira"
+                registrar_limpeza("lixeira", desc, r["freed"])
                 return self._send(200, dict(r, ok=True, dry=DRY))
             except Exception as e:  # noqa: BLE001
                 return self._send(200, {"ok": False, "error": str(e)})
@@ -7231,6 +7258,12 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .drybar b{color:var(--warn);font-weight:700}
 .drybar-modal{display:flex;align-items:center;gap:8px;padding:8px 12px;margin:-4px 0 12px;border-radius:10px;background:color-mix(in srgb,var(--warn) 14%,var(--card2));border:1px solid color-mix(in srgb,var(--warn) 40%,var(--line));font-size:12px;color:var(--fg)}
 .drybar-modal svg{width:15px;height:15px;flex:none;stroke:var(--warn);fill:none;stroke-width:2}
+.trashbar{position:fixed;left:var(--sw);right:0;bottom:0;z-index:15;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 28px;background:color-mix(in srgb,var(--card) 94%,var(--bg));border-top:1px solid var(--line2);backdrop-filter:blur(8px)}
+.trashbar-info{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.trashbar-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tr-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+.tr-tools .srch{flex:1;min-width:180px}
+.tr-path{margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--card2);font-size:11.5px;color:var(--mut);word-break:break-all}
 .app-item .app-item-size-inline{display:none;font-size:12px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
 .app-item .s{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;margin-top:6px;white-space:normal}
 .app-item .s .u{padding:3px 8px;border-radius:999px;font-size:10.5px;line-height:1.35}
@@ -7685,6 +7718,7 @@ let S={view:"home",disks:[],disk:"/",cats:[],folders:[],sizes:{},sel:new Set(),s
   modo:"simples",filtersOpen:false,appOpen:new Set(),appMenu:null,showTipos:false,
   sideMini:(()=>{try{return localStorage.getItem("lcs-side-mini")==="1"}catch(e){return false}})(),
   cfg:{dias_sem_uso:30,tema:"escuro",idioma:"pt"},dry:false,
+  trashSel:new Set(),trashOpen:new Set(),trashQ:"",trashSort:"size",
   scan:{state:"idle"},scope:"home",dup:false,rview:"idle",result:null,rtab:"home",tpath:[],tr:null,scanErr:"",ssel:new Set(),ssz:{},sinfo:"",bk:null,
   smartLog:null,cfgMsg:""};
 S.hd={disks:null,dev:"",st:{state:"idle"},err:"",savedMode:"",follow:true};
@@ -7876,7 +7910,8 @@ Object.assign(I18N,{
 "Recorte: aplicativos principais (pacman + Flatpak). Os totais das abas são recortes do mesmo conjunto e não se somam.":"View: main applications (pacman + Flatpak). Tab totals are views of the same set and do not add up.",
 "Recorte: aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"View: Flatpak apps and runtimes. Shared runtimes are listed once.",
 "Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"View: pacman libraries and dependencies (also included in Packages).",
-"Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"View: all pacman packages (apps + dependencies; does not add to Apps).","Abrir":"Open","item(ns)":"item(s)",
+"Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"View: all pacman packages (apps + dependencies; does not add to Apps).",
+"Esvaziar tudo":"Empty all","Esvaziar selecionados":"Empty selected","Restaurar selecionados":"Restore selected","Buscar na lixeira...":"Search trash...","Ver caminho":"Show path","Ocultar caminho":"Hide path","Selecionar tudo":"Select all","Desmarcar tudo":"Clear selection","Desmarcar":"Clear","Abrir":"Open","item(ns)":"item(s)",
 "Toque em look inside › para ver o que cada bolha guarda.":"Tap look inside › to see what each bubble holds.","Toque em ver dentro › para ver o que cada bolha guarda.":"Tap look inside › to see what each bubble holds.",
 "Marcar o que é seguro":"Select what is safe","Recria sozinho":"Recreates itself","Veja antes de apagar":"Check before deleting",
 "Pacotes órfãos":"Orphan packages","Downloads de programação (npm)":"Programming downloads (npm)","Gráficos da placa NVIDIA":"NVIDIA graphics cache","Gráficos de jogos (Steam)":"Game graphics (Steam)","Cache de pacotes (pacman)":"Package cache (pacman)","Temporários dos apps Flatpak":"Flatpak app temporary files","Dados temporários dos apps":"App temporary data","Arquivos temporários":"Temporary files","Miniaturas de imagens":"Image thumbnails","Área de trabalho":"Desktop","Documentos":"Documents","Downloads":"Downloads","Imagens":"Pictures","Músicas":"Music","Vídeos":"Videos","Pasta pessoal":"Home folder",
@@ -7895,7 +7930,8 @@ Object.assign(I18N_ES,{
 "Recorte: aplicativos principais (pacman + Flatpak). Os totais das abas são recortes do mesmo conjunto e não se somam.":"Vista: aplicaciones principales (pacman + Flatpak). Los totales de las pestañas son vistas del mismo conjunto y no se suman.",
 "Recorte: aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"Vista: aplicaciones y runtimes Flatpak. Los runtimes compartidos se listan una vez.",
 "Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"Vista: bibliotecas y dependencias de pacman (incluidas también en Paquetes).",
-"Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"Vista: todos los paquetes de pacman (aplicaciones + dependencias; no se suma con Aplicaciones).","Abrir":"Abrir","item(ns)":"elemento(s)",
+"Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"Vista: todos los paquetes de pacman (aplicaciones + dependencias; no se suma con Aplicaciones).",
+"Esvaziar tudo":"Vaciar todo","Esvaziar selecionados":"Vaciar seleccionados","Restaurar selecionados":"Restaurar seleccionados","Buscar na lixeira...":"Buscar en la papelera...","Ver caminho":"Ver ruta","Ocultar caminho":"Ocultar ruta","Selecionar tudo":"Seleccionar todo","Desmarcar tudo":"Desmarcar todo","Desmarcar":"Desmarcar","Abrir":"Abrir","item(ns)":"elemento(s)",
 "Toque em ver dentro › para ver o que cada bolha guarda.":"Toca ver dentro › para ver qué guarda cada burbuja.",
 "Marcar o que é seguro":"Marcar lo seguro","Recria sozinho":"Se recrea solo","Veja antes de apagar":"Revisa antes de borrar",
 "Pacotes órfãos":"Paquetes huérfanos","Downloads de programação (npm)":"Descargas de programación (npm)","Gráficos da placa NVIDIA":"Gráficos de la tarjeta NVIDIA","Gráficos de jogos (Steam)":"Gráficos de juegos (Steam)","Cache de pacotes (pacman)":"Caché de paquetes (pacman)","Temporários dos apps Flatpak":"Temporales de apps Flatpak","Dados temporários dos apps":"Datos temporales de las apps","Miniaturas de imagens":"Miniaturas de imágenes","Área de trabalho":"Escritorio","Documentos":"Documentos","Imagens":"Imágenes","Músicas":"Música","Vídeos":"Videos","Pasta pessoal":"Carpeta personal",
@@ -9034,25 +9070,79 @@ function renderSettings(){syncSide();
 }
 
 /* ---------- geral ---------- */
-function renderTrash(){
+function trashFiltered(){
+  const items=(S.trash&&S.trash.items)||[];
+  const q=(S.trashQ||"").trim().toLowerCase();
+  let list=q?items.filter(it=>(it.name+" "+(it.orig||"")).toLowerCase().includes(q)):items.slice();
+  if(S.trashSort==="date")list.sort((a,b)=>(b.when||0)-(a.when||0));
+  else if(S.trashSort==="name")list.sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+  else list.sort((a,b)=>(b.size||0)-(a.size||0));
+  return list;
+}
+function renderTrash(keepFocus){
+  syncSide();
   const T=S.trash||{state:"idle",items:[],total:0,n:0};
-  let h=`<div class="crumb"><span>Armazenamento</span><i>›</i>Lixeira</div>`;
+  const validIds=new Set((T.items||[]).map(it=>it.id));
+  [...S.trashSel].forEach(id=>{if(!validIds.has(id))S.trashSel.delete(id)});
+  let h=`<div class="crumb"><span>Sistema</span><i>›</i>Lixeira</div>`;
   if(T.state==="loading"){$("#app").innerHTML=h+`<div class="empty"><span class="spin"></span> Lendo a lixeira...</div>`;return}
   if(T.state==="error")h+=`<div class="banner bad" role="alert">Não consegui ler a lixeira: ${esc(T.err||"erro")}</div>`;
-  h+=`<div class="card"><div class="top"><span class="nm">${num(T.n||0)} item(ns) · ${fmt(T.total||0)}</span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="trashreload">Atualizar</button><button class="btn danger" data-a="tempty" ${T.n?"":"disabled"}>Esvaziar lixeira</button></div></div><div class="desc">Aqui fica o que a limpeza e a verificação moveram para a lixeira. Restaurar devolve ao lugar de onde foi movido. Esvaziar é definitivo e libera o espaço de vez. A lixeira de outros discos também aparece aqui quando estiver montada.</div></div>`;
+  const list=trashFiltered();
+  const allVisSel=list.length>0&&list.every(it=>S.trashSel.has(it.id));
+  h+=`<div class="card"><div class="top"><span class="nm">${num(T.n||0)} item(ns) · ${fmt(T.total||0)}</span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="trashreload">Atualizar</button><button class="btn danger" data-a="tempty" ${T.n?"":"disabled"}>Esvaziar tudo</button></div></div><div class="desc">Nada vem marcado por padrão. Selecione itens abaixo para restaurar ou esvaziar apenas os escolhidos, ou use “Esvaziar tudo” para limpar toda a lixeira de vez.</div>`;
+  if(T.items.length){
+    h+=`<div class="tr-tools"><input id="trashq" class="srch" type="search" value="${esc(S.trashQ||"")}" placeholder="Buscar na lixeira..."><select id="trashsort" class="btn" aria-label="Ordenar lixeira">${[["size","Maior tamanho"],["date","Mais recentes"],["name","Nome (A–Z)"]].map(o=>`<option value="${o[0]}"${S.trashSort===o[0]?" selected":""}>${o[1]}</option>`).join("")}</select><button class="btn" data-a="tall">${allVisSel?"Desmarcar tudo":"Selecionar tudo"}</button></div>`;
+  }
+  h+=`</div>`;
   if(!T.items.length)h+=`<div class="empty">A lixeira está vazia.</div>`;
-  else h+=`<div class="list">`+T.items.map(it=>`<div class="card trrow"><input type="checkbox" disabled checked aria-label="Item na lixeira"><div class="mid"><div class="t" title="${esc(it.orig)}">${esc(it.name)}</div><div class="s" title="${esc(it.orig)}">${esc(prettyPath(it.orig))}</div><div class="s">${dtime(it.when)} · ${esc(prettyPath(it.orig).split("/").slice(0,-1).join("/")||"/")}</div></div><div class="r">${fmt(it.size)}<button class="btn sm" style="margin-top:6px" data-a="trestore" data-v="${esc(it.id)}" ${S.trashBusy?"disabled":""}>Restaurar</button></div></div>`).join("")+`</div>`;
+  else if(!list.length)h+=`<div class="empty">Nenhum item encontrado na lixeira com este filtro.</div>`;
+  else h+=`<div class="list">`+list.map(it=>{
+    const sel=S.trashSel.has(it.id),open=S.trashOpen.has(it.id);
+    return `<div class="card trrow"><input type="checkbox" data-a="tpick" data-v="${esc(it.id)}" ${sel?"checked":""} aria-label="Selecionar ${esc(it.name)}"><div class="mid"><div class="t">${esc(it.name)}</div><div class="s">${dtime(it.when)} · <button type="button" class="link" data-a="topen" data-v="${esc(it.id)}">${open?"Ocultar caminho":"Ver caminho"}</button></div>${open?`<div class="tr-path">${esc(prettyPath(it.orig))}</div>`:""}</div><div class="r">${fmt(it.size)}<button class="btn sm" style="margin-top:6px" data-a="trestore" data-v="${esc(it.id)}" ${S.trashBusy?"disabled":""}>Restaurar</button></div></div>`;
+  }).join("")+`</div>`;
+  if(S.trashSel.size>0){
+    const selItems=(T.items||[]).filter(it=>S.trashSel.has(it.id));
+    const selSize=selItems.reduce((a,it)=>a+(it.size||0),0);
+    h+=`<div class="trashbar" role="region" aria-label="Ações da seleção na lixeira"><span class="trashbar-info">${num(selItems.length)} item(ns) selecionado(s) · ${fmt(selSize)}</span><div class="trashbar-acts"><button class="link" data-a="tclear">Desmarcar</button><button class="btn pri" data-a="trestoresel" ${S.trashBusy?"disabled":""}>Restaurar selecionados</button><button class="btn danger" data-a="temptysel" ${S.trashBusy?"disabled":""}>Esvaziar selecionados</button></div></div>`;
+  }
   $("#app").innerHTML=h;
+  if(keepFocus){const q=document.getElementById("trashq");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}}
 }
-function emptyTrashModal(){
+function emptyTrashModal(ids){
   const T=S.trash||{};
-  modal(`<h4>Esvaziar a lixeira?</h4><div class="warnbox"><b>Isto apaga de vez ${num(T.n||0)} item(ns), cerca de ${fmt(T.total||0)}.</b> Não há como desfazer. Se quiser recuperar algo, use “Restaurar” antes.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmempty">Esvaziar lixeira</button></div>`);
+  if(ids&&ids.length){
+    const selItems=(T.items||[]).filter(it=>ids.includes(it.id));
+    const selSize=selItems.reduce((a,it)=>a+(it.size||0),0);
+    modal(`<h4>Esvaziar ${num(selItems.length)} item(ns) selecionado(s)?</h4><div class="warnbox"><b>Isto apaga de vez apenas os ${num(selItems.length)} item(ns) selecionados (${fmt(selSize)}).</b> Os demais itens permanecem na lixeira. Não há como desfazer.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmemptysel">Esvaziar selecionados · ${fmt(selSize)}</button></div>`);
+    return;
+  }
+  modal(`<h4>Esvaziar toda a lixeira?</h4><div class="warnbox"><b>Isto apaga de vez todos os ${num(T.n||0)} item(ns) da lixeira (${fmt(T.total||0)}).</b> Não há como desfazer. Se quiser recuperar algo, use “Restaurar” antes.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmempty">Esvaziar tudo · ${fmt(T.total||0)}</button></div>`);
 }
-async function runEmptyTrash(){
-  modal(`<h4>Esvaziando a lixeira...</h4><div class="mut"><span class="spin"></span> Aguarde.</div>`);
-  let r;try{r=await post("/api/trash/empty",{})}catch(e){r={ok:false,error:String(e)}}
-  if(r.ok){if(!(r.erros||[]).length)trashReset();S.trash={state:"idle",items:[],total:0,n:0,err:""};announce("Lixeira esvaziada: "+fmt(r.freed||0));modal(`<h4 class="ok">✓ Lixeira esvaziada${S.dry?" (simulação)":""}</h4><div class="mut">${fmt(r.freed||0)} liberados.${(r.erros||[]).length?`<br><span class="err">${(r.erros||[]).length} item(ns) não puderam ser apagados.</span>`:""}</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);loadHist();refreshDisks();await loadTrash()}
+async function runEmptyTrash(ids){
+  const partial=!!(ids&&ids.length);
+  modal(`<h4>${partial?"Esvaziando itens selecionados...":"Esvaziando toda a lixeira..."}</h4><div class="mut"><span class="spin"></span> Aguarde.</div>`);
+  let r;try{r=await post("/api/trash/empty",partial?{ids}:{})}catch(e){r={ok:false,error:String(e)}}
+  if(r.ok){
+    if(!partial){if(!(r.erros||[]).length)trashReset()}
+    if(partial)ids.forEach(id=>S.trashSel.delete(id));else S.trashSel.clear();
+    S.trash={state:"idle",items:[],total:0,n:0,err:""};
+    announce((partial?"Itens removidos: ":"Lixeira esvaziada: ")+fmt(r.freed||0));
+    modal(`<h4 class="ok">✓ ${partial?"Itens selecionados esvaziados":"Lixeira esvaziada"}${S.dry?" (simulação)":""}</h4><div class="mut">${fmt(r.freed||0)} liberados.${(r.erros||[]).length?`<br><span class="err">${(r.erros||[]).length} item(ns) não puderam ser apagados.</span>`:""}</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);
+    loadHist();refreshDisks();await loadTrash();
+  }
   else modal(`<h4 class="err">Não foi possível esvaziar</h4><div class="err" style="word-break:break-word">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Fechar</button></div>`);
+}
+async function restoreTrashSelected(){
+  if(S.trashBusy||!S.trashSel.size)return;
+  const ids=[...S.trashSel];S.trashBusy=true;renderTrash();
+  let ok=0,erros=[];
+  for(const id of ids){
+    try{const r=await post("/api/trash/restore",{id});if(r.ok){ok++;S.trashSel.delete(id)}else erros.push(r.error||"erro")}
+    catch(e){erros.push(String(e))}
+  }
+  S.trashBusy=false;
+  modal(`<h4 class="${erros.length?"warn":"ok"}">${ok} item(ns) restaurado(s)${S.dry?" (simulação)":""}</h4>${erros.length?`<div class="err">${erros.length} falha(s): ${esc(erros.slice(0,3).join("; "))}</div>`:""}<div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);
+  await loadTrash();
 }
 async function restoreTrash(id){
   if(S.trashBusy)return;S.trashBusy=true;renderTrash();
@@ -9335,8 +9425,15 @@ document.addEventListener("click",async ev=>{
   else if(a==="confirmclean"){S.cmKeys=null;S.cmSim=null;modal("");doClean()}
   else if(a==="trashreload"){loadTrash()}
   else if(a==="tempty"){emptyTrashModal()}
+  else if(a==="temptysel"){if(S.trashSel.size)emptyTrashModal([...S.trashSel])}
   else if(a==="confirmempty"){runEmptyTrash()}
+  else if(a==="confirmemptysel"){runEmptyTrash([...S.trashSel])}
   else if(a==="trestore"){restoreTrash(v)}
+  else if(a==="trestoresel"){restoreTrashSelected()}
+  else if(a==="tpick"){if(S.trashSel.has(v))S.trashSel.delete(v);else S.trashSel.add(v);renderTrash()}
+  else if(a==="topen"){if(S.trashOpen.has(v))S.trashOpen.delete(v);else S.trashOpen.add(v);renderTrash()}
+  else if(a==="tall"){const L=trashFiltered(),on=L.length>0&&L.every(it=>S.trashSel.has(it.id));L.forEach(it=>{if(on)S.trashSel.delete(it.id);else S.trashSel.add(it.id)});renderTrash()}
+  else if(a==="tclear"){S.trashSel.clear();renderTrash()}
   else if(a==="closemodal"){if((S.un&&S.un.state==="running")||(S.tr&&S.tr.state==="running")||(S.bk&&S.bk.state==="running")||isoBusy())return;S.un=null;S.tr=null;S.bk=null;S.iso=null;S.cmKeys=null;S.cmSim=null;modal("")}
   else if(a==="apptab"){S.tab=v;S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;S.appMenu=null;renderApps()}
   else if(a==="setmodo"){S.modo=v==="avancado"?"avancado":"simples";S.appMenu=null;if(S.view==="scan")renderScan();else if(S.view==="apps")renderApps()}
@@ -9401,11 +9498,13 @@ document.addEventListener("input",ev=>{
     clearTimeout(appsSearchTimer);
     appsSearchTimer=setTimeout(()=>{if(S.view==="apps")renderApps(true)},180);
   }
+  else if(ev.target.id==="trashq"){S.trashQ=ev.target.value;renderTrash(true)}
   else if(ev.target.id==="isotype"&&S.iso){S.iso.typed=ev.target.value.trim();const p=S.iso.parts.find(x=>x.dev===S.iso.sel),b=document.getElementById("isogo");if(b)b.disabled=!(p&&S.iso.ack&&S.iso.typed===p.nome)}
 });
 document.addEventListener("change",ev=>{
   const id=ev.target.id;
   if(id==="sort"){S.sort=ev.target.value;renderApps()}
+  else if(id==="trashsort"){S.trashSort=ev.target.value;renderTrash()}
   else if(id==="usodias"){S.usoDias=+ev.target.value;S.uf="old";renderApps()}
   else if(id==="dayscfg"){S.cfg.dias_sem_uso=+ev.target.value;saveCfg()}
 });
