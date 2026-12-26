@@ -1243,6 +1243,12 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertNotIn("app-sbar", html)
         # Avançado compacto: tabela, grupo por aplicativo, estado claro e busca com tokens
         self.assertIn("adv-list", html)
+        # P0: nenhuma linha de dependência/runtime sem célula de ícone (evita colapso para 42px)
+        self.assertIn("aic-pkg", html)
+        self.assertNotIn('const icon=r.isDep||r.fkind==="runtime"?"":', html)
+        # P0: explicação dos recortes das abas e label acessível no menu ⋯
+        self.assertIn("são recortes do mesmo conjunto e não se somam", html)
+        self.assertIn("Mais ações para", html)
         self.assertIn("app-group", html)
         self.assertIn("App relacionado sem uso há", html)
         self.assertIn("protegidos/necessários", html)

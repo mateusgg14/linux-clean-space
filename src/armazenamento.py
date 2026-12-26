@@ -7214,11 +7214,17 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 /* Redesign pontual dos itens: Sistema > Aplicativos instalados */
-.list .card.app.app-item{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:14px;padding:15px 18px;min-height:94px;border-bottom:1px solid var(--line);background:var(--card);transition:background .15s,border-color .15s}
+.list .card.app.app-item{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:14px;padding:15px 18px;min-height:84px;border-bottom:1px solid var(--line);background:var(--card);transition:background .15s,border-color .15s}
 .list .card.app.app-item:hover{background:var(--hover)}
+.app-item .aic.aic-pkg{background:var(--card2);border:1px solid var(--line);color:var(--mut)}
+.app-item .aic.aic-pkg svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7}
 .app-item .app-item-main{min-width:0}
 .app-item .app-item-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
 .app-item .app-item-heading .t{font-size:14px;font-weight:700;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-item .app-item-ver{font-size:11.5px;font-weight:500;color:var(--mut);margin-left:6px}
+.app-item .pill{display:inline-flex;align-items:center;gap:5px}
+.app-item .pill svg{width:12px;height:12px;flex:none;stroke:currentColor;fill:none;stroke-width:2}
+.tabs-note{font-size:11.5px;color:var(--mut);margin-top:4px}
 .app-item .app-item-size-inline{display:none;font-size:12px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
 .app-item .s{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;margin-top:6px;white-space:normal}
 .app-item .s .u{padding:3px 8px;border-radius:999px;font-size:10.5px;line-height:1.35}
@@ -8155,9 +8161,9 @@ function buildRows(applyUsage){
       actionLabel:dep?"Remover":"Desinstalar",
       lock:p.protected?protLock(p):(dep?(nvia?{l:"Necessário",t:"Usado por: "+apps.slice(0,12).join(", ")+(apps.length>12?"...":""),cls:"okb"}:(req.length?(p.orfao?{l:"Em cadeia",t:"Depende de outro pacote sem uso. Sai junto pela revisão de órfãos.",cls:"okb"}:{l:"Necessário",t:"Requerido por: "+req.slice(0,10).join(", ")+(req.length>10?"...":""),cls:"warn"}):null)):(p.req.length?{l:"Requerido",t:"Outros pacotes dependem dele: "+p.req.slice(0,10).join(", ")+(p.req.length>10?"...":""),cls:"warn"}:null))};
   };
-  const fp=f=>({title:f.name,sub:f.id+(f.version?" · "+f.version:"")+(f.branch?" · ramo "+f.branch:""),desc:f.kind==="runtime"?"Runtime do Flatpak":"",size:f.size,date:"",badge:f.kind==="runtime"?"Runtime":"Flatpak",isSystem:false,systemWhy:"",groups:[],url:f.url||"",protectWhy:"",canProtect:false,dataSize:f.data_size||0,icon:f.id,kind:"flatpak",id:f.id,inst:f.inst,fid:f.id,fkind:f.kind,fver:f.version||"",fbranch:f.branch||"",farch:f.arch||"",fruntime:f.runtime||"",fusedBy:f.used_by||[],fextensions:f.extension_of||[],ukey:f.kind==="app"?"flatpak:"+f.id:"",
+  const fp=f=>{const rTitle=f.kind==="runtime"&&f.branch&&!String(f.name||"").includes(f.branch)?`${f.name} (${f.branch})`:f.name;return{title:rTitle,sub:f.id+(f.version?" · "+f.version:"")+(f.branch?" · ramo "+f.branch:""),desc:f.kind==="runtime"?"Runtime compartilhado do Flatpak":"",size:f.size,date:"",badge:f.kind==="runtime"?"Runtime compartilhado":"Flatpak",isSystem:false,systemWhy:"",groups:[],url:f.url||"",protectWhy:"",canProtect:false,dataSize:f.data_size||0,icon:f.id,kind:"flatpak",id:f.id,inst:f.inst,fid:f.id,fkind:f.kind,fver:f.version||"",fbranch:f.branch||"",farch:f.arch||"",fruntime:f.runtime||"",fusedBy:f.used_by||[],fextensions:f.extension_of||[],ukey:f.kind==="app"?"flatpak:"+f.id:"",
     actionLabel:"Desinstalar",
-    lock:f.kind==="runtime"?{l:(f.used_by&&f.used_by.length)?("Usado por "+f.used_by.length+" app"+(f.used_by.length>1?"s":"")):"Runtime",t:(f.used_by&&f.used_by.length)?("Referenciado pelo Flatpak para: "+f.used_by.join(", ")+(f.extension_of&&f.extension_of.length?" · extensão do runtime "+f.extension_of.join(", "):"")):"Runtime/ extensão gerenciada pelo Flatpak. A falta de referência direta não prova que está sobrando.",cls:"okb"}:null});
+    lock:f.kind==="runtime"?{l:(f.used_by&&f.used_by.length)?("Compartilhado · "+f.used_by.length+" app"+(f.used_by.length>1?"s":"")):"Runtime",t:(f.used_by&&f.used_by.length)?("Runtime compartilhado (contado uma vez em Flatpak) — usado por: "+f.used_by.join(", ")+(f.extension_of&&f.extension_of.length?" · extensão do runtime "+f.extension_of.join(", "):"")):"Runtime/extensão gerenciada pelo Flatpak. A falta de referência direta não prova que está sobrando.",cls:"okb"}:null}};
   if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp));
   else if(S.tab==="deps")rows=A.pacman.filter(p=>!p.app).map(pk);
   else if(S.tab==="all")rows=A.pacman.map(pk);
@@ -8241,7 +8247,13 @@ function renderApps(keepFocus){syncSide();
   const subTxt=av
     ?`${num(tabN.apps)} aplicativos · ${num(A.deps_count||0)} dependências · ${num(A.flatpak.length)} Flatpak · <span class="fw600">${fmt(totalAll)}</span> (${fmt(appsSum)} em apps · ${fmt(restSum)} em sistema/deps/runtimes)`
     :`${num(S.rows.length)} ${S.rows.length===1?"item":"itens"} · <span class="fw600">${fmt(total)}</span>`;
-  h+=`<div class="pagehead"><div><div class="page-sub">${subTxt}</div></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div class="segctl" role="tablist" aria-label="Categorias">${tabs.map(t=>`<button role="tab" aria-selected="${S.tab===t[0]}" class="${S.tab===t[0]?"on":""}" data-a="apptab" data-v="${t[0]}">${t[1]}${av?`<span class="cnt">${num(tabN[t[0]])}</span>`:""}</button>`).join("")}</div>${modoSw()}</div></div>`;
+  const tabExplain={
+    apps:"Recorte: aplicativos principais (pacman + Flatpak). Os totais das abas são recortes do mesmo conjunto e não se somam.",
+    flatpak:"Recorte: aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.",
+    deps:"Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).",
+    all:"Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos)."
+  }[S.tab]||"";
+  h+=`<div class="pagehead"><div><div class="page-sub">${subTxt}</div>${tabExplain?`<div class="tabs-note">${esc(tabExplain)}</div>`:""}</div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div class="segctl" role="tablist" aria-label="Categorias">${tabs.map(t=>`<button role="tab" aria-selected="${S.tab===t[0]}" class="${S.tab===t[0]?"on":""}" data-a="apptab" data-v="${t[0]}">${t[1]}${av?`<span class="cnt">${num(tabN[t[0]])}</span>`:""}</button>`).join("")}</div>${modoSw()}</div></div>`;
   const nO=A.orfaos_count||0,nOp=A.opcionais_count||0;
   const semReg=S.use.state==="done"?base.filter(r=>r.ukey&&!r.isDep&&!((usageOf(r)||{}).ts)&&!((usageOf(r)||{}).now)):[];
   const semRegTotal=semReg.reduce((a,r)=>a+(r.size||0),0);
@@ -8316,15 +8328,19 @@ function renderApps(keepFocus){syncSide();
         extra.push(r.requiredBy&&r.requiredBy.length?`Exigido por: ${esc(r.requiredBy.slice(0,5).join(", "))}${r.requiredBy.length>5?` +${r.requiredBy.length-5}`:""}`:(r.isOpc&&r.optfor.length?`Opcional de ${esc(r.optfor.slice(0,4).join(", "))}`:`Sem app gráfico associado`));
       }
       if(r.dataSize>0)extra.push(`<b>Dados pessoais:</b> ${fmt(r.dataSize)} (mantidos ao desinstalar)`);
-      const icon=r.isDep||r.fkind==="runtime"?"":`<div class="aic">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" src="/icon?n=${encodeURIComponent(r.icon)}" onerror="this.style.display='none'"></div>`;
+      const icon=(r.isDep||r.fkind==="runtime")
+        ?`<div class="aic aic-pkg" aria-hidden="true">${svg("package")}</div>`
+        :`<div class="aic">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" src="/icon?n=${encodeURIComponent(r.icon)}" onerror="this.style.display='none'"></div>`;
       const menuOpen=S.appMenu===i;
       const menuItems=[];
       menuItems.push(`<button type="button" data-a="appexpand" data-v="${esc(r.id)}">${exp?"Ocultar detalhes":"Ver detalhes"}</button>`);
       if(r.kind==="pacman"||r.fkind==="app")menuItems.push(`<button type="button" data-a="applookup" data-v="${i}">Pesquisar na web</button>`);
       if(r.kind==="pacman"&&r.canProtect)menuItems.push(`<button type="button" data-a="appprotect" data-v="${i}">${r.protectWhy==="voce"?"Desproteger":"Proteger pacote"}</button>`);
-      const moreBtn=`<div class="app-more-wrap"><button type="button" class="btn subtle" data-a="appmenu" data-v="${i}" aria-haspopup="menu" aria-expanded="${menuOpen}" title="Mais opções">⋯</button>${menuOpen?`<div class="app-menu" role="menu">${menuItems.join("")}</div>`:""}</div>`;
+      const moreLabel=`Mais ações para ${r.title}`;
+      const moreBtn=`<div class="app-more-wrap"><button type="button" class="btn subtle" data-a="appmenu" data-v="${i}" aria-haspopup="menu" aria-expanded="${menuOpen}" aria-label="${esc(moreLabel)}" title="${esc(moreLabel)}">⋯</button>${menuOpen?`<div class="app-menu" role="menu">${menuItems.join("")}</div>`:""}</div>`;
       const showDetail=exp&&extra.length>0;
       const groupHead=group?`<div class="app-group"><div><b>${esc(group.group)}</b> <span>usa ${group.items.length} dependências abaixo</span></div><strong>${fmt(group.total)}</strong></div>`:"";
+      const lockIcon=r.lock?(r.lock.cls==="warn"?svg("alert"):(r.lock.cls==="okb"?svg("package"):svg("shield"))):"";
       return groupHead+`<article class="card app app-item${r.isOrfao?" orf":""}${r.isOpc?" opcl":""}${inGroup?" in-group":""}">
         ${icon}
         <div class="mid app-item-main" data-a="appexpand" data-v="${esc(r.id)}" style="cursor:pointer">
@@ -8334,7 +8350,7 @@ function renderApps(keepFocus){syncSide();
         </div>
         <div class="r app-item-actions">
           <div class="sz2"${r.date?` title="Instalado em ${esc(r.date)}"`:""}>${fmt(r.size)}</div>
-          <div class="app-btnrow">${r.lock?`<span class="pill ${r.lock.cls||""}" title="${esc(r.lock.t)}">${esc(r.lock.l)}</span>`:`<button class="btn dng" data-a="uninstall" data-v="${i}" title="${esc(r.actionLabel)} ${esc(r.title)}">${esc(r.actionLabel)}</button>`}${moreBtn}</div>
+          <div class="app-btnrow">${r.lock?`<span class="pill ${r.lock.cls||""}" title="${esc(r.lock.t)}">${lockIcon}<span>${esc(r.lock.l)}</span></span>`:`<button class="btn dng" data-a="uninstall" data-v="${i}" title="${esc(r.actionLabel)} ${esc(r.title)}">${esc(r.actionLabel)}</button>`}${moreBtn}</div>
         </div>
       </article>`}).join("")+`</div>`;
     if(S.rows.length>visibleRows.length)h+=`<div class="card compact" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px"><span class="mut small">Mostrando ${num(visibleRows.length)} de ${num(S.rows.length)} itens. A lista carrega em partes para manter a janela fluida.</span><button class="btn pri" data-a="appsmore">Mostrar mais 100</button></div>`;
