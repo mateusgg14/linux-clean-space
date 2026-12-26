@@ -1,0 +1,257 @@
+<p align="center">
+  <img src="assets/icons/linux-clean-space-128.png" width="96" height="96" alt="Linux Clean Space icon">
+</p>
+
+<h1 align="center">Linux Clean Space</h1>
+
+<p align="center">
+  <strong>Storage manager and safe cleanup for Linux.</strong><br>
+  See what is taking up space, clean only recreatable files, and look after your disk's health.
+</p>
+
+<p align="center">
+  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Version" src="https://img.shields.io/badge/version-1.1.0-blue.svg"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Linux-orange.svg">
+  <img alt="Made with AI" src="https://img.shields.io/badge/made%20with-AI-purple.svg">
+</p>
+
+<p align="center">🤖 <strong>Made with AI</strong> — developed with the help of AI (Muse), with Mateus's direction, choices, and testing.</p>
+
+<p align="center"><a href="README.md">🇧🇷 Português</a> &nbsp;|&nbsp; 🇺🇸 <strong>English</strong> &nbsp;|&nbsp; <a href="README.es.md">🇪🇸 Español</a></p>
+
+![Linux Clean Space overview](assets/screenshots/home.png)
+
+## What it is
+
+**Linux Clean Space** brings together, in one native window, the tools you need to understand and look after your computer's storage:
+
+- how much space each disk, folder, and application takes up;
+- which caches and temporary files can be safely removed;
+- which files are large, old, or duplicated;
+- how healthy your HDD/SSD is and what the trash still holds.
+
+The interface is local, running inside a PyWebView/WebKitGTK window. No data is sent to the internet and no personal document is deleted automatically.
+
+## Features
+
+### Storage overview
+Usage by disk, breakdown by type (applications, Flatpak, temporary files, personal folders), free space, and safe-cleanup recommendations.
+
+### Safe cleanup
+Categories separated by risk, with a file preview and confirmation before removal:
+
+- application caches, thumbnails, and old temporary files;
+- npm, Steam, NVIDIA, Cargo, Gradle, and Go caches;
+- old pacman package versions (the two most recent are kept);
+- `journald` logs above 200 MB;
+- coredumps and unused Flatpak runtimes;
+- Flatpak application cache (data left behind by uninstalled Flatpak apps shows up in the deep scan).
+
+Categories that require review (such as orphan packages) appear separately and are never selected on their own. The `--dry-run` mode simulates the whole cleanup without deleting anything.
+
+![Cleanup confirmation](assets/screenshots/cleanup.png)
+
+### Installed applications
+Lists pacman packages and Flatpak applications with name, version, size, and estimated last use. Uninstalling shows the dependencies that will be removed and blocks essential system packages (kernel, systemd, drivers, desktop environment, etc.).
+
+### Deep scan
+Analyzes your home folder or an entire disk looking for:
+
+- large files and old files;
+- duplicates by content;
+- usage by file type and by folder;
+- likely junk (incomplete downloads, forgotten temporary files, data from already-removed Flatpak apps).
+
+The result is read-only. When you pick an item, the app can move it to the trash or open its folder — always with confirmation.
+
+![Deep scan result](assets/screenshots/scan.png)
+
+### Trash and disk integrity
+Lists, restores, and empties the system trash and the trash of other mounted disks. The integrity area reads SMART data, runs a surface read test, and can start disk self-tests. Bad-block isolation is an advanced, destructive operation with explicit warnings.
+
+### Settings and local data
+Sets the "unused" threshold for applications (30, 60, 90, 180, or 365 days), opens the data folder, and lets you remove the local installation made with `--instalar`.
+
+![Settings](assets/screenshots/settings.png)
+
+### Interface and experience
+
+- **Dark theme** across the whole interface, with a collapsible sidebar (icons only, `Ctrl+B`) and smooth animations that respect the system's reduced-motion preference.
+- **Languages:** Portuguese (default), English, and Spanish, switchable in Settings and applied immediately.
+- **Disk selector** in cards (SSD/HDD/NVMe, model, free and total space) and disk details with a usage ring.
+- **Cleanup mosaic:** each category is a block proportional to its size; when cleaning, the marked block becomes a sheet of paper and the **Tux penguin** (embedded Lottie animation, works offline) grabs it, crumples it, and throws it in the trash — only after the deletion is successfully confirmed. Cancelling the password cancels the animation and keeps the selection.
+- **Synchronized trash:** user-file categories go to the system trash and can be **restored** in the Trash tab; system categories (pacman cache, journal, orphans, coredumps, unused Flatpak runtimes) are deleted for good and labelled as such. Emptying the trash also empties the penguin's.
+- **Uninstall preview:** before removing an app, Linux Clean Space shows which exclusive dependencies leave with it, which ones stay (and why), and lets you choose between removing only the app or the app with its exclusive dependencies.
+- **Simple and Advanced modes** in the application list, with search (including tokens such as `tamanho:>100mb` and `estado:orfao` in advanced mode) and filters tucked behind the **Filters** button.
+
+## Safety by default
+
+- **Nothing personal is deleted automatically.** Caches and temporary files are recreatable; documents, photos, settings, and system files stay out of the cleanup categories.
+- **Risky categories stay separate.** Orphan packages and unused Flatpak runtimes require explicit selection and review.
+- **Essential packages are protected.** Uninstalling refuses the kernel, systemd, pacman, NVIDIA drivers, Plasma, GRUB, and other critical components.
+- **Every cleanup asks for confirmation.** The app shows the list and the estimated space before acting.
+- **Local server with a token.** The HTTP interface listens only on `127.0.0.1`, requires a per-session token, and validates `Host` and `Origin`.
+- **Private user data.** Settings and history live in `~/.local/share/linux-clean-space` with `0700` permission; internal files use `0600`.
+- **No telemetry.** The application makes no requests to external services.
+
+## Installation
+
+Choose the format that fits your distribution. The files below are the exact names published in the `v1.0.0` release.
+
+| System | File | Guide |
+|---|---|---|
+| Arch Linux / CachyOS | `linux-clean-space-1.0.0-1-any.pkg.tar.zst` or PKGBUILD | [Arch Linux](docs/installation/arch.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.0.0_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
+| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.0.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Fedora | AppImage or source code (experimental) | [Fedora](docs/installation/fedora.md) |
+
+### Arch Linux / CachyOS
+
+```bash
+sudo pacman -U linux-clean-space-1.0.0-1-any.pkg.tar.zst
+linux-clean-space
+```
+
+To build from the published PKGBUILD:
+
+```bash
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/linux-clean-space.install
+makepkg -si
+```
+
+### Ubuntu / Debian
+
+```bash
+sudo apt update
+sudo apt install ./linux-clean-space_1.0.0_all.deb
+linux-clean-space
+```
+
+The package uses the distribution's `python3-webview` (Ubuntu 24.04 and Debian 13 already include it). If the `universe` repository is disabled on Ubuntu, enable it first with `sudo add-apt-repository universe`.
+
+### AppImage
+
+```bash
+chmod +x Linux-Clean-Space-1.0.0-x86_64.AppImage
+./Linux-Clean-Space-1.0.0-x86_64.AppImage
+```
+
+The AppImage includes the application code and pywebview, but uses the system's Python, PyGObject, GTK 3, and WebKitGTK 4.1. See the required packages in the [AppImage guide](docs/installation/appimage.md).
+
+### From source
+
+```bash
+git clone https://github.com/mateusgg14/linux-clean-space.git
+cd linux-clean-space
+python3 src/main.py
+```
+
+Dependencies by distribution:
+
+```bash
+# Arch / CachyOS
+sudo pacman -S --needed python python-pywebview python-gobject gtk3 webkit2gtk-4.1
+
+# Ubuntu / Debian
+sudo apt install python3 python3-webview python3-gi python3-gi-cairo \
+  gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+
+# Fedora (pywebview is not in the official repositories; see the guide)
+sudo dnf install python3 python3-gobject gtk3 webkit2gtk4.1
+```
+
+To create a shortcut in your user's application menu:
+
+```bash
+python3 src/main.py --instalar
+```
+
+To remove it later:
+
+```bash
+python3 src/main.py --desinstalar
+```
+
+## Quick start
+
+1. Open the application from the menu or with the `linux-clean-space` command.
+2. In the **Overview**, check the used space and click **Free up space now**.
+3. Review the categories, uncheck what you want to keep, and confirm.
+4. Use the **Deep scan** to find large, old, or duplicate files.
+5. Use **Trash** to restore or empty items.
+6. Use **Disk integrity** to check SMART data and test the disk.
+
+The full manual is at [docs/usage/manual.md](docs/usage/manual.md).
+
+## Requirements
+
+- Linux (the code is pure Python; this release's packages were built for `x86_64`).
+- Python 3.10 or newer.
+- PyWebView 5.0 or newer.
+- PyGObject, GTK 3, and WebKitGTK 4.1.
+- Optional: `pacman`/`paccache`, `flatpak`, `smartmontools`, `btrfs-progs`, `snapper`, `polkit`, and `xdg-utils`.
+
+## Compatibility and validation of this version
+
+| Environment | Status |
+|---|---|
+| CachyOS (Arch), source code + native window | **Tested** |
+| Arch package | Built; contents, shortcut, and metadata validated; installation via `pacman` not run in this environment |
+| AppImage | Built; `--versao`, local server, and `/api/health` tested; the AppImage's native window not tested |
+| `.deb` package | Built; control, payload, permissions, and `--versao` validated; installation via `apt` not run in this environment |
+| Real Ubuntu/Debian | **Not tested** in this preparation |
+| Fedora | **Experimental / not tested** |
+
+These limitations are detailed in the installation guides and in the [testing report](docs/development/testing.md).
+
+## Development and tests
+
+```bash
+python3 -m py_compile src/main.py src/armazenamento.py src/helper.py
+python3 -m unittest discover -s tests -v
+```
+
+The suite covers cleanup paths, safety blocks, the HTTP API, authentication, settings, and installation/uninstallation in a temporary `HOME`. No test uses the user's real data.
+
+- [Architecture and security](docs/development/architecture.md)
+- [Tests and limitations](docs/development/testing.md)
+- [Packaging](packaging/README.md)
+- [Version 1.0.0 release notes](docs/release-notes/v1.0.0.md)
+
+## Repository structure
+
+```text
+src/                  Python backend and PyWebView entry point
+assets/icons/         Icon and logo
+assets/screenshots/   Real interface screenshots
+docs/installation/    Guides by distribution
+docs/usage/           User manual
+docs/development/     Architecture and tests
+docs/release-notes/   Release notes
+packaging/            Arch, Debian, AppImage, and shared metadata
+tests/                Automated tests
+```
+
+## Known limitations
+
+- Arch-specific features (pacman, `paccache`, orphans) are unavailable on other distributions; the interface adapts to what exists on the system.
+- SMART depends on the disk, the controller, and `smartmontools`; some devices do not expose every attribute.
+- Bad-block isolation **formats a partition** and should be used only as a last resort, with a backup.
+- The AppImage depends on the system's native libraries and does not work in environments without GTK 3/WebKitGTK 4.1.
+- There is no automatic update; download the new release and repeat the installation for your format.
+
+## Contributing
+
+Contributions, bug reports, and suggestions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## License
+
+Distributed under the MIT license. See [LICENSE](LICENSE).
+
+Third-party dependency notices: [packaging/THIRD_PARTY_NOTICES.md](packaging/THIRD_PARTY_NOTICES.md).
+
+---
+
+Developed by **Mateus Bastos Santos** with the help of artificial intelligence in code review, testing, and documentation.

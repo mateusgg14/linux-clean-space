@@ -18,7 +18,7 @@
 
 <p align="center">🤖 <strong>Feito com IA</strong> — desenvolvido com ajuda de IA (Muse), com direção, escolhas e testes do Mateus.</p>
 
-<p align="center"><strong>Idiomas disponíveis:</strong> 🇧🇷 Português &nbsp;·&nbsp; 🇺🇸 English &nbsp;·&nbsp; 🇪🇸 Español</p>
+<p align="center">🇧🇷 <strong>Português</strong> &nbsp;|&nbsp; <a href="README.en.md">🇺🇸 English</a> &nbsp;|&nbsp; <a href="README.es.md">🇪🇸 Español</a></p>
 
 ![Visão geral do Linux Clean Space](assets/screenshots/home.png)
 
