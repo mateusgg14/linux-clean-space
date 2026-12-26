@@ -4066,7 +4066,7 @@ def esvaziar_lixeira(ids=None):
                 total += int(item.get("size") or _tamanho_lixeira(p))
                 if DRY:
                     continue
-                if p.is_dir(follow_symlinks=False):
+                if not p.is_symlink() and p.is_dir():
                     shutil.rmtree(p)
                 elif p.exists() or p.is_symlink():
                     p.unlink()
