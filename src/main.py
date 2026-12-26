@@ -29,8 +29,131 @@ sys.path.insert(0, str(script_dir))
 # Importa o backend existente
 import armazenamento as backend
 
-# Referência global à janela para single-instance focus
+# Referência global à janela para single-instance focus e bandeja
 _window_ref = None
+_tray_ref = None
+_tray_enum = None
+_force_quit = False
+
+
+def _sync_tray_status(ativo):
+    """Mostra ou oculta o ícone da bandeja conforme a configuração segundo_plano."""
+    global _tray_ref, _tray_enum
+    if not _tray_ref or not _tray_enum:
+        return
+    try:
+        from gi.repository import GLib
+        st = _tray_enum.ACTIVE if ativo else _tray_enum.PASSIVE
+        GLib.idle_add(_tray_ref.set_status, st)
+    except Exception:
+        pass
+
+
+def _iniciar_bandeja(window):
+    """Cria o ícone da bandeja do sistema (AyatanaAppIndicator3 / AppIndicator3) no thread GTK."""
+    def _criar():
+        global _tray_ref, _tray_enum
+        try:
+            import gi
+            gi.require_version("Gtk", "3.0")
+            from gi.repository import Gtk
+            ind_mod = None
+            for ns in ("AyatanaAppIndicator3", "AppIndicator3"):
+                try:
+                    gi.require_version(ns, "0.1")
+                    ind_mod = __import__(f"gi.repository.{ns}", fromlist=[ns])
+                    break
+                except Exception:
+                    continue
+            if ind_mod is None:
+                return False
+            ind = ind_mod.Indicator.new(
+                "linux-clean-space",
+                "linux-clean-space",
+                ind_mod.IndicatorCategory.APPLICATION_STATUS,
+            )
+            ind.set_title("Linux Clean Space")
+            menu = Gtk.Menu()
+
+            def _run_bg(fn):
+                threading.Thread(target=fn, daemon=True).start()
+
+            def _abrir(_item):
+                def _job():
+                    try:
+                        window.show()
+                        window.restore()
+                        window.set_focus()
+                    except Exception:
+                        pass
+                _run_bg(_job)
+
+            def _config(_item):
+                def _job():
+                    try:
+                        window.show()
+                        window.restore()
+                        window.set_focus()
+                        time.sleep(0.15)
+                        window.evaluate_js("S.view='settings';render();")
+                    except Exception:
+                        pass
+                _run_bg(_job)
+
+            def _check_upd(_item):
+                def _job():
+                    try:
+                        window.show()
+                        window.restore()
+                        window.set_focus()
+                        time.sleep(0.15)
+                        window.evaluate_js("checkUpdates(true);")
+                    except Exception:
+                        pass
+                _run_bg(_job)
+
+            def _sair(_item):
+                global _force_quit
+                _force_quit = True
+                try:
+                    ind.set_status(ind_mod.IndicatorStatus.PASSIVE)
+                except Exception:
+                    pass
+                def _job():
+                    try:
+                        window.destroy()
+                    except Exception:
+                        os._exit(0)
+                _run_bg(_job)
+
+            for rotulo, fn in (
+                ("Abrir Linux Clean Space", _abrir),
+                ("Verificar atualizações", _check_upd),
+                ("Configurações", _config),
+            ):
+                mi = Gtk.MenuItem(label=rotulo)
+                mi.connect("activate", fn)
+                menu.append(mi)
+            menu.append(Gtk.SeparatorMenuItem())
+            mi_sair = Gtk.MenuItem(label="Sair")
+            mi_sair.connect("activate", _sair)
+            menu.append(mi_sair)
+            menu.show_all()
+            ind.set_menu(menu)
+
+            ativo = bool(backend.ler_config().get("segundo_plano"))
+            ind.set_status(ind_mod.IndicatorStatus.ACTIVE if ativo else ind_mod.IndicatorStatus.PASSIVE)
+            _tray_ref = ind
+            _tray_enum = ind_mod.IndicatorStatus
+        except Exception:
+            pass
+        return False
+
+    try:
+        from gi.repository import GLib
+        GLib.idle_add(_criar)
+    except Exception:
+        pass
 
 
 def _focus_existing_window():
@@ -58,11 +181,16 @@ def _signal_focus_to_existing():
 
 
 def _poll_focus_request(window):
-    """Thread que verifica periodicamente se houve request de foco."""
+    """Thread que verifica periodicamente pedidos de foco e estado da bandeja."""
     last_check = 0
+    last_bg = None
     while True:
         time.sleep(1)
         try:
+            bg_now = bool(backend.ler_config().get("segundo_plano"))
+            if bg_now != last_bg:
+                last_bg = bg_now
+                _sync_tray_status(bg_now)
             data = backend._ler_json(backend.DATA_DIR / "instance.json", {})
             if isinstance(data, dict):
                 focus_time = data.get("focus_time", 0)
@@ -95,6 +223,87 @@ def _icone_janela():
         return str(destino)
     except Exception:
         return None
+
+
+def _garantir_icone_wayland(home=None, system_dirs=None):
+    """Registra ícone e .desktop oculto (NoDisplay=true) quando não há atalho instalado.
+
+    No Wayland (KDE/KWin, GNOME), o compositor ignora o ícone da janela GTK e resolve
+    o ícone exclusivamente via app_id -> <app_id>.desktop -> Icon em hicolor. Sem isso,
+    a janela exibe o ícone genérico "W" do Wayland ao rodar do código-fonte ou AppImage.
+    Não sobrescreve um .desktop existente (de pacote nativo ou --instalar).
+    """
+    base_home = Path(home) if home is not None else Path(os.environ.get("HOME") or Path.home())
+    if system_dirs is None:
+        system_dirs = (
+            Path("/usr/share/applications"),
+            Path("/usr/local/share/applications"),
+        )
+    desktop_user = base_home / ".local/share/applications/linux-clean-space.desktop"
+    for d in (*system_dirs, desktop_user.parent):
+        if (Path(d) / "linux-clean-space.desktop").exists():
+            return False
+
+    try:
+        icon_root = base_home / ".local/share/icons/hicolor"
+        svg_dest = icon_root / "scalable/apps/linux-clean-space.svg"
+        svg_dest.parent.mkdir(parents=True, exist_ok=True)
+        if not svg_dest.exists() or svg_dest.read_text(encoding="utf-8") != backend.LOGO_SVG:
+            svg_dest.write_text(backend.LOGO_SVG, encoding="utf-8")
+
+        # Copia PNGs se disponíveis (AppImage ou repositório local)
+        candidatos_icones = [
+            script_dir.parent / "assets/icons",
+            script_dir.parent / "icons/hicolor",
+        ]
+        for tamanho in (16, 32, 48, 64, 128, 256, 512):
+            png_dest = icon_root / f"{tamanho}x{tamanho}/apps/linux-clean-space.png"
+            if png_dest.exists():
+                continue
+            for base_src in candidatos_icones:
+                cand1 = base_src / f"linux-clean-space-{tamanho}.png"
+                cand2 = base_src / f"{tamanho}x{tamanho}/apps/linux-clean-space.png"
+                src_png = cand1 if cand1.is_file() else (cand2 if cand2.is_file() else None)
+                if src_png is not None:
+                    png_dest.parent.mkdir(parents=True, exist_ok=True)
+                    png_dest.write_bytes(src_png.read_bytes())
+                    break
+
+        desktop_user.parent.mkdir(parents=True, exist_ok=True)
+        exec_alvo = os.environ.get("APPIMAGE") or str(Path(__file__).resolve())
+        exec_cmd = f'"{exec_alvo}"' if " " in exec_alvo else exec_alvo
+        desktop_user.write_text(
+            "# Gerado automaticamente para ícone Wayland; substituído por --instalar\n"
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Linux Clean Space\n"
+            f"Exec={exec_cmd}\n"
+            "Icon=linux-clean-space\n"
+            "NoDisplay=true\n"
+            "Terminal=false\n"
+            "StartupWMClass=linux-clean-space\n",
+            encoding="utf-8",
+        )
+        if backend.tem("gtk-update-icon-cache"):
+            backend.run(["gtk-update-icon-cache", "-f", "-t", str(icon_root)], 10)
+        if backend.tem("update-desktop-database"):
+            backend.run(["update-desktop-database", str(desktop_user.parent)], 10)
+        return True
+    except OSError:
+        return False
+
+
+def _configurar_icone_gtk(icone_path):
+    """Define ícone padrão GTK (nome no tema hicolor + fallback por arquivo para X11)."""
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+        Gtk.Window.set_default_icon_name("linux-clean-space")
+        if icone_path:
+            Gtk.Window.set_default_icon_from_file(icone_path)
+    except Exception:
+        pass
 
 
 def main():
@@ -150,6 +359,9 @@ def main():
             # O projeto usa GTK/WebKitGTK; evita a tentativa (e o ruído) do
             # backend Qt em sessões KDE.
             os.environ.setdefault("PYWEBVIEW_GUI", "gtk")
+            _garantir_icone_wayland()
+            icone = _icone_janela()
+            _configurar_icone_gtk(icone)
             # Cria janela nativa PyWebView
             import webview
             window = webview.create_window(
@@ -167,9 +379,14 @@ def main():
                 background_color="#000000",
             )
 
-            # Guarda de fechamento: pede confirmação se houver operação crítica em andamento
+            # Guarda de fechamento: minimiza para bandeja se segundo_plano estiver ativo,
+            # ou pede confirmação se houver operação crítica em andamento.
             def ao_fechar():
                 try:
+                    if not _force_quit and bool(backend.ler_config().get("segundo_plano")):
+                        _sync_tray_status(True)
+                        threading.Thread(target=window.hide, daemon=True).start()
+                        return False
                     if hasattr(backend, "está_ocupado") and backend.está_ocupado():
                         titulo = "Operação em andamento"
                         msg = (
@@ -199,6 +416,8 @@ def main():
 
             # Inicia loop GTK (bloqueia até fechar)
             webview.start(
+                func=_iniciar_bandeja,
+                args=(window,),
                 localization={
                     'global.quit': 'Sair',
                     'global.close': 'Fechar',
@@ -206,7 +425,7 @@ def main():
                 debug=False,
                 private_mode=False,
                 storage_path=str(backend.DATA_DIR),
-                icon=_icone_janela(),
+                icon=icone,
             )
             if args.keep_alive:
                 print(f"Janela fechada. Servidor ainda ativo em: {url}\nCtrl+C para encerrar.",

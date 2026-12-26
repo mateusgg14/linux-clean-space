@@ -5,6 +5,33 @@ All notable changes to Linux Clean Space are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-26
+
+Redesign incremental focado em legibilidade, confiança nos números e segurança nas ações destrutivas.
+
+### Added
+
+- Selo permanente de modo simulação (`--dry-run`) fixo no topo de todas as telas e dentro dos modais de confirmação (PT/EN/ES).
+- Padronização de unidades binárias (`B`, `KiB`, `MiB`, `GiB`, `TiB`, base 1024) em todo o backend e interface, exibindo a capacidade nominal decimal entre parênteses nos detalhes do disco (ex.: `476,9 GiB (512 GB)`).
+- Esvaziamento seletivo da Lixeira (`POST /api/trash/empty` com `ids`), barra fixa inferior com contagem/tamanho dos itens selecionados e ações distintas: *Restaurar selecionados*, *Esvaziar selecionados* e *Esvaziar tudo*.
+- Categorias clicáveis no gráfico da Visão geral com explicação clara de cada número (incluindo *Outros* e *Suas pastas*) e divisão dos cartões do mosaico em **Arquivos pesados** e **Arquivos mais leves** (com abas `Todos | Pesados | Mais leves`).
+- Leitura ao vivo de saúde SMART e sensores de disco sem privilégio via **UDisks2** (SATA e NVMe) + fallback **sysfs/hwmon** (`GET /api/hd/health`, `POST /api/hd/check-smart`), persistência por disco com botão vermelho **Apagar cache** (`POST /api/hd/clear-cache`) e formatação de tempo ligado em dias, meses e anos.
+- Configurações: 3 botões rápidos na seção *Desinstalar* (*Apagar cache do sistema*, *Apagar temporários do sistema*, *Apagar cache e temporários*, todos com confirmação e suporte a `--dry-run`), interruptor **Manter ativo em segundo plano** com ícone na bandeja do sistema (**AyatanaAppIndicator3** / **AppIndicator3**) e barra de salvar exibida apenas quando houver alterações.
+- Botão **GitHub ↗** acima de *Configurações* e verificação automática de novas releases a cada 30 minutos (`GET /api/update/check`, `POST /api/update/apply`) com botão de atualização na barra lateral e aviso para reiniciar após aplicar.
+- Conjunto completo de ícones PNG (`16, 32, 48, 64, 128, 256, 512 px`) e registro automático de ícone Wayland (`NoDisplay=true`) para eliminar o ícone genérico "W" ao executar do código-fonte ou AppImage.
+
+### Changed
+
+- Corrigido o layout das abas **Dependências**, **Pacotes** e **Flatpak**, garantindo a célula de ícone na 1ª coluna para eliminar o truncamento de nomes e selos cortados.
+- Corrigidos os ícones SVG sem contorno (`fill="none" stroke="currentColor"`) e a sobreposição de caixinha/inicial atrás de ícones de aplicativos carregados (via listeners compatíveis com CSP).
+- **Verificação profunda:** adicionado botão **Selecionar tudo** em todas as abas selecionáveis (incluindo *Lixo provável*), preservando a proteção da última cópia de duplicados.
+- **Barra lateral:** no modo recolhido, o logotipo oculta para manter o botão de recolher/expandir na mesma altura.
+- **Visão geral:** bloco do pinguim removido, ação principal acima da dobra, botão *Marcar o que é seguro* em azul e cartões compactos com botão *Ver dentro ›* separado.
+- **Lixeira:** nada pré-marcado por padrão, ordenação por maior tamanho, busca, caminho completo oculto até expandir e breadcrumb unificado (`Sistema › Lixeira`).
+- **Integridade do disco:** dados SMART exibidos primeiro sem banner vermelho de erro; isolamento de blocos defeituosos recolhido em *Zona de perigo*.
+- Traduções **EN** e **ES** ampliadas para cobrir toda a interface v1.1.0; créditos atualizados em *Sobre*.
+- Suíte automatizada expandida para **96 testes** cobrindo todas as mudanças acima.
+
 ## [1.0.0] - 2026-11-23
 
 First official release under the **Linux Clean Space** name.

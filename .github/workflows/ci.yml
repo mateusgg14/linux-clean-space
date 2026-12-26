@@ -55,11 +55,12 @@ jobs:
       - name: Inspect Debian package
         run: |
           set -euo pipefail
-          deb=dist/linux-clean-space_1.0.0_all.deb
+          version=$(python3 -c 'import re, pathlib; m = re.search(r"VERSAO\s*=\s*\"([^\"]+)\"", pathlib.Path("src/armazenamento.py").read_text()); print(m.group(1))')
+          deb="dist/linux-clean-space_${version}_all.deb"
           test -f "$deb"
           ar t "$deb"
           dpkg-deb -I "$deb"
-          test "$(dpkg-deb -f "$deb" Version)" = "1.0.0"
+          test "$(dpkg-deb -f "$deb" Version)" = "$version"
           test "$(dpkg-deb -f "$deb" Architecture)" = "all"
           if dpkg-deb -c "$deb" | grep -q 'DEBIAN/'; then
             echo "DEBIAN/ must not be part of the data payload" >&2
@@ -73,6 +74,6 @@ jobs:
           test -x /tmp/lcs-deb/usr/lib/linux-clean-space/helper-iso
           test -f /tmp/lcs-deb/usr/share/polkit-1/actions/io.github.mateusgg14.linux-clean-space.policy
           python3 /tmp/lcs-deb/usr/share/linux-clean-space/main.py --versao \
-            | grep -F "Linux Clean Space 1.0.0"
+            | grep -F "Linux Clean Space ${version}"
           test -f /tmp/lcs-deb/usr/share/applications/linux-clean-space.desktop
           test -f /tmp/lcs-deb/usr/share/metainfo/io.github.mateusgg14.linux-clean-space.metainfo.xml

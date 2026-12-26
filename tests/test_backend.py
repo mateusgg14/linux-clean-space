@@ -94,8 +94,13 @@ class FormattingTests(unittest.TestCase):
 
     def test_fmt_bytes(self):
         self.assertEqual(backend._fmt_bytes(0), "0 B")
-        self.assertEqual(backend._fmt_bytes(1024), "1.0 KB")
-        self.assertEqual(backend._fmt_bytes(1024**2), "1.0 MB")
+        self.assertEqual(backend._fmt_bytes(1023), "1023 B")
+        self.assertEqual(backend._fmt_bytes(1024), "1.0 KiB")
+        self.assertEqual(backend._fmt_bytes(1024**2), "1.0 MiB")
+        self.assertEqual(backend._fmt_bytes(1024**3), "1.0 GiB")
+        self.assertEqual(backend._fmt_bytes(1024**4), "1.0 TiB")
+        self.assertIn('const u=["B","KiB","MiB","GiB","TiB"]', backend.HTML)
+        self.assertIn("while(n>=1024&&i<4)", backend.HTML)
 
 
 class CleanupTests(unittest.TestCase):
@@ -1218,8 +1223,8 @@ class SecurityHardeningTests(unittest.TestCase):
 
     def test_simples_avancado_scan_and_apps_redesign_markers(self):
         html = backend.HTML
-        # fmt promove 1014.4 MB para 1,0 GB com vírgula pt-BR
-        self.assertIn("n>=999.5", html)
+        # fmt usa base 1024 padronizada (KiB/MiB/GiB/TiB) com vírgula pt-BR
+        self.assertIn("n>=1024", html)
         self.assertIn('.replace(".",",")', html)
         # Modo Simples por padrão + alternância Simples/Avançado
         self.assertIn('modo:"simples"', html)
@@ -1238,6 +1243,29 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertNotIn("app-sbar", html)
         # Avançado compacto: tabela, grupo por aplicativo, estado claro e busca com tokens
         self.assertIn("adv-list", html)
+        # P0: nenhuma linha de dependência/runtime sem célula de ícone (evita colapso para 42px)
+        self.assertIn("aic-pkg", html)
+        self.assertNotIn('const icon=r.isDep||r.fkind==="runtime"?"":', html)
+        # P0: explicação dos recortes das abas e label acessível no menu ⋯
+        self.assertIn("são recortes do mesmo conjunto e não se somam", html)
+        self.assertIn("Mais ações para", html)
+        # P0: selo permanente de modo simulação (--dry-run) em telas e modais
+        self.assertIn('id="drybar"', html)
+        self.assertIn("syncDryBar", html)
+        self.assertIn("drybar-modal", html)
+        self.assertIn("Modo simulação (--dry-run)", html)
+        # P0: Lixeira sem pré-marcação, breadcrumb unificado e ações distintas
+        self.assertNotIn('<input type="checkbox" disabled checked', html)
+        self.assertIn('<span>Sistema</span><i>›</i>Lixeira', html)
+        self.assertIn("Esvaziar selecionados", html)
+        self.assertIn("Esvaziar tudo", html)
+        self.assertIn("Restaurar selecionados", html)
+        self.assertIn("trashbar", html)
+        # P0: Visão geral acima da dobra + categorias clicáveis + rótulo Mosaico/Lista
+        self.assertIn("Dá para liberar", html)
+        self.assertIn("legbtn", html)
+        self.assertIn("segdetail", html)
+        self.assertIn("Ver categorias como:", html)
         self.assertIn("app-group", html)
         self.assertIn("App relacionado sem uso há", html)
         self.assertIn("protegidos/necessários", html)
@@ -1281,45 +1309,214 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("diskcard", html)
         self.assertIn("Pacote clear+intuitivo+animado", html)
         self.assertIn("Detalhes do disco", html)
-        self.assertIn("Mosaico + pinguim", html)
         self.assertIn("mtile", html)
-        self.assertIn("pengThrow", html)
-        self.assertIn("pengtop", html)
-        # Tux Lottie (gerado no Lottie AI da imagem de referencia do Mateus)
-        # + player lottie-web embutido: offline, sem CDN, sem video/WebP
-        for marker in ("pengstage","penglottie","mountPeng","playPeng","trashlevel","/api/tux-lottie.json"):
-            self.assertIn(marker, html)
+        self.assertIn("mfoot", html)
+        self.assertIn("mosaic-light", html)
+        self.assertIn("Arquivos pesados", html)
+        self.assertIn("Arquivos mais leves", html)
+        self.assertIn("sizetab", html)
+        self.assertIn("clean-head", html)
+        self.assertIn('fill="none" stroke="currentColor"', html)
+        self.assertIn("#3b82f6", html)
+        self.assertNotIn("✓ selecionado", html)
+        self.assertNotIn('class="pengtop"', html)
         self.assertNotIn("tuxgloss", html)
         for marker in ("tux-anim.webp","tux-idle.png","tuximg"):
             self.assertNotIn(marker, html)
-        self.assertIn("trashUpdate", html)
-        # esvaziar a aba Lixeira zera a lixeira do pinguim e o historico da sessao
         self.assertIn("trashReset", html)
         self.assertIn("trashSync", html)
         self.assertIn("if(!(r.erros||[]).length)trashReset()", html)
-        self.assertIn("papersheet", html)
-        # folha/bolinha em coordenadas do documento: nao vazam com o scroll
-        self.assertIn(".papersheet{position:absolute", html)
-        self.assertIn(".papersheet{position:absolute", html)
-        self.assertNotIn(".papersheet{position:fixed", html)
-        self.assertNotIn(".paperball{position:fixed", html)
-        self.assertIn("paperCleanup", html)
-        self.assertIn("window.scrollX", html)
-        self.assertIn("trashitems", html)
-        self.assertIn("limpos nesta sessão", html)
-        self.assertIn("O que dá para restaurar vai para a aba Lixeira", html)
         self.assertNotIn("não vai para a lixeira do sistema", html)
-        # animacao so depois da senha/exclusao: post antes de pengThrow no doClean
         dc = html[html.index("async function doClean()"):]
-        self.assertLess(dc.index('post("/api/clean"'), dc.index("await pengThrow"))
+        self.assertIn('post("/api/clean"', dc)
+        self.assertNotIn("await pengThrow", dc)
         self.assertNotIn("const anim=pengThrow", html)
         self.assertNotIn("pengrow", html)
         self.assertNotIn("class=\"bb b-", html)
         self.assertNotIn("cylSeg", html)
         self.assertNotIn("Saúde dos discos", html)
-        self.assertIn("tux-waddle", html)
         self.assertIn("Voltar ao padrão", html)
         self.assertIn("about-hero", html)
+        # Sidebar mini oculta o logo para manter botão expandir/recolher na mesma altura
+        self.assertIn('html[data-side="mini"] .brand{display:none}', html)
+        # Integridade do disco: leitura SMART ao vivo, KPIs, setup informativo e zona de perigo recolhida
+        self.assertIn("/api/hd/health", html)
+        self.assertIn("hd-kpis", html)
+        self.assertIn("hd-setup", html)
+        self.assertIn(".hd-setup summary svg{width:16px;height:16px", html)
+        self.assertIn(".aic.has-img,.un-ic.has-img{background:transparent", html)
+        self.assertIn("danger-zone", html)
+        # Configurações: savebar oculta até haver alteração + 3 botões rápidos de limpeza
+        self.assertIn('id="savebar" hidden', html)
+        self.assertIn(".savebar[hidden]{display:none!important}", html)
+        self.assertIn("Apagar cache do sistema", html)
+        self.assertIn("Apagar temporários do sistema", html)
+        self.assertIn("Apagar cache e temporários", html)
+        # Cache de verificações de disco e traduções EN/ES completas
+        self.assertIn("/api/hd/clear-cache", html)
+        self.assertIn("Clear system cache", html)
+        self.assertIn("Borrar caché del sistema", html)
+        # Créditos atualizados, ícones CSP-safe sem letra cinza atrás, Selecionar tudo no scan e card salvo estilizado
+        self.assertIn("Mateus Bastos Santos e Rian Santos Terra Carlete", backend.AUTOR)
+        self.assertNotIn("Claude IA", html)
+        self.assertIn("syncAppIcons", html)
+        self.assertIn("sallany", html)
+        self.assertIn("hd-saved-card", html)
+        self.assertIn('btn danger sm" data-a="hdclearcache"', html)
+        # Botão GitHub acima de Configurações, verificador de atualização 30 min e toggle segundo plano
+        self.assertIn("GitHub ↗", html)
+        self.assertIn("/api/open-github", html)
+        self.assertIn("/api/update/check", html)
+        self.assertIn("/api/update/apply", html)
+        self.assertIn("30*60*1000", html)
+        self.assertIn("Reiniciar para aplicar", html)
+        self.assertIn("Manter ativo em segundo plano", html)
+
+    def test_update_version_compare_and_config_background_flag(self):
+        self.assertGreater(backend._parse_ver("v1.2.0"), backend._parse_ver("1.1.0"))
+        self.assertEqual(backend._parse_ver("1.1.0"), backend._parse_ver("v1.1.0"))
+        self.assertFalse(backend.abrir_github("https://evil.example.com")["ok"])
+        cfg = backend.gravar_config({"segundo_plano": True})
+        self.assertTrue(cfg["segundo_plano"])
+        self.assertTrue(backend.ler_config()["segundo_plano"])
+        cfg2 = backend.gravar_config({"segundo_plano": False})
+        self.assertFalse(cfg2["segundo_plano"])
+
+    def test_fmt_tempo_disco_days_months_years(self):
+        self.assertEqual(backend._fmt_tempo_disco(12), "12 h")
+        self.assertEqual(backend._fmt_tempo_disco(590), "590 h (~24 dias)")
+        self.assertEqual(backend._fmt_tempo_disco(30 * 24), "720 h (~1 mês)")
+        self.assertEqual(backend._fmt_tempo_disco(75 * 24), "1.800 h (~2 meses e 15 dias)")
+        self.assertEqual(backend._fmt_tempo_disco(18405), "18.405 h (~2 anos e 1 mês)")
+
+    def test_hd_clear_cache_per_disk_preserves_other_disks(self):
+        d1 = {"dev": "/dev/sda", "nome": "sda", "tipo": "SSD", "size": 256, "modelo": "SSD1", "serial": "S1", "wwn": ""}
+        d2 = {"dev": "/dev/nvme0n1", "nome": "nvme0n1", "tipo": "NVMe", "size": 512, "modelo": "NV1", "serial": "N1", "wwn": ""}
+        old_dry = backend.DRY
+        try:
+            backend.DRY = False
+            with mock.patch.object(backend, "hd_listar", return_value=[d1, d2]):
+                backend.hd_salvar_resultado({"state": "done", "dev": "/dev/sda", "nome": "sda", "tipo": "SSD", "modelo": "SSD1", "id": "S1", "mode": "basic", "bad": 0, "slow": 0, "t": 5})
+                backend.hd_salvar_resultado({"state": "done", "dev": "/dev/nvme0n1", "nome": "nvme0n1", "tipo": "NVMe", "modelo": "NV1", "id": "N1", "mode": "basic", "bad": 0, "slow": 0, "t": 3})
+                self.assertIsNotNone(backend.hd_resultado_salvo("/dev/sda"))
+                self.assertIsNotNone(backend.hd_resultado_salvo("/dev/nvme0n1"))
+                r = backend.hd_limpar_cache("/dev/sda")
+                self.assertTrue(r["ok"])
+                self.assertIsNone(backend.hd_resultado_salvo("/dev/sda"))
+                self.assertIsNotNone(backend.hd_resultado_salvo("/dev/nvme0n1"))
+        finally:
+            backend.DRY = old_dry
+            backend.hd_limpar_cache("")
+
+    def test_unprivileged_smart_parser_nvme_and_ata(self):
+        nvme_txt = (
+            "  org.freedesktop.UDisks2.Drive:\n"
+            "    Model:                      ADATA LEGEND 710\n"
+            "    Revision:                   VC2SAD01\n"
+            "    RotationRate:               0\n"
+            "  org.freedesktop.UDisks2.NVMe.Controller:\n"
+            "    NVMeRevision:               1.4\n"
+            "    SmartCriticalWarning:\n"
+            "    SmartPowerOnHours:          590\n"
+            "    SmartSelftestStatus:        success\n"
+            "    SmartTemperature:           314\n"
+            "    SmartUpdated:               1798263167\n"
+        )
+        ata_txt = (
+            "  org.freedesktop.UDisks2.Drive:\n"
+            "    Model:                      SSD 256GB\n"
+            "    Revision:                   ZD0R3G5J\n"
+            "    RotationRate:               0\n"
+            "  org.freedesktop.UDisks2.Drive.Ata:\n"
+            "    SmartSupported:             true\n"
+            "    SmartFailing:               false\n"
+            "    SmartNumAttributesFailing:  0\n"
+            "    SmartNumBadSectors:         2\n"
+            "    SmartPowerOnSeconds:        360000\n"
+            "    SmartSelftestStatus:        success\n"
+            "    SmartTemperature:           323.0\n"
+            "    WriteCacheEnabled:          true\n"
+        )
+        disks = [
+            {"dev": "/dev/nvme0n1", "nome": "nvme0n1", "size": 512110190592, "tipo": "NVMe", "modelo": "ADATA LEGEND 710", "tran": "nvme", "serial": "SER1", "wwn": ""},
+            {"dev": "/dev/sda", "nome": "sda", "size": 256060514304, "tipo": "SSD", "modelo": "SSD 256GB", "tran": "sata", "serial": "SER2", "wwn": ""},
+        ]
+        with mock.patch.object(backend, "hd_listar", return_value=disks), \
+             mock.patch.object(backend, "_sysfs_disk_info", return_value={"trim": True}):
+            with mock.patch.object(backend, "_udisks_drive_info", return_value=backend._parse_udisks_kv(nvme_txt)):
+                nv = backend.hd_smart_rapido("/dev/nvme0n1")
+                self.assertTrue(nv["ok"])
+                self.assertEqual(nv["nivel"], "ok")
+                self.assertEqual(nv["temp_c"], 41)
+                self.assertEqual(nv["horas"], 590)
+                self.assertEqual(nv["selftest"], "Aprovado")
+                self.assertEqual(nv["interface"], "NVMe 1.4")
+            with mock.patch.object(backend, "_udisks_drive_info", return_value=backend._parse_udisks_kv(ata_txt)):
+                ata = backend.hd_smart_rapido("/dev/sda")
+                self.assertTrue(ata["ok"])
+                self.assertEqual(ata["nivel"], "atencao")
+                self.assertEqual(ata["temp_c"], 50)
+                self.assertEqual(ata["horas"], 100)
+                self.assertEqual(ata["bad_sectors"], 2)
+
+    def test_selective_trash_empty_dry_and_real(self):
+        trash_files = TEST_HOME / ".local/share/Trash/files"
+        trash_info = TEST_HOME / ".local/share/Trash/info"
+        trash_files.mkdir(parents=True, exist_ok=True)
+        trash_info.mkdir(parents=True, exist_ok=True)
+        f1 = trash_files / "alvo_selecionado.bin"
+        f2 = trash_files / "manter_na_lixeira.bin"
+        f1.write_bytes(b"a" * 4096)
+        f2.write_bytes(b"b" * 2048)
+        for nm in ("alvo_selecionado.bin", "manter_na_lixeira.bin"):
+            (trash_info / f"{nm}.trashinfo").write_text(
+                f"[Trash Info]\nPath={TEST_HOME}/Downloads/{nm}\nDeletionDate=2026-12-26T01:00:00\n",
+                encoding="utf-8",
+            )
+        old_dry = backend.DRY
+        try:
+            itens = backend.lixeira_entradas()
+            id1 = next(x["id"] for x in itens if x["name"] == "alvo_selecionado.bin")
+            # dry-run: soma tamanho mas não apaga nada
+            backend.DRY = True
+            r_dry = backend.esvaziar_lixeira(ids=[id1])
+            self.assertEqual(r_dry["freed"], 4096)
+            self.assertTrue(f1.exists())
+            self.assertTrue(f2.exists())
+            # real: apaga apenas o selecionado e mantém o outro intacto
+            backend.DRY = False
+            r_real = backend.esvaziar_lixeira(ids=[id1])
+            self.assertEqual(r_real["freed"], 4096)
+            self.assertFalse(f1.exists())
+            self.assertTrue(f2.exists())
+        finally:
+            backend.DRY = old_dry
+            for p in (f1, f2, trash_info / "alvo_selecionado.bin.trashinfo", trash_info / "manter_na_lixeira.bin.trashinfo"):
+                try:
+                    p.unlink()
+                except FileNotFoundError:
+                    pass
+
+    def test_trash_bases_skips_inaccessible_mount(self):
+        trash_files = TEST_HOME / ".local/share/Trash/files"
+        trash_info = TEST_HOME / ".local/share/Trash/info"
+        trash_files.mkdir(parents=True, exist_ok=True)
+        trash_info.mkdir(parents=True, exist_ok=True)
+
+        fake_mounts = "pstore /sys/fs/pstore pstore rw,nosuid,nodev,noexec,relatime 0 0\n"
+        orig_is_dir = Path.is_dir
+
+        def fake_is_dir(self_path):
+            if str(self_path).startswith("/sys/fs/pstore"):
+                raise PermissionError(13, "Permission denied", str(self_path))
+            return orig_is_dir(self_path)
+
+        with mock.patch("builtins.open", mock.mock_open(read_data=fake_mounts)), \
+             mock.patch.object(Path, "is_dir", fake_is_dir):
+            bases = backend._trash_bases(existentes=True)
+
+        self.assertIn(TEST_HOME / ".local/share/Trash", bases)
+        self.assertFalse(any(str(b).startswith("/sys/fs/pstore") for b in bases))
 
 
 import time  # noqa: E402

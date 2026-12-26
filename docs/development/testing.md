@@ -1,9 +1,20 @@
-# Testes e validação — Linux Clean Space 1.0.0
+# Testes e validação — Linux Clean Space 1.1.0
 
 Este relatório registra o que foi realmente executado na preparação da versão
-1.0.0, em **23 de novembro de 2026**, e o que não foi testado. Nenhum resultado
-abaixo foi inferido: todos os comandos listados foram rodados no ambiente
-descrito.
+1.1.0 (em **26 de dezembro de 2026**) e preserva o histórico da versão 1.0.0
+(em **23 de novembro de 2026**). Nenhum resultado abaixo foi inferido.
+
+## Atualização v1.1.0 (2026-12-26)
+
+- **Compilação (`py_compile`):** `src/main.py`, `src/armazenamento.py` e `src/helper.py` — **OK**.
+- **Suíte automatizada (`unittest`):** **96/96 testes passando** (cobrindo formatação `KiB/MiB/GiB/TiB`, prevenção de colapso de coluna nas abas de pacotes, selo permanente `--dry-run`, esvaziamento seletivo da lixeira em simulação e real em `$HOME` temporário, parser UDisks2 NVMe/ATA, formatação de tempo ligado em dias/meses/anos, limpeza de cache de verificações por disco, verificação de versão/segundo plano e resolução de ícone Wayland + todos os tamanhos de ícone `16..512`).
+- **Validação de sintaxe JS (`node --check`):** todo o JavaScript embutido em `src/armazenamento.py` validado sem erros de sintaxe.
+- **Teste ponta a ponta no AppImage `1.1.0` (CachyOS / Wayland):** validado `--versao`, leitura ao vivo `/api/hd/disks`, `/api/hd/health` e `POST /api/hd/check-smart` via UDisks2 em SSD SATA e NVMe reais, além de testes visuais e interativos na sessão KDE Plasma / Wayland (incluindo pacote nativo `.pkg.tar.zst` com testes de superfície e bandeja do sistema).
+- **Não testado neste ambiente:** instalação `.deb` em Ubuntu/Debian reais e execução no Fedora.
+
+---
+
+## Histórico — Preparação da 1.0.0 (2026-11-23)
 
 ## Ambiente de preparação
 
