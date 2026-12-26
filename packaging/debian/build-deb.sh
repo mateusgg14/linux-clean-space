@@ -27,6 +27,19 @@ mkdir -p "$ROOT/usr/bin" \
 # Application files
 install -Dm755 "$REPO/src/main.py" "$ROOT/usr/share/linux-clean-space/main.py"
 install -Dm755 "$REPO/src/armazenamento.py" "$ROOT/usr/share/linux-clean-space/armazenamento.py"
+install -Dm755 "$REPO/src/helper.py" "$ROOT/usr/lib/linux-clean-space/helper"
+cat > "$ROOT/usr/lib/linux-clean-space/helper-hd" <<'EOF'
+#!/bin/sh
+exec /usr/bin/python3 /usr/lib/linux-clean-space/helper hd "$@"
+EOF
+chmod 755 "$ROOT/usr/lib/linux-clean-space/helper-hd"
+cat > "$ROOT/usr/lib/linux-clean-space/helper-iso" <<'EOF'
+#!/bin/sh
+exec /usr/bin/python3 /usr/lib/linux-clean-space/helper iso "$@"
+EOF
+chmod 755 "$ROOT/usr/lib/linux-clean-space/helper-iso"
+install -Dm644 "$REPO/packaging/common/io.github.mateusgg14.linux-clean-space.policy" \
+    "$ROOT/usr/share/polkit-1/actions/io.github.mateusgg14.linux-clean-space.policy"
 install -Dm644 "$REPO/packaging/common/linux-clean-space.desktop" \
     "$ROOT/usr/share/applications/linux-clean-space.desktop"
 install -Dm644 "$REPO/packaging/common/io.github.mateusgg14.linux-clean-space.metainfo.xml" \

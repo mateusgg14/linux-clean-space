@@ -27,6 +27,9 @@ mkdir -p "$APPDIR/usr/bin" \
          "$APPDIR/usr/share/doc/linux-clean-space"
 
 # Application code
+# Nota: o helper privilegiado e a policy Polkit exigem instalação no sistema
+# (/usr/lib/linux-clean-space e /usr/share/polkit-1/actions), por isso não são
+# embutidos no AppImage; os testes privilegiados de disco ficam desativados nele.
 install -m755 "$REPO/src/main.py" "$APPDIR/usr/share/linux-clean-space/main.py"
 install -m755 "$REPO/src/armazenamento.py" "$APPDIR/usr/share/linux-clean-space/armazenamento.py"
 
@@ -71,6 +74,9 @@ export PYTHONPATH="$HERE/usr/share/linux-clean-space/vendor${PYTHONPATH:+:$PYTHO
 exec python3 "$HERE/usr/share/linux-clean-space/main.py" "$@"
 EOF
 chmod 755 "$APPDIR/AppRun"
+# Nunca empacotar um AppRun vazio/truncado (o AppImage abriria e fecharia sem erro).
+test -s "$APPDIR/AppRun"
+grep -q 'usr/share/linux-clean-space/main.py' "$APPDIR/AppRun"
 
 # Fetch appimagetool only when the caller did not provide one.
 if [ ! -x "$APPIMAGETOOL" ]; then

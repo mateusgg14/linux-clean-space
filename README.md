@@ -70,6 +70,16 @@ Define o limite de “sem uso” para aplicativos (30, 60, 90, 180 ou 365 dias),
 
 ![Configurações](assets/screenshots/settings.png)
 
+### Interface e experiência
+
+- **Tema escuro** em toda a interface, com barra lateral recolhível (só ícones, `Ctrl+B`) e animações suaves que respeitam a preferência de movimento reduzido do sistema.
+- **Idiomas:** português (padrão), inglês e espanhol, trocáveis nas Configurações e aplicados na hora.
+- **Seletor de discos** em cartões (SSD/HD/NVMe, modelo, espaço livre e total) e detalhes do disco com anel de uso.
+- **Mosaico de limpeza:** cada categoria é um bloco proporcional ao tamanho; ao limpar, o bloco marcado vira uma folha de papel e o **pinguim Tux** (animação Lottie embutida, funciona offline) pega, amassa e joga na lixeira — só depois que a exclusão é confirmada com sucesso. Cancelar a senha cancela a animação e mantém a seleção.
+- **Lixeira sincronizada:** categorias de arquivos do usuário vão para a lixeira do sistema e podem ser **restauradas** na aba Lixeira; categorias de sistema (cache do pacman, journal, órfãos, coredumps, runtimes Flatpak sem uso) apagam de vez e são rotuladas como tal. Esvaziar a lixeira esvazia também a do pinguim.
+- **Desinstalação com prévia:** antes de remover um app, o Linux Clean Space mostra quais dependências exclusivas saem junto, quais ficam (e por quê) e deixa escolher entre remover só o app ou o app com as dependências exclusivas.
+- **Modos Simples e Avançado** na lista de aplicativos, com busca (inclusive tokens como `tamanho:>100mb` e `estado:orfao` no modo avançado) e filtros recolhidos atrás do botão **Filtros**.
+
 ## Segurança por padrão
 
 - **Nada pessoal é apagado automaticamente.** Caches e temporários são recriáveis; documentos, fotos, configurações e arquivos do sistema ficam fora das categorias de limpeza.
@@ -194,7 +204,7 @@ Essas limitações estão detalhadas nos guias de instalação e no [relatório 
 ## Desenvolvimento e testes
 
 ```bash
-python3 -m py_compile src/main.py src/armazenamento.py
+python3 -m py_compile src/main.py src/armazenamento.py src/helper.py
 python3 -m unittest discover -s tests -v
 ```
 

@@ -25,7 +25,7 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Compile
-        run: python -m py_compile src/main.py src/armazenamento.py
+        run: python -m py_compile src/main.py src/armazenamento.py src/helper.py
 
       - name: Run unit and HTTP tests
         run: python -m unittest discover -s tests -v
@@ -68,6 +68,10 @@ jobs:
           rm -rf /tmp/lcs-deb
           dpkg-deb -x "$deb" /tmp/lcs-deb
           test -x /tmp/lcs-deb/usr/bin/linux-clean-space
+          test -x /tmp/lcs-deb/usr/lib/linux-clean-space/helper
+          test -x /tmp/lcs-deb/usr/lib/linux-clean-space/helper-hd
+          test -x /tmp/lcs-deb/usr/lib/linux-clean-space/helper-iso
+          test -f /tmp/lcs-deb/usr/share/polkit-1/actions/io.github.mateusgg14.linux-clean-space.policy
           python3 /tmp/lcs-deb/usr/share/linux-clean-space/main.py --versao \
             | grep -F "Linux Clean Space 1.0.0"
           test -f /tmp/lcs-deb/usr/share/applications/linux-clean-space.desktop

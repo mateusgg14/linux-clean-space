@@ -169,6 +169,36 @@ class ApiTests(unittest.TestCase):
                                      headers={"Origin": "http://evil.example"})
         self.assertEqual(status, 403)
 
+    def test_scan_trash_bulk_endpoint_validates_payload(self):
+        status, body = self.server.post("/api/scan/trash-bulk", {"paths": ["/etc/passwd"]})
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["count"], 0)
+        self.assertEqual(len(data["errors"]), 1)
+
+    def test_logo_svg_sets_sandbox_csp(self):
+        req = urllib.request.Request(self.server.base_url + "/logo.svg")
+        with urllib.request.urlopen(req, timeout=30) as r:
+            self.assertEqual(r.status, 200)
+            self.assertEqual(r.headers.get("Content-Security-Policy"), "sandbox")
+
+    def test_app_protect_endpoint_roundtrip(self):
+        status, body = self.server.post("/api/app-protect", {"id": "meu-editor", "protect": True})
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["protected"])
+        self.assertIn("meu-editor", data["protegidos_extra"])
+        status, body = self.server.post("/api/app-protect", {"id": "meu-editor", "protect": False})
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        self.assertFalse(data["protected"])
+        status, body = self.server.post("/api/app-protect", {"id": "systemd", "protect": True})
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(body)["ok"])
+
 
 class RealCleanupTests(unittest.TestCase):
     def test_real_cleanup_of_private_cache_only(self):
@@ -179,6 +209,14 @@ class RealCleanupTests(unittest.TestCase):
         victim.write_bytes(b"q" * 8192)
         try:
             with Server(home, dry_run=False) as server:
+                status, body = server.post("/api/clean", {"key": "cache", "dry": True})
+                self.assertEqual(status, 200)
+                sim = json.loads(body)
+                self.assertTrue(sim["ok"])
+                self.assertTrue(sim["dry"])
+                self.assertGreater(sim["freed"], 0)
+                self.assertTrue(victim.exists())
+
                 status, body = server.post("/api/clean", {"key": "cache"})
                 self.assertEqual(status, 200)
                 data = json.loads(body)

@@ -19,7 +19,7 @@ install="$pkgname.install"
 
 source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
 # Preenchido pelo script de release depois de gerar o tarball de fontes.
-sha256sums=('efb50358b4792fa2b7a3655118f80aeba8913a283a3ae986897881e6e88affc8')
+sha256sums=('e0710e800ffd62babd47084c63d459c113ef1d05806eac388274d653dbb654d4')
 
 package() {
   cd "$srcdir/$pkgname-$pkgver"
@@ -27,6 +27,20 @@ package() {
   install -Dm755 src/main.py "$pkgdir/usr/share/$pkgname/main.py"
   install -Dm755 src/armazenamento.py "$pkgdir/usr/share/$pkgname/armazenamento.py"
   install -Dm644 src/requirements.txt "$pkgdir/usr/share/$pkgname/requirements.txt"
+  install -Dm755 src/helper.py "$pkgdir/usr/lib/$pkgname/helper"
+  cat > "$pkgdir/usr/lib/$pkgname/helper-hd" <<'EOF'
+#!/bin/sh
+exec /usr/bin/python3 /usr/lib/linux-clean-space/helper hd "$@"
+EOF
+  chmod 755 "$pkgdir/usr/lib/$pkgname/helper-hd"
+  cat > "$pkgdir/usr/lib/$pkgname/helper-iso" <<'EOF'
+#!/bin/sh
+exec /usr/bin/python3 /usr/lib/linux-clean-space/helper iso "$@"
+EOF
+  chmod 755 "$pkgdir/usr/lib/$pkgname/helper-iso"
+
+  install -Dm644 packaging/common/io.github.mateusgg14.linux-clean-space.policy \
+    "$pkgdir/usr/share/polkit-1/actions/io.github.mateusgg14.linux-clean-space.policy"
 
   install -Dm644 packaging/common/linux-clean-space.desktop \
     "$pkgdir/usr/share/applications/linux-clean-space.desktop"

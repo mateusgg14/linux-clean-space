@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Linux Clean Space</vendor>
+  <vendor_url>https://github.com/mateusgg14/linux-clean-space</vendor_url>
+  <action id="io.github.mateusgg14.linux-clean-space.helper-hd">
+    <description>Inspect disk health (read-only)</description>
+    <description xml:lang="pt_BR">Verificar integridade do disco (somente leitura)</description>
+    <message>Authentication is required to read SMART data and test disk surface.</message>
+    <message xml:lang="pt_BR">Autenticação necessária para ler o SMART e testar a superfície do disco.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/linux-clean-space/helper-hd</annotate>
+  </action>
+  <action id="io.github.mateusgg14.linux-clean-space.helper-iso">
+    <description>Format partition and isolate bad blocks (destructive)</description>
+    <description xml:lang="pt_BR">Formatar partição e isolar blocos defeituosos (destrutivo)</description>
+    <message>Authentication is required to FORMAT the selected partition and isolate bad blocks. ALL DATA on that partition will be erased.</message>
+    <message xml:lang="pt_BR">Autenticação necessária para FORMATAR a partição escolhida e isolar blocos defeituosos. TODOS OS DADOS da partição serão apagados.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/linux-clean-space/helper-iso</annotate>
+  </action>
+</policyconfig>

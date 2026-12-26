@@ -83,10 +83,11 @@ def _poll_focus_request(window):
 def _icone_janela():
     """Grava o logo em DATA_DIR e devolve o caminho, se o GTK conseguir carregar o SVG."""
     try:
-        backend.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        backend._garantir_dir_privado(backend.DATA_DIR)
         destino = backend.DATA_DIR / "linux-clean-space.svg"
         if not destino.exists() or destino.read_text(encoding="utf-8") != backend.LOGO_SVG:
             destino.write_text(backend.LOGO_SVG, encoding="utf-8")
+            os.chmod(destino, 0o600)
         import gi
         gi.require_version("GdkPixbuf", "2.0")
         from gi.repository import GdkPixbuf
@@ -124,15 +125,9 @@ def main():
     # Instância única
     trava, existente = backend._adquirir_instancia()
     if not trava:
-        url = existente.get("url") if isinstance(existente, dict) else ""
-        if url:
-            print(f"O Linux Clean Space já está aberto em: {url}")
-            if not args.no_browser:
-                _signal_focus_to_existing()
-                # Abre no navegador apenas como fallback extremo
-                # webbrowser.open(url) 
-        else:
-            print("O Linux Clean Space já está em execução.")
+        print("O Linux Clean Space já está em execução.")
+        if not args.no_browser:
+            _signal_focus_to_existing()
         return 0
 
     srv = None
@@ -172,14 +167,22 @@ def main():
                 background_color="#000000",
             )
 
-            # Guarda de fechamento: avisa se houver operação crítica em andamento
+            # Guarda de fechamento: pede confirmação se houver operação crítica em andamento
             def ao_fechar():
                 try:
                     if hasattr(backend, "está_ocupado") and backend.está_ocupado():
-                        window.evaluate_js(
-                            "alert('Atenção: há uma operação de disco em andamento.\\n"
-                            "Fechar agora pode interromper a operação.')"
+                        titulo = "Operação em andamento"
+                        msg = (
+                            "Há uma operação de disco ou pacote em andamento.\n"
+                            "Fechar agora pode interromper a operação.\n\n"
+                            "Deseja fechar mesmo assim?"
                         )
+                        if hasattr(window, "create_confirmation_dialog"):
+                            return bool(window.create_confirmation_dialog(titulo, msg))
+                        window.evaluate_js(
+                            "confirm('Há uma operação em andamento. Fechar agora pode interrompê-la.')"
+                        )
+                        return False
                 except Exception:
                     pass
                 return True
