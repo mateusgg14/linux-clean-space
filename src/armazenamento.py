@@ -7264,6 +7264,19 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .tr-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
 .tr-tools .srch{flex:1;min-width:180px}
 .tr-path{margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--card2);font-size:11.5px;color:var(--mut);word-break:break-all}
+.home-cta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.home-cta-txt{font-size:12.5px;color:var(--mut)}
+.home-cta-txt b{color:var(--ok)}
+.legend .legbtn{display:flex;align-items:center;gap:7px;width:100%;padding:5px 7px;margin:0 -7px;border:1px solid transparent;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:12.5px;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
+.legend .legbtn:hover{background:var(--hover)}
+.legend .legbtn.on{background:var(--accs);border-color:var(--accb)}
+.legend .legbtn .leg-sz{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--fg);font-weight:600}
+.segdetail{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--card2);border:1px solid var(--line2);font-size:12.5px;line-height:1.45;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.segdetail p{margin:3px 0 0;color:var(--mut)}
+.vsw-wrap{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.vsw-lbl{font-size:12px;color:var(--mut)}
+.bub .pengtop{padding:10px 14px;margin:10px 0 12px;gap:14px}
+.bub .pengstage{width:88px;height:78px}
 .app-item .app-item-size-inline{display:none;font-size:12px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
 .app-item .s{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;margin-top:6px;white-space:normal}
 .app-item .s .u{padding:3px 8px;border-radius:999px;font-size:10.5px;line-height:1.35}
@@ -7718,7 +7731,7 @@ let S={view:"home",disks:[],disk:"/",cats:[],folders:[],sizes:{},sel:new Set(),s
   modo:"simples",filtersOpen:false,appOpen:new Set(),appMenu:null,showTipos:false,
   sideMini:(()=>{try{return localStorage.getItem("lcs-side-mini")==="1"}catch(e){return false}})(),
   cfg:{dias_sem_uso:30,tema:"escuro",idioma:"pt"},dry:false,
-  trashSel:new Set(),trashOpen:new Set(),trashQ:"",trashSort:"size",
+  trashSel:new Set(),trashOpen:new Set(),trashQ:"",trashSort:"size",segOpen:"",
   scan:{state:"idle"},scope:"home",dup:false,rview:"idle",result:null,rtab:"home",tpath:[],tr:null,scanErr:"",ssel:new Set(),ssz:{},sinfo:"",bk:null,
   smartLog:null,cfgMsg:""};
 S.hd={disks:null,dev:"",st:{state:"idle"},err:"",savedMode:"",follow:true};
@@ -7911,7 +7924,8 @@ Object.assign(I18N,{
 "Recorte: aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"View: Flatpak apps and runtimes. Shared runtimes are listed once.",
 "Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"View: pacman libraries and dependencies (also included in Packages).",
 "Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"View: all pacman packages (apps + dependencies; does not add to Apps).",
-"Esvaziar tudo":"Empty all","Esvaziar selecionados":"Empty selected","Restaurar selecionados":"Restore selected","Buscar na lixeira...":"Search trash...","Ver caminho":"Show path","Ocultar caminho":"Hide path","Selecionar tudo":"Select all","Desmarcar tudo":"Clear selection","Desmarcar":"Clear","Abrir":"Open","item(ns)":"item(s)",
+"Esvaziar tudo":"Empty all","Esvaziar selecionados":"Empty selected","Restaurar selecionados":"Restore selected","Buscar na lixeira...":"Search trash...","Ver caminho":"Show path","Ocultar caminho":"Hide path","Selecionar tudo":"Select all","Desmarcar tudo":"Clear selection","Desmarcar":"Clear",
+"Ver categorias como:":"View categories as:","Abrir Aplicativos":"Open Apps","Abrir Flatpak":"Open Flatpak","Abrir Verificação profunda":"Open Deep Scan","Marcar o que é seguro":"Select what is safe","Abrir":"Open","item(ns)":"item(s)",
 "Toque em look inside › para ver o que cada bolha guarda.":"Tap look inside › to see what each bubble holds.","Toque em ver dentro › para ver o que cada bolha guarda.":"Tap look inside › to see what each bubble holds.",
 "Marcar o que é seguro":"Select what is safe","Recria sozinho":"Recreates itself","Veja antes de apagar":"Check before deleting",
 "Pacotes órfãos":"Orphan packages","Downloads de programação (npm)":"Programming downloads (npm)","Gráficos da placa NVIDIA":"NVIDIA graphics cache","Gráficos de jogos (Steam)":"Game graphics (Steam)","Cache de pacotes (pacman)":"Package cache (pacman)","Temporários dos apps Flatpak":"Flatpak app temporary files","Dados temporários dos apps":"App temporary data","Arquivos temporários":"Temporary files","Miniaturas de imagens":"Image thumbnails","Área de trabalho":"Desktop","Documentos":"Documents","Downloads":"Downloads","Imagens":"Pictures","Músicas":"Music","Vídeos":"Videos","Pasta pessoal":"Home folder",
@@ -7931,7 +7945,8 @@ Object.assign(I18N_ES,{
 "Recorte: aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"Vista: aplicaciones y runtimes Flatpak. Los runtimes compartidos se listan una vez.",
 "Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"Vista: bibliotecas y dependencias de pacman (incluidas también en Paquetes).",
 "Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"Vista: todos los paquetes de pacman (aplicaciones + dependencias; no se suma con Aplicaciones).",
-"Esvaziar tudo":"Vaciar todo","Esvaziar selecionados":"Vaciar seleccionados","Restaurar selecionados":"Restaurar seleccionados","Buscar na lixeira...":"Buscar en la papelera...","Ver caminho":"Ver ruta","Ocultar caminho":"Ocultar ruta","Selecionar tudo":"Seleccionar todo","Desmarcar tudo":"Desmarcar todo","Desmarcar":"Desmarcar","Abrir":"Abrir","item(ns)":"elemento(s)",
+"Esvaziar tudo":"Vaciar todo","Esvaziar selecionados":"Vaciar seleccionados","Restaurar selecionados":"Restaurar seleccionados","Buscar na lixeira...":"Buscar en la papelera...","Ver caminho":"Ver ruta","Ocultar caminho":"Ocultar ruta","Selecionar tudo":"Seleccionar todo","Desmarcar tudo":"Desmarcar todo","Desmarcar":"Desmarcar",
+"Ver categorias como:":"Ver categorías como:","Abrir Aplicativos":"Abrir Aplicaciones","Abrir Flatpak":"Abrir Flatpak","Abrir Verificação profunda":"Abrir Análisis profundo","Marcar o que é seguro":"Marcar lo seguro","Abrir":"Abrir","item(ns)":"elemento(s)",
 "Toque em ver dentro › para ver o que cada bolha guarda.":"Toca ver dentro › para ver qué guarda cada burbuja.",
 "Marcar o que é seguro":"Marcar lo seguro","Recria sozinho":"Se recrea solo","Veja antes de apagar":"Revisa antes de borrar",
 "Pacotes órfãos":"Paquetes huérfanos","Downloads de programação (npm)":"Descargas de programación (npm)","Gráficos da placa NVIDIA":"Gráficos de la tarjeta NVIDIA","Gráficos de jogos (Steam)":"Gráficos de juegos (Steam)","Cache de pacotes (pacman)":"Caché de paquetes (pacman)","Temporários dos apps Flatpak":"Temporales de apps Flatpak","Dados temporários dos apps":"Datos temporales de las apps","Miniaturas de imagens":"Miniaturas de imágenes","Área de trabalho":"Escritorio","Documentos":"Documentos","Imagens":"Imágenes","Músicas":"Música","Vídeos":"Videos","Pasta pessoal":"Carpeta personal",
@@ -8053,10 +8068,15 @@ function foldersD(){return S.folders.filter(f=>(f.mount||"/")===S.disk)}
 function segments(d){
   if(!d||d.mount!=="/"||!S.apps)return null;
   const temp=catsD().reduce((a,c)=>a+(S.sizes[c.key]||0),0),fold=foldersD().reduce((a,c)=>a+(S.sizes[c.key]||0),0);
-  let seg=[{n:"Aplicativos e sistema",v:S.apps.pacman_total,c:"#4c8dff"},{n:"Flatpak",v:S.apps.flatpak_total,c:"#a78bfa"},{n:"Temporários e cache",v:temp,c:"#f0b429"},{n:"Suas pastas",v:fold,c:"#2dd4bf"}];
+  let seg=[
+    {k:"apps",n:"Aplicativos e sistema",v:S.apps.pacman_total,c:"#4c8dff",desc:"Pacotes instalados pelo gerenciador do sistema (aplicativos e bibliotecas)."},
+    {k:"flatpak",n:"Flatpak",v:S.apps.flatpak_total,c:"#a78bfa",desc:"Aplicativos e runtimes compartilhados do Flatpak."},
+    {k:"temp",n:"Temporários e cache",v:temp,c:"#f0b429",desc:"Caches recriáveis e logs analisados para limpeza segura abaixo."},
+    {k:"folders",n:"Suas pastas",v:fold,c:"#2dd4bf",desc:"Pastas padrão medidas na pasta pessoal (Downloads, Documentos, Imagens, Vídeos, Música). Outras pastas da home entram em Outros."}
+  ];
   const sum=seg.reduce((a,s)=>a+s.v,0);
   if(sum>d.used){const k=d.used/sum;seg=seg.map(s=>({...s,v:s.v*k}))}
-  seg.push({n:"Outros",v:Math.max(0,d.used-seg.reduce((a,s)=>a+s.v,0)),c:"#6b7280"});
+  seg.push({k:"other",n:"Outros",v:Math.max(0,d.used-seg.reduce((a,s)=>a+s.v,0)),c:"#6b7280",desc:"Tudo o que ocupa espaço fora das 4 categorias acima: jogos (Steam/Heroic), pastas ocultas (~/.local, ~/.var), máquinas virtuais, snapshots ou pastas fora das pastas padrão. Use a Verificação profunda para ver o detalhamento por pasta."});
   return seg;
 }
 function ringHtml(d,seg){
@@ -8073,14 +8093,22 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   let h=`<div class="crumb"><span>Visão geral</span></div>`;
   if(S.last&&Date.now()-S.last.t<10300)h+=`<div class="banner done" role="status" style="--el:-${((Date.now()-S.last.t)/1000).toFixed(2)}s"><span class="bck">✓</span><span>${S.dry?"Simulação: eu liberaria ":"Liberei "}${fmt(S.last.freed)}${S.last.note?` <span class="mut" style="font-weight:400">· ${esc(S.last.note)}</span>`:""}${S.last.errs.length?` <span class="err" style="font-weight:400">· ${esc(S.last.errs.join(" · "))}</span>`:""}</span><i class="bbar"></i></div>`;
   if(S.disks.length>1)h+=`<div class="disksel" role="group" aria-label="Escolher disco">${S.disks.map(x=>{const pct=x.total?Math.min(100,Math.round(x.used/x.total*100)):0;const nome=x.mount==="/"?("Sistema"+(x.tipo?" ("+x.tipo+")":"")):(x.mount.split("/").filter(Boolean).pop()||x.mount).toUpperCase()+(x.tipo?" ("+x.tipo+")":"");const sel=x.mount===S.disk;return `<button type="button" class="diskcard${sel?" on":""}" data-a="disk" data-v="${esc(x.mount)}" aria-pressed="${sel}" title="${esc(x.mount)}${x.modelo?" · "+esc(x.modelo):""}"><span class="dc-ic">${svg("disk")}</span><span class="dc-main"><span class="dc-top"><b>${esc(nome)}</b>${sel?`<span class="dc-check">✓ selecionado</span>`:""}</span><span class="dc-bar"><i style="--w:${pct}%"></i></span><span class="dc-sub">${fmt(x.free)} livres de ${fmt(x.total)}${x.modelo?" · "+esc(x.modelo):""}</span><span class="dc-mnt">${esc(x.mount)}</span></span></button>`}).join("")}</div>`;
+  const CD=catsD(),safe=CD.filter(c=>(c.risco||"seguro")==="seguro"),safeLoad=safe.some(c=>S.sizes[c.key]===undefined),safeSz=safe.reduce((a,c)=>a+(S.sizes[c.key]||0),0);
+  const topSelKeys=[...S.sel],topSelSz=topSelKeys.reduce((a,k)=>a+selSize(k),0);
   if(d){
     const seg=segments(d), pct=d.total?Math.round(d.used/d.total*100):0;
+    const topCta=topSelKeys.length
+      ?`<div class="home-cta"><span class="home-cta-txt"><b>${fmt(topSelSz)}</b> marcados</span><button type="button" class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div>`
+      :(safeSz>0?`<div class="home-cta"><span class="home-cta-txt">Dá para liberar <b>${fmt(safeSz)}</b> com segurança</span><button type="button" class="btn pri" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>Marcar o que é seguro</button></div>`:"");
+    const activeSeg=seg&&S.segOpen?seg.find(s=>s.k===S.segOpen):null;
+    const segAct=activeSeg?(activeSeg.k==="apps"?`<button type="button" class="btn sm" data-a="view" data-v="apps">Abrir Aplicativos</button>`:activeSeg.k==="flatpak"?`<button type="button" class="btn sm" data-a="segflatpak">Abrir Flatpak</button>`:activeSeg.k==="other"||activeSeg.k==="folders"?`<button type="button" class="btn sm" data-a="view" data-v="scan">Abrir Verificação profunda</button>`:""):"";
     h+=`<div class="card disk">
       <div class="card-head mb">
         <div>
           <h2>Detalhes do disco</h2>
           <div class="desc mt8">Estado geral: ${pct>=90?`<span class="err">Crítico</span>`:pct>=75?`<span style="color:var(--warn)">Atenção</span>`:`<span class="ok">Saudável</span>`}</div>
         </div>
+        ${topCta}
       </div>
       <div class="diskbody">${ringHtml(d,seg)}<div style="flex:1;min-width:300px">
       <div class="stats mb12">
@@ -8089,12 +8117,12 @@ function renderHome(){if(!S.cleaning)paperCleanup();
         <div class="stat"><div class="k">Capacidade</div><div class="v" title="Tamanho da partição montada em GiB (base 1024) e equivalente nominal decimal">${fmtDisk(d.total)}</div></div>
       </div>
       `;
-    if(seg)h+=`<div class="legend">${seg.map(s=>`<span><i class="dot" style="background:${s.c}"></i>${esc(s.n)} · ${fmt(s.v)}</span>`).join("")}</div>`;
+    if(seg)h+=`<div class="legend" role="list">${seg.map(s=>`<button type="button" class="legbtn${S.segOpen===s.k?" on":""}" data-a="seginfo" data-v="${s.k}" aria-expanded="${S.segOpen===s.k}" title="Clique para ver o que entra em ${esc(s.n)}"><i class="dot" style="background:${s.c}"></i><span>${esc(s.n)}</span><span class="leg-sz">${fmt(s.v)}</span></button>`).join("")}</div>`;
     else if(d.mount==="/")h+=`<div class="legend"><span><span class="spin"></span> analisando aplicativos...</span></div>`;
+    if(activeSeg)h+=`<div class="segdetail"><div><b>${esc(activeSeg.n)} · ${fmt(activeSeg.v)}</b><p>${esc(activeSeg.desc)}</p></div>${segAct}</div>`;
     h+=`</div></div></div>`;
   }
   const eq=b=>{const n=Math.round(b/4194304);return n>=2?` (cerca de ${n.toLocaleString("pt-BR")} fotos)`:""};
-  const CD=catsD(),safe=CD.filter(c=>(c.risco||"seguro")==="seguro"),safeLoad=safe.some(c=>S.sizes[c.key]===undefined),safeSz=safe.reduce((a,c)=>a+(S.sizes[c.key]||0),0);
   if(!CD.length)h+=`<div class="card"><div class="item">${ico("search")}<div class="body"><div class="top"><span class="nm">Nada para limpar automaticamente aqui</span><button class="btn pri" data-a="scandisk">Verificar este disco</button></div><div class="desc">Este disco não tem caches para limpar. A Verificação profunda mostra arquivos grandes, duplicados e lixo esquecido (movidos para a Lixeira).</div></div></div></div>`;
   const grpH=(key,icon,title,desc,n,fec,todos,sz,loading,selBtn,pc)=>`<div class="grp tg${fec?" fechado":""}" data-a="grp" data-v="${key}" role="button" tabindex="0" aria-expanded="${!fec}"><span class="gi">${svg(icon)}</span><span class="gx"><span class="gl"><span class="gt">${title}</span><span class="gn">${n}</span></span><span class="gs">${desc}</span><span class="gbar" aria-hidden="true"><i style="width:${pc||0}%"></i></span></span><span class="gr"><span class="gz">${loading?`<span class="spin"></span>`:fmt(sz)}</span>${selBtn?`<button class="link gm" data-a="grpsel" data-v="${key}">${todos?"Desmarcar todos":"Marcar todos"}</button>`:""}</span><svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div>`;
   const allSz=CD.reduce((a,c)=>a+(S.sizes[c.key]||0),0)+foldersD().reduce((a,c)=>a+(S.sizes[c.key]||0),0),pct=v=>allSz&&v>0?Math.max(4,Math.round(v/allSz*100)):0;
@@ -8133,8 +8161,8 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     const bt=sel?(part?"✓ Marcado em parte · tocar para tirar":"✓ Marcado · tocar para tirar"):"Marcar para limpar";
     return `<div class="bdet card b-${cl}"><div class="bdh"><span class="bdo">${svg(c.icon)}</span><div class="bdm"><div class="be">${sel?"Marcado para limpar":"Ainda não marcado"}${stt?" · ":""}${stt}</div><div class="bdt">${esc(fn(c))}<span class="bsz">${part?fmt(selSize(c.key))+" de "+fmt(sz):fmt(sz)}</span></div><div class="bdd">${esc(FRD[c.key]||c.desc||"")}</div></div></div>${k==="confira"?`<div class="bdw">Cuidado: isto pode afetar algo que você usa. Confira os itens antes.</div>`:""}${c.root?`<div class="bdw">Vai pedir a sua senha.</div>`:""}${c.lixeira?`<div class="bdw">Vai para a lixeira: dá para restaurar depois na aba Lixeira.</div>`:`<div class="bdw">Apaga de vez, sem volta: não dá para restaurar.</div>`}<div class="bda"><button type="button" class="btn${sel?" pri":""} bdb" data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}>${bt}</button><button type="button" class="bdl" data-a="details" data-v="${esc(c.key)}" aria-expanded="${op}">${op?(c.sub?"Fechar a lista de apps ▴":"Fechar os itens ▴"):(c.sub?"Ver os apps ▾":"Ver os itens ▾")}</button></div>${op&&c.sub?`<div class="bdh2">Marque só os apps que quiser limpar:</div>`:""}${rows}</div>`};
   const sheet=fc?`<div class="sheetbg" data-a="closefocus"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(fn(fc[0]))}"><div class="sgrip"></div><button type="button" class="sx" data-a="closefocus" aria-label="Fechar">✕</button>${dtl(fc)}</div>`:"";
-  const sw=lst?`<div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div>`:"";
-  const tItems=S.trashItems||[],tN=tItems.length,tB=tItems.reduce((a,x)=>a+(x.bytes||0),0);const pengTop=bubs.length&&!S.vlist?`<div class="pengtop"><span class="pengstage" id="peng" aria-hidden="true"><span id="penglottie"></span></span><span><b>O pinguim pega, amassa e joga cada bloco marcado na lixeira.</b><br><span class="mut small" id="trashcount">${tN?fmt(tB)+" limpos nesta sessão · "+tN+" "+(tN===1?"item":"itens"):"Lixeira vazia"}</span><span class="trashlevel" aria-hidden="true"><i id="trashlevel"></i></span><span class="trashitems" id="trashitems">${tItems.map(x=>`<span>${esc(x.nome)} · ${fmt(x.bytes)}</span>`).join("")}</span><br><span class="mut small">O que dá para restaurar vai para a aba Lixeira. O que é do sistema (pacotes, logs) apaga de vez — o bloco avisa.</span></span></div>`:"";document.querySelectorAll&&0;const bubH=(CD.length||bubs.length)?`<div class="bub card">${sw}${pengTop}<div class="bh">${head}${cta}</div>${S.vlist?"":(bubs.length?`<div class="mosaic">${bubs.map(bub).join("")}</div>${leg}`:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
+  const sw=lst?`<div class="vsw-wrap"><span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:"";
+  const tItems=S.trashItems||[],tN=tItems.length,tB=tItems.reduce((a,x)=>a+(x.bytes||0),0);const pengTop=bubs.length&&!S.vlist?`<div class="pengtop"><span class="pengstage" id="peng" aria-hidden="true"><span id="penglottie"></span></span><span><b>O pinguim pega, amassa e joga cada bloco marcado na lixeira.</b><br><span class="mut small" id="trashcount">${tN?fmt(tB)+" limpos nesta sessão · "+tN+" "+(tN===1?"item":"itens"):"Lixeira vazia"}</span><span class="trashlevel" aria-hidden="true"><i id="trashlevel"></i></span><span class="trashitems" id="trashitems">${tItems.map(x=>`<span>${esc(x.nome)} · ${fmt(x.bytes)}</span>`).join("")}</span><br><span class="mut small">O que dá para restaurar vai para a aba Lixeira. O que é do sistema (pacotes, logs) apaga de vez — o bloco avisa.</span></span></div>`:"";document.querySelectorAll&&0;const bubH=(CD.length||bubs.length)?`<div class="bub card">${sw}<div class="bh">${head}${cta}</div>${pengTop}${S.vlist?"":(bubs.length?`<div class="mosaic">${bubs.map(bub).join("")}</div>${leg}`:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
   const lstH="";
   h+=bubH+trashHint()+histHtml()+lstH;
   const keys=[...S.sel],est=keys.reduce((a,k)=>a+selSize(k),0);
@@ -9434,6 +9462,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="topen"){if(S.trashOpen.has(v))S.trashOpen.delete(v);else S.trashOpen.add(v);renderTrash()}
   else if(a==="tall"){const L=trashFiltered(),on=L.length>0&&L.every(it=>S.trashSel.has(it.id));L.forEach(it=>{if(on)S.trashSel.delete(it.id);else S.trashSel.add(it.id)});renderTrash()}
   else if(a==="tclear"){S.trashSel.clear();renderTrash()}
+  else if(a==="seginfo"){S.segOpen=S.segOpen===v?"":v;renderHome()}
+  else if(a==="segflatpak"){S.view="apps";S.tab="flatpak";render();if(!S.apps)loadApps();loadUse()}
   else if(a==="closemodal"){if((S.un&&S.un.state==="running")||(S.tr&&S.tr.state==="running")||(S.bk&&S.bk.state==="running")||isoBusy())return;S.un=null;S.tr=null;S.bk=null;S.iso=null;S.cmKeys=null;S.cmSim=null;modal("")}
   else if(a==="apptab"){S.tab=v;S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;S.appMenu=null;renderApps()}
   else if(a==="setmodo"){S.modo=v==="avancado"?"avancado":"simples";S.appMenu=null;if(S.view==="scan")renderScan();else if(S.view==="apps")renderApps()}

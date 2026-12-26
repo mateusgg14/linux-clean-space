@@ -1261,6 +1261,11 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("Esvaziar tudo", html)
         self.assertIn("Restaurar selecionados", html)
         self.assertIn("trashbar", html)
+        # P0: Visão geral acima da dobra + categorias clicáveis + rótulo Mosaico/Lista
+        self.assertIn("Dá para liberar", html)
+        self.assertIn("legbtn", html)
+        self.assertIn("segdetail", html)
+        self.assertIn("Ver categorias como:", html)
         self.assertIn("app-group", html)
         self.assertIn("App relacionado sem uso há", html)
         self.assertIn("protegidos/necessários", html)
