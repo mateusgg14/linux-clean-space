@@ -94,8 +94,13 @@ class FormattingTests(unittest.TestCase):
 
     def test_fmt_bytes(self):
         self.assertEqual(backend._fmt_bytes(0), "0 B")
-        self.assertEqual(backend._fmt_bytes(1024), "1.0 KB")
-        self.assertEqual(backend._fmt_bytes(1024**2), "1.0 MB")
+        self.assertEqual(backend._fmt_bytes(1023), "1023 B")
+        self.assertEqual(backend._fmt_bytes(1024), "1.0 KiB")
+        self.assertEqual(backend._fmt_bytes(1024**2), "1.0 MiB")
+        self.assertEqual(backend._fmt_bytes(1024**3), "1.0 GiB")
+        self.assertEqual(backend._fmt_bytes(1024**4), "1.0 TiB")
+        self.assertIn('const u=["B","KiB","MiB","GiB","TiB"]', backend.HTML)
+        self.assertIn("while(n>=1024&&i<4)", backend.HTML)
 
 
 class CleanupTests(unittest.TestCase):
@@ -1218,8 +1223,8 @@ class SecurityHardeningTests(unittest.TestCase):
 
     def test_simples_avancado_scan_and_apps_redesign_markers(self):
         html = backend.HTML
-        # fmt promove 1014.4 MB para 1,0 GB com vírgula pt-BR
-        self.assertIn("n>=999.5", html)
+        # fmt usa base 1024 padronizada (KiB/MiB/GiB/TiB) com vírgula pt-BR
+        self.assertIn("n>=1024", html)
         self.assertIn('.replace(".",",")', html)
         # Modo Simples por padrão + alternância Simples/Avançado
         self.assertIn('modo:"simples"', html)

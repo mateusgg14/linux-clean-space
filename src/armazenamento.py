@@ -322,11 +322,11 @@ def _fmt_bytes(n):
         n = max(0, int(n))
     except (TypeError, ValueError):
         return "0 B"
-    for u in ("B", "KB", "MB", "GB", "TB"):
-        if n < 1024 or u == "TB":
+    for u in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if n < 1024 or u == "TiB":
             return (f"{n:.0f} {u}" if u == "B" else f"{n:.1f} {u}")
         n /= 1024
-    return f"{n:.1f} TB"
+    return f"{n:.1f} TiB"
 
 
 def _livre_em(path):
@@ -7622,7 +7622,9 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 const T="__TOKEN__",AUTOR="__AUTOR__",VERSAO="__VERSAO__";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fmt=n=>{if(n==null)return "?";const u=["B","KB","MB","GB","TB"];let i=0;n=Number(n);while(n>=999.5&&i<4){n/=1024;i++}return (i===0?n.toFixed(0):n.toFixed(1).replace(".",","))+" "+u[i]};
+const fmt=n=>{if(n==null)return "?";const u=["B","KiB","MiB","GiB","TiB"];let i=0;n=Math.max(0,Number(n));while(n>=1024&&i<4){n/=1024;i++}return (i===0?n.toFixed(0):n.toFixed(1).replace(".",","))+" "+u[i]};
+const fmtNominal=n=>{if(!n||n<1e9)return "";const gb=Number(n)/1e9;if(gb>=1000){const tb=gb/1000;return (tb>=10?Math.round(tb):Number(tb.toFixed(1)).toString().replace(".",","))+" TB"}const comuns=[64,120,128,240,250,256,480,500,512,960,1000];const prox=comuns.find(c=>Math.abs(c-gb)/c<=0.06);return (prox||Math.round(gb))+" GB"};
+const fmtDisk=n=>{const nom=fmtNominal(n);return nom?`${fmt(n)} (${nom})`:fmt(n)};
 const num=n=>Number(n||0).toLocaleString("pt-BR");
 function fmtDur(s){s=Math.max(0,Math.round(s));if(s<5)return "alguns segundos";if(s<60)return s+" s";const m=Math.floor(s/60),r=s%60;if(m<10)return m+" min"+(r?" "+String(r).padStart(2,"0")+" s":"");if(m<60)return m+" min";return Math.floor(m/60)+" h "+(m%60)+" min"}
 function clock(s){s=Math.max(0,Math.round(s));const m=Math.floor(s/60);return m+":"+String(s%60).padStart(2,"0")}
@@ -8026,7 +8028,7 @@ function renderHome(){if(!S.cleaning)paperCleanup();
       <div class="stats mb12">
         <div class="stat"><div class="k">Usado</div><div class="v">${fmt(d.used)}</div></div>
         <div class="stat"><div class="k">Disponível</div><div class="v ok">${fmt(d.free)}</div></div>
-        <div class="stat"><div class="k">Capacidade</div><div class="v">${fmt(d.total)}</div></div>
+        <div class="stat"><div class="k">Capacidade</div><div class="v" title="Tamanho da partição montada em GiB (base 1024) e equivalente nominal decimal">${fmtDisk(d.total)}</div></div>
       </div>
       `;
     if(seg)h+=`<div class="legend">${seg.map(s=>`<span><i class="dot" style="background:${s.c}"></i>${esc(s.n)} · ${fmt(s.v)}</span>`).join("")}</div>`;
@@ -8173,8 +8175,8 @@ function buildRows(applyUsage){
       if(!m){texto.push(tok);return}
       const v=m[2];
       if(m[1]==="tamanho"){
-        const sm=v.match(/^([<>]=?|=)?(\d+(?:[.,]\d+)?)(kb|mb|gb|b)?$/);
-        if(sm){const mult={b:1,kb:1024,mb:1024**2,gb:1024**3}[sm[3]||"mb"],lim=parseFloat(sm[2].replace(",","."))*mult,op=sm[1]||">=";
+        const sm=v.match(/^([<>]=?|=)?(\d+(?:[.,]\d+)?)(kib|mib|gib|tib|kb|mb|gb|tb|b)?$/);
+        if(sm){const mult={b:1,kb:1024,kib:1024,mb:1024**2,mib:1024**2,gb:1024**3,gib:1024**3,tb:1024**4,tib:1024**4}[sm[3]||"mib"],lim=parseFloat(sm[2].replace(",","."))*mult,op=sm[1]||">=";
           rows=rows.filter(r=>op===">"?r.size>lim:op===">="?r.size>=lim:op==="<"?r.size<lim:op==="<="?r.size<=lim:r.size===lim)}
       }else if(m[1]==="origem"){
         if(v==="sistema")rows=rows.filter(r=>r.isSystem);
@@ -8918,7 +8920,7 @@ function renderHd(){syncSide();
   }else if(!run){
     const est=d.size/(d.tipo==="HD"?110e6:d.tipo==="SSD"?350e6:1500e6);
     h+=`<div class="hdopts"><div class="card"><div class="card-title">Verificação básica</div><div class="card-sub">Lê o diagnóstico SMART e testa uma amostra de cada região. Boa visão geral da saúde em cerca de 1 minuto.</div><div class="mt14"><button class="btn pri" data-a="hdstart" data-v="basic"${H.helperHd===false?' disabled title="Instale o pacote nativo para usar este recurso"':""}>Iniciar verificação básica</button></div></div><div class="card"><div class="card-title">Verificação profunda</div><div class="card-sub">Lê o disco inteiro, bloco por bloco, identificando falhas e leituras lentas. Tempo estimado: <span class="fw600">${fmtDur(est)}</span>.</div><div class="mt14"><button class="btn" data-a="hdstart" data-v="deep"${H.helperHd===false?' disabled title="Instale o pacote nativo para usar este recurso"':""}>Iniciar verificação profunda</button></div></div></div>`;
-    h+=`<div class="card"><div class="card-head sm"><div><div class="card-title">${esc(d.nome)} · ${esc(d.tipo)} de ${fmt(d.size)}</div><div class="card-sub">${d.modelo?esc(d.modelo)+" · ":""}${esc(hdUltimaTitulo(d))}</div></div></div></div>`;
+    h+=`<div class="card"><div class="card-head sm"><div><div class="card-title">${esc(d.nome)} · ${esc(d.tipo)} de ${fmtDisk(d.size)}</div><div class="card-sub">${d.modelo?esc(d.modelo)+" · ":""}${esc(hdUltimaTitulo(d))}</div></div></div></div>`;
     h+=`<div class="tip">Somente leitura: nada é gravado ou apagado. Pode ser solicitada senha de administrador. O uso do computador pode ficar mais lento durante a verificação.</div>`;
     if(liveHere)h+=hdResult(st);
     else if(saved)h+=hdSavedPanel(saved);
