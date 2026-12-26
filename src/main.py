@@ -29,8 +29,114 @@ sys.path.insert(0, str(script_dir))
 # Importa o backend existente
 import armazenamento as backend
 
-# Referência global à janela para single-instance focus
+# Referência global à janela para single-instance focus e bandeja
 _window_ref = None
+_tray_ref = None
+_tray_enum = None
+_force_quit = False
+
+
+def _sync_tray_status(ativo):
+    """Mostra ou oculta o ícone da bandeja conforme a configuração segundo_plano."""
+    global _tray_ref, _tray_enum
+    if not _tray_ref or not _tray_enum:
+        return
+    try:
+        from gi.repository import GLib
+        st = _tray_enum.ACTIVE if ativo else _tray_enum.PASSIVE
+        GLib.idle_add(_tray_ref.set_status, st)
+    except Exception:
+        pass
+
+
+def _iniciar_bandeja(window):
+    """Cria o ícone da bandeja do sistema (AyatanaAppIndicator3 / AppIndicator3) no thread GTK."""
+    def _criar():
+        global _tray_ref, _tray_enum
+        try:
+            import gi
+            gi.require_version("Gtk", "3.0")
+            from gi.repository import Gtk
+            ind_mod = None
+            for ns in ("AyatanaAppIndicator3", "AppIndicator3"):
+                try:
+                    gi.require_version(ns, "0.1")
+                    ind_mod = __import__(f"gi.repository.{ns}", fromlist=[ns])
+                    break
+                except Exception:
+                    continue
+            if ind_mod is None:
+                return False
+            ind = ind_mod.Indicator.new(
+                "linux-clean-space",
+                "linux-clean-space",
+                ind_mod.IndicatorCategory.APPLICATION_STATUS,
+            )
+            ind.set_title("Linux Clean Space")
+            menu = Gtk.Menu()
+
+            def _abrir(_item):
+                try:
+                    window.show()
+                    window.restore()
+                    window.set_focus()
+                except Exception:
+                    pass
+
+            def _config(_item):
+                _abrir(_item)
+                try:
+                    window.evaluate_js("S.view='settings';render();")
+                except Exception:
+                    pass
+
+            def _check_upd(_item):
+                _abrir(_item)
+                try:
+                    window.evaluate_js("checkUpdates(true);")
+                except Exception:
+                    pass
+
+            def _sair(_item):
+                global _force_quit
+                _force_quit = True
+                try:
+                    ind.set_status(ind_mod.IndicatorStatus.PASSIVE)
+                except Exception:
+                    pass
+                try:
+                    window.destroy()
+                except Exception:
+                    os._exit(0)
+
+            for rotulo, fn in (
+                ("Abrir Linux Clean Space", _abrir),
+                ("Verificar atualizações", _check_upd),
+                ("Configurações", _config),
+            ):
+                mi = Gtk.MenuItem(label=rotulo)
+                mi.connect("activate", fn)
+                menu.append(mi)
+            menu.append(Gtk.SeparatorMenuItem())
+            mi_sair = Gtk.MenuItem(label="Sair")
+            mi_sair.connect("activate", _sair)
+            menu.append(mi_sair)
+            menu.show_all()
+            ind.set_menu(menu)
+
+            ativo = bool(backend.ler_config().get("segundo_plano"))
+            ind.set_status(ind_mod.IndicatorStatus.ACTIVE if ativo else ind_mod.IndicatorStatus.PASSIVE)
+            _tray_ref = ind
+            _tray_enum = ind_mod.IndicatorStatus
+        except Exception:
+            pass
+        return False
+
+    try:
+        from gi.repository import GLib
+        GLib.idle_add(_criar)
+    except Exception:
+        pass
 
 
 def _focus_existing_window():
@@ -58,11 +164,16 @@ def _signal_focus_to_existing():
 
 
 def _poll_focus_request(window):
-    """Thread que verifica periodicamente se houve request de foco."""
+    """Thread que verifica periodicamente pedidos de foco e estado da bandeja."""
     last_check = 0
+    last_bg = None
     while True:
         time.sleep(1)
         try:
+            bg_now = bool(backend.ler_config().get("segundo_plano"))
+            if bg_now != last_bg:
+                last_bg = bg_now
+                _sync_tray_status(bg_now)
             data = backend._ler_json(backend.DATA_DIR / "instance.json", {})
             if isinstance(data, dict):
                 focus_time = data.get("focus_time", 0)
@@ -251,9 +362,14 @@ def main():
                 background_color="#000000",
             )
 
-            # Guarda de fechamento: pede confirmação se houver operação crítica em andamento
+            # Guarda de fechamento: minimiza para bandeja se segundo_plano estiver ativo,
+            # ou pede confirmação se houver operação crítica em andamento.
             def ao_fechar():
                 try:
+                    if not _force_quit and bool(backend.ler_config().get("segundo_plano")):
+                        _sync_tray_status(True)
+                        window.hide()
+                        return False
                     if hasattr(backend, "está_ocupado") and backend.está_ocupado():
                         titulo = "Operação em andamento"
                         msg = (
@@ -283,6 +399,8 @@ def main():
 
             # Inicia loop GTK (bloqueia até fechar)
             webview.start(
+                func=_iniciar_bandeja,
+                args=(window,),
                 localization={
                     'global.quit': 'Sair',
                     'global.close': 'Fechar',

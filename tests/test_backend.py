@@ -1363,6 +1363,24 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("sallany", html)
         self.assertIn("hd-saved-card", html)
         self.assertIn('btn danger sm" data-a="hdclearcache"', html)
+        # Botão GitHub acima de Configurações, verificador de atualização 30 min e toggle segundo plano
+        self.assertIn("GitHub ↗", html)
+        self.assertIn("/api/open-github", html)
+        self.assertIn("/api/update/check", html)
+        self.assertIn("/api/update/apply", html)
+        self.assertIn("30*60*1000", html)
+        self.assertIn("Reiniciar para aplicar", html)
+        self.assertIn("Manter ativo em segundo plano", html)
+
+    def test_update_version_compare_and_config_background_flag(self):
+        self.assertGreater(backend._parse_ver("v1.2.0"), backend._parse_ver("1.1.0"))
+        self.assertEqual(backend._parse_ver("1.1.0"), backend._parse_ver("v1.1.0"))
+        self.assertFalse(backend.abrir_github("https://evil.example.com")["ok"])
+        cfg = backend.gravar_config({"segundo_plano": True})
+        self.assertTrue(cfg["segundo_plano"])
+        self.assertTrue(backend.ler_config()["segundo_plano"])
+        cfg2 = backend.gravar_config({"segundo_plano": False})
+        self.assertFalse(cfg2["segundo_plano"])
 
     def test_fmt_tempo_disco_days_months_years(self):
         self.assertEqual(backend._fmt_tempo_disco(12), "12 h")

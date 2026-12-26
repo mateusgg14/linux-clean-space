@@ -1885,6 +1885,7 @@ CONFIG_PADRAO = {
     "dias_sem_uso": 30,
     "tema": "escuro",
     "idioma": "pt",
+    "segundo_plano": False,
     "protegidos_extra": [],
     "exclusoes": [],
     "scan_pastas": [],
@@ -2009,6 +2010,8 @@ def ler_config():
             cfg["tema"] = d["tema"]
         if d.get("idioma") in IDIOMAS:
             cfg["idioma"] = d["idioma"]
+        if isinstance(d.get("segundo_plano"), bool):
+            cfg["segundo_plano"] = d["segundo_plano"]
         cfg["protegidos_extra"] = _lista_protegidos(d.get("protegidos_extra"))
         cfg["exclusoes"] = _lista_caminhos_config(d.get("exclusoes"), 200)
         cfg["scan_pastas"] = _lista_caminhos_config(d.get("scan_pastas"), 50)
@@ -2026,6 +2029,8 @@ def gravar_config(novo):
         cfg["tema"] = novo["tema"]
     if novo.get("idioma") in IDIOMAS:
         cfg["idioma"] = novo["idioma"]
+    if isinstance(novo.get("segundo_plano"), bool):
+        cfg["segundo_plano"] = novo["segundo_plano"]
     if "protegidos_extra" in novo:
         cfg["protegidos_extra"] = _lista_protegidos(novo.get("protegidos_extra"))
         APPS_CACHE["data"] = None  # a proteção muda o que aparece como removível
@@ -5268,6 +5273,105 @@ def hd_verificar_smart(dev):
     return {"ok": True, "dry": DRY, "smart": sm, "saved": hd_resultado_salvo(dev)}
 
 
+REPO_SLUG = "mateusgg14/linux-clean-space"
+REPO_URL = f"https://github.com/{REPO_SLUG}"
+UPDATE_INTERVAL = 1800  # 30 minutos
+UPDATE_CACHE = {"ts": 0.0, "data": None}
+UPDATE_LOCK = threading.Lock()
+
+
+def _parse_ver(v):
+    nums = [int(x) for x in re.findall(r"\d+", str(v or ""))[:4]]
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums)
+
+
+def verificar_atualizacao(forcar=False):
+    """Consulta a última release no GitHub (cache de 30 min, sem telemetria)."""
+    agora = time.monotonic()
+    with UPDATE_LOCK:
+        if not forcar and UPDATE_CACHE["data"] and (agora - UPDATE_CACHE["ts"]) < UPDATE_INTERVAL:
+            return dict(UPDATE_CACHE["data"])
+    api_url = f"https://api.github.com/repos/{REPO_SLUG}/releases/latest"
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            api_url,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": f"Linux-Clean-Space/{VERSAO}"},
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            rel = json.loads(resp.read().decode("utf-8", "replace"))
+        tag = str(rel.get("tag_name") or "").strip()
+        ultima = tag.lstrip("vV")
+        disponivel = bool(ultima) and _parse_ver(ultima) > _parse_ver(VERSAO)
+        html_url = str(rel.get("html_url") or f"{REPO_URL}/releases")
+        asset_url = ""
+        for a in (rel.get("assets") or []):
+            nm = str(a.get("name") or "")
+            dl = str(a.get("browser_download_url") or "")
+            if nm.endswith(".AppImage") and dl.startswith(f"{REPO_URL}/releases/"):
+                asset_url = dl
+                break
+        notas = str(rel.get("body") or "").strip()[:800]
+        res = {
+            "ok": True, "atual": VERSAO, "ultima": ultima or VERSAO, "tag": tag,
+            "disponivel": disponivel, "url": html_url, "asset_url": asset_url,
+            "notas": notas, "appimage": bool(os.environ.get("APPIMAGE")),
+            "checked_at": int(time.time()),
+        }
+        with UPDATE_LOCK:
+            UPDATE_CACHE["ts"] = agora
+            UPDATE_CACHE["data"] = res
+        return dict(res)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "atual": VERSAO, "disponivel": False, "url": REPO_URL, "error": str(e)}
+
+
+def abrir_github(url=""):
+    alvo = str(url or "").strip() or REPO_URL
+    if not (alvo == REPO_URL or alvo.startswith(REPO_URL + "/")):
+        return {"ok": False, "error": "URL fora do repositório oficial."}
+    if not tem("xdg-open"):
+        return {"ok": False, "error": "xdg-open não encontrado"}
+    subprocess.Popen(["xdg-open", alvo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {"ok": True, "url": alvo}
+
+
+def aplicar_atualizacao():
+    """Atualiza o AppImage em uso quando possível ou abre a página da release."""
+    info = verificar_atualizacao(forcar=True)
+    if not info.get("ok"):
+        return {"ok": False, "error": info.get("error") or "Não foi possível consultar atualizações."}
+    if not info.get("disponivel"):
+        return {"ok": True, "disponivel": False, "restart_required": False, "version": VERSAO}
+    appimage_path = os.environ.get("APPIMAGE") or ""
+    asset_url = info.get("asset_url") or ""
+    if DRY:
+        return {"ok": True, "dry": True, "restart_required": True, "version": info["ultima"]}
+    if appimage_path and asset_url.startswith(f"{REPO_URL}/releases/") and os.access(os.path.dirname(appimage_path) or ".", os.W_OK):
+        tmp = appimage_path + ".new"
+        try:
+            import urllib.request
+            req = urllib.request.Request(asset_url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+            with urllib.request.urlopen(req, timeout=90) as resp, open(tmp, "wb") as f:
+                shutil.copyfileobj(resp, f)
+            if os.path.getsize(tmp) < 100_000:
+                raise RuntimeError("Arquivo baixado parece incompleto.")
+            os.chmod(tmp, 0o755)
+            os.replace(tmp, appimage_path)
+            return {"ok": True, "restart_required": True, "version": info["ultima"]}
+        except Exception as e:  # noqa: BLE001
+            try:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+            except OSError:
+                pass
+            return {"ok": False, "error": str(e)}
+    abrir_github(info.get("url") or f"{REPO_URL}/releases")
+    return {"ok": True, "manual": True, "restart_required": False, "url": info.get("url"), "version": info["ultima"]}
+
+
 class H(BaseHTTPRequestHandler):
     server_version = "LinuxCleanSpace"
 
@@ -5432,6 +5536,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, hd_status(q.get("dev", [""])[0]))
             if u.path == "/api/hd/health":
                 return self._send(200, hd_smart_rapido(q.get("dev", [""])[0]))
+            if u.path == "/api/update/check":
+                return self._send(200, verificar_atualizacao(q.get("force", ["0"])[0] == "1"))
             if u.path == "/api/hd/parts":
                 return self._send(200, {"parts": hd_particoes(q.get("dev", [""])[0])})
             if u.path == "/api/hd/iso/status":
@@ -5622,6 +5728,10 @@ class H(BaseHTTPRequestHandler):
                                  stderr=subprocess.DEVNULL)
                 return self._send(200, {"ok": True})
             return self._send(200, {"ok": False, "error": "xdg-open não encontrado"})
+        if u.path == "/api/open-github":
+            return self._send(200, abrir_github(str(corpo.get("url", ""))))
+        if u.path == "/api/update/apply":
+            return self._send(200, aplicar_atualizacao())
         if u.path == "/api/app-protect":
             return self._send(200, alternar_protecao_app(corpo))
         if u.path == "/api/app-lookup":
@@ -7676,6 +7786,13 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .hd-saved-card .hl-acts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .hd-saved-card .hl-acts .hd-pill span{color:inherit;font-size:12px}
 .btn.sm svg{width:14px;height:14px;flex:none;vertical-align:-2px;margin-right:4px}
+.nav.nav-upd{margin:0 0 8px;background:color-mix(in srgb,var(--acc) 16%,var(--card2));border:1px solid var(--accb);color:#bfdbfe;font-weight:650}
+.nav.nav-upd:hover{background:color-mix(in srgb,var(--acc) 26%,var(--card2));color:#fff}
+.nav.nav-upd.restart{background:color-mix(in srgb,var(--ok) 16%,var(--card2));border-color:var(--okb);color:var(--okfg)}
+.nav.nav-gh{color:var(--mut);font-weight:600;margin-bottom:2px}
+.nav.nav-gh:hover{color:var(--fg);background:var(--hover)}
+.nav.nav-gh .gh-arrow{margin-left:auto;font-size:13px;opacity:.75}
+html[data-side="mini"] .nav.nav-gh .gh-arrow{display:none}
 .hd-dis-why{margin-top:8px;font-size:11.5px;color:var(--mut);line-height:1.4}
 .danger-zone{margin-top:12px;padding:12px 15px;border-radius:12px;border:1px solid color-mix(in srgb,var(--err) 35%,var(--line));background:color-mix(in srgb,var(--err) 6%,var(--card))}
 .danger-zone summary{cursor:pointer;font-weight:650;color:var(--errsfg);font-size:13px}
@@ -8120,6 +8237,7 @@ moon:'<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
 theme:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" style="fill:currentColor;stroke:none"/>',
 info:'<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>'};
 IC.pulse='<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>';
+IC.github='<path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>';
 IC.trash='<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>';
 IC.copy='<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>';
 IC.expand='<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
@@ -8137,7 +8255,7 @@ let S={view:"home",disks:[],disk:"/",cats:[],folders:[],sizes:{},sel:new Set(),s
   apps:null,tab:"apps",q:"",sort:"size",uf:"all",sf:"all",usoDias:null,fk:"all",rows:[],appsLimit:100,use:{state:"idle",data:{}},un:null,
   modo:"simples",filtersOpen:false,appOpen:new Set(),appMenu:null,showTipos:false,
   sideMini:(()=>{try{return localStorage.getItem("lcs-side-mini")==="1"}catch(e){return false}})(),
-  cfg:{dias_sem_uso:30,tema:"escuro",idioma:"pt"},dry:false,
+  cfg:{dias_sem_uso:30,tema:"escuro",idioma:"pt",segundo_plano:false},dry:false,update:null,updateApplied:false,
   trashSel:new Set(),trashOpen:new Set(),trashQ:"",trashSort:"size",segOpen:"",sizeTab:"all",
   scan:{state:"idle"},scope:"home",dup:false,rview:"idle",result:null,rtab:"home",tpath:[],tr:null,scanErr:"",ssel:new Set(),ssz:{},sinfo:"",bk:null,
   smartLog:null,cfgMsg:""};
@@ -8435,7 +8553,11 @@ Object.assign(I18N,{
  "Apagar cache do sistema":"Clear system cache","Apagar temporários do sistema":"Clear system temp files","Apagar cache e temporários":"Clear cache & temp files",
  "Apagar cache do sistema?":"Clear system cache?","Apagar temporários do sistema?":"Clear system temporary files?","Apagar cache e temporários do sistema?":"Clear system cache and temporary files?",
  "Apenas arquivos recriáveis destas categorias serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these categories will be cleaned. No personal documents are deleted.",
- "Limpando...":"Cleaning...","Limpeza concluída":"Cleanup complete","Simulação concluída":"Simulation complete"
+ "Limpando...":"Cleaning...","Limpeza concluída":"Cleanup complete","Simulação concluída":"Simulation complete",
+ "Segundo plano e atualizações":"Background & updates","Manter ativo em segundo plano":"Keep running in background",
+ "Quando ativado, fechar a janela mantém o ícone do aplicativo na bandeja do sistema (painel) e continua verificando atualizações do repositório a cada 30 minutos.":"When enabled, closing the window keeps the app icon in the system tray (panel) and keeps checking the repository for updates every 30 minutes.",
+ "Verificar atualizações agora":"Check for updates now","Verificando...":"Checking...","Você já está na versão mais recente.":"You are already on the latest version.","Não foi possível verificar agora.":"Could not check right now.",
+ "Atualizar aplicativo":"Update app","Reiniciar para aplicar":"Restart to apply","Nova versão pronta":"New version ready","Atualizar agora":"Update now","Depois":"Later","Ver no GitHub ↗":"View on GitHub ↗","Entendi":"Got it"
 });
 
 Object.assign(I18N_ES,{
@@ -8486,7 +8608,11 @@ Object.assign(I18N_ES,{
  "Apagar cache do sistema":"Borrar caché del sistema","Apagar temporários do sistema":"Borrar temporales del sistema","Apagar cache e temporários":"Borrar caché y temporales",
  "Apagar cache do sistema?":"¿Borrar caché del sistema?","Apagar temporários do sistema?":"¿Borrar archivos temporales del sistema?","Apagar cache e temporários do sistema?":"¿Borrar caché y temporales del sistema?",
  "Apenas arquivos recriáveis destas categorias serão limpos. Nenhum documento pessoal é apagado.":"Solo se limpiarán archivos recreables de estas categorías. No se borra ningún documento personal.",
- "Limpando...":"Limpiando...","Limpeza concluída":"Limpieza completada","Simulação concluída":"Simulación completada"
+ "Limpando...":"Limpiando...","Limpeza concluída":"Limpieza completada","Simulação concluída":"Simulación completada",
+ "Segundo plano e atualizações":"Segundo plano y actualizaciones","Manter ativo em segundo plano":"Mantener activo en segundo plano",
+ "Quando ativado, fechar a janela mantém o ícone do aplicativo na bandeja do sistema (painel) e continua verificando atualizações do repositório a cada 30 minutos.":"Al activarlo, cerrar la ventana mantiene el icono en la bandeja del sistema (panel) y sigue buscando actualizaciones cada 30 minutos.",
+ "Verificar atualizações agora":"Buscar actualizaciones ahora","Verificando...":"Comprobando...","Você já está na versão mais recente.":"Ya tienes la versión más reciente.","Não foi possível verificar agora.":"No se pudo comprobar ahora.",
+ "Atualizar aplicativo":"Actualizar aplicación","Reiniciar para aplicar":"Reiniciar para aplicar","Nova versão pronta":"Nueva versión lista","Atualizar agora":"Actualizar ahora","Depois":"Después","Ver no GitHub ↗":"Ver en GitHub ↗","Entendi":"Entendido"
 });
 
 I18N_RE.push(
@@ -8623,7 +8749,13 @@ function sideHtml(){
   const b=n=>`<button class="nav${S.view===n[0]?" on":""}" data-a="view" data-v="${n[0]}" title="${esc(n[1])}" aria-label="${esc(lbl(n))}"${S.view===n[0]?' aria-current="page"':""}>${svg(n[2])}<span class="nt">${n[1]}${n[3]?`<small>${n[3]}</small>`:""}</span>${badge(n)}</button>`;
   const mini=!!S.sideMini;
   const toggle=`<button type="button" class="sidetoggle" data-a="sidetoggle" title="${mini?"Mostrar menu completo":"Recolher menu (só ícones)"} · Ctrl+B" aria-label="${mini?"Mostrar menu completo":"Recolher menu, mostrar só ícones"}" aria-expanded="${!mini}">${svg("panel")}</button>`;
-  return `<div class="brandrow"><div class="brand"><img src="/logo.svg" alt="" width="30" height="30"><span>Linux Clean Space</span></div>${toggle}</div><div class="nsec">Espaço</div>${b(NAV[0])}${b(NAV[1])}<div class="nsec">Análise</div>${b(NAV[2])}${b(NAV[3])}${b(NAV[4])}<div class="grow"></div>${b(["settings","Configurações","gear"])}`;
+  const updBtn=S.updateApplied
+    ?`<button type="button" class="nav nav-upd restart" data-a="updrestart" title="Atualização instalada — reinicie o aplicativo">${svg("download")}<span class="nt">Reiniciar para aplicar<small>Nova versão pronta</small></span></button>`
+    :(S.update&&S.update.disponivel
+      ?`<button type="button" class="nav nav-upd" data-a="updmodal" title="Nova versão v${esc(S.update.ultima)} disponível">${svg("download")}<span class="nt">Atualizar aplicativo<small>v${esc(S.update.ultima)} disponível</small></span></button>`
+      :"");
+  const ghBtn=`<button type="button" class="nav nav-gh" data-a="opengithub" title="Abrir repositório no GitHub">${svg("github")}<span class="nt">GitHub ↗</span></button>`;
+  return `<div class="brandrow"><div class="brand"><img src="/logo.svg" alt="" width="30" height="30"><span>Linux Clean Space</span></div>${toggle}</div>${updBtn}<div class="nsec">Espaço</div>${b(NAV[0])}${b(NAV[1])}<div class="nsec">Análise</div>${b(NAV[2])}${b(NAV[3])}${b(NAV[4])}<div class="grow"></div>${ghBtn}${b(["settings","Configurações","gear"])}`;
 }
 function applySide(){document.documentElement.dataset.side=S.sideMini?"mini":"full"}
 function toggleSide(){S.sideMini=!S.sideMini;try{localStorage.setItem("lcs-side-mini",S.sideMini?"1":"0")}catch(e){}applySide();syncSide();announce(S.sideMini?"Menu recolhido, só ícones":"Menu completo")}
@@ -9699,7 +9831,7 @@ function renderHd(){syncSide();
 async function saveCfg(){
   const seq=(S._cfgSeq=(S._cfgSeq||0)+1);
   const pe=document.getElementById("protcfg"),ex=document.getElementById("exclcfg");
-  const corpo={dias_sem_uso:S.cfg.dias_sem_uso,tema:themePref(),idioma:langPref()};
+  const corpo={dias_sem_uso:S.cfg.dias_sem_uso,tema:themePref(),idioma:langPref(),segundo_plano:!!S.cfg.segundo_plano};
   if(pe)corpo.protegidos_extra=pe.value.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean);
   if(ex)corpo.exclusoes=ex.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
   try{const r=await post("/api/config",corpo);if(seq!==S._cfgSeq)return;S.cfg=Object.assign({},S.cfg,r);applyTheme(S.cfg.tema);applyLang(S.cfg.idioma);S.usoDias=S.cfg.dias_sem_uso;S.cfgMsg="✓ Configurações salvas e valendo agora.";announce(S.cfgMsg)}
@@ -9727,6 +9859,8 @@ function dupSelect(keepOldest){
 function renderSettings(){syncSide();
   let h=`<div class="crumb"><span>Sistema</span><i>›</i>Configurações</div>`;
   h+=`<h3>Idioma</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🌐</span><span class="nm" style="font-size:14.5px;font-weight:600">Idioma</span></span><div class="segctl" role="group" aria-label="Idioma">${[["pt","🇧🇷 PT"],["en","🇺🇸 EN"],["es","🇪🇸 ES"]].map(x=>`<button type="button" data-a="langset" data-v="${x[0]}" class="${langPref()===x[0]?"on":""}" aria-pressed="${langPref()===x[0]}" style="font-size:15px;padding:7px 16px">${x[1]}</button>`).join("")}</div></div><div class="desc" style="margin-top:6px">Português é o padrão. English e Español traduzem a interface na hora e a escolha fica salva para a próxima abertura.</div></div>`;
+  const bgOn=!!S.cfg.segundo_plano;
+  h+=`<h3>Segundo plano e atualizações</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🔔</span><span class="nm" style="font-size:14.5px;font-weight:600">Manter ativo em segundo plano</span></span><button type="button" class="sw${bgOn?" on":""}" data-a="togglebg" role="switch" aria-checked="${bgOn}" aria-label="Manter ativo em segundo plano"><i></i></button></div><div class="desc" style="margin-top:6px">Quando ativado, fechar a janela mantém o ícone do aplicativo na bandeja do sistema (painel) e continua verificando atualizações do repositório a cada 30 minutos.</div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn" data-a="updchecknow">Verificar atualizações agora</button>${S.updStatus?`<span class="mut small" role="status">${esc(S.updStatus)}</span>`:""}</div></div>`;
   h+=`<h3>Aplicativos</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🕐</span><span class="nm" style="font-size:14.5px;font-weight:600">Considerar aplicativo sem uso após</span></span><select class="sel" id="dayscfg">${DIAS.map(n=>`<option value="${n}"${n===S.cfg.dias_sem_uso?" selected":""}>${n} dia${n>1?"s":""}</option>`).join("")}</select></div><div class="desc" style="margin-top:6px">Define o filtro “Não usado há N dias” na aba Aplicativos.</div><div class="tip" style="margin-top:10px">O último uso é estimado a partir de processos em execução, atalhos, histórico do terminal e arquivos na pasta pessoal. Dependências herdam o uso dos aplicativos que precisam delas.</div></div>`;
   h+=`<h3>Proteções pessoais</h3><div class="card"><label class="nm" for="protcfg" style="display:block;font-size:14.5px;font-weight:600">Pacotes protegidos (um por linha ou separados por vírgula)</label><textarea id="protcfg" rows="3" placeholder="ex: neovim, docker, postgresql" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc((S.cfg.protegidos_extra||[]).join("\n"))}</textarea><div class="desc" style="margin-top:6px">Pacotes listados aqui não podem ser removidos nem como dependência de outro pacote.</div><label class="nm" for="exclcfg" style="display:block;font-size:14.5px;font-weight:600;margin-top:14px">Pastas ignoradas na verificação profunda (uma por linha)</label><textarea id="exclcfg" rows="3" placeholder="ex: ~/Work&#10;~/Projetos" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc((S.cfg.exclusoes||[]).join("\n"))}</textarea><div class="desc" style="margin-top:6px">Essas pastas não entram na varredura nem nas sugestões de limpeza. Caminhos relativos ou de sistema são ignorados.</div></div>`;
   h+=`<h3>Dados</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🗂️</span><span class="nm" style="font-size:14.5px;font-weight:600">Configurações e históricos</span></span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="opendata">Abrir pasta</button><button class="btn" data-a="cfgreset" title="Limpar proteções e pastas ignoradas e voltar aos valores padrão">Voltar ao padrão</button></div></div><div class="desc" style="margin-top:6px">Armazenados em <code>~/.local/share/linux-clean-space</code> (somente seu usuário). Remover essa pasta restaura o padrão.</div>${S.cfgMsg?`<div class="sn-res" role="status" style="margin-top:8px">${esc(S.cfgMsg)}</div>`:""}</div>`;
@@ -10215,6 +10349,12 @@ document.addEventListener("click",async ev=>{
   else if(a==="confirmsysquick"){runSysQuickClean(v)}
   else if(a==="cfgreset"){document.querySelectorAll("#protcfg,#exclcfg").forEach(e=>{e.value="";e.dispatchEvent(new Event("input",{bubbles:true}))});const d=document.getElementById("dayscfg");if(d){d.value="30";d.dispatchEvent(new Event("change",{bubbles:true}))}S.cfgMsg="Valores padrão preenchidos — toque em Salvar para valer.";announce(S.cfgMsg)}
   else if(a==="opendata"){let r;try{r=await post("/api/open-data",{})}catch(e){r={ok:false,error:String(e)}}if(!r.ok)alert("Não foi possível abrir a pasta: "+(r.error||"erro"))}
+  else if(a==="opengithub"){post("/api/open-github",{})}
+  else if(a==="togglebg"){S.cfg.segundo_plano=!S.cfg.segundo_plano;saveCfg();renderSettings()}
+  else if(a==="updchecknow"){S.updStatus="Verificando...";renderSettings();await checkUpdates(true);S.updStatus=S.update&&S.update.ok?(S.update.disponivel?`Nova versão v${S.update.ultima} disponível!`:"Você já está na versão mais recente."):"Não foi possível verificar agora.";if(S.view==="settings")renderSettings()}
+  else if(a==="updmodal"){const u=S.update||{};modal(`<h4>Atualização disponível (v${esc(u.ultima||"")})</h4><div class="mut">Versão atual: <b>v${esc(VERSAO)}</b> → Nova versão: <b>v${esc(u.ultima||"")}</b></div>${u.notas?`<div class="tip mt10" style="white-space:pre-line;max-height:180px;overflow:auto">${esc(u.notas)}</div>`:""}<div class="btns"><button class="btn" data-a="closemodal">Depois</button><button class="btn" data-a="opengithub">Ver no GitHub ↗</button><button class="btn pri" data-a="updapply">Atualizar agora</button></div>`)}
+  else if(a==="updapply"){modal(`<h4>Atualizando aplicativo...</h4><div class="mut"><span class="spin"></span> Baixando a nova versão do repositório oficial...</div>`);let r={};try{r=await post("/api/update/apply",{})}catch(e){r={ok:false,error:String(e)}}if(r.ok&&r.restart_required){S.updateApplied=true;syncSide();modal(`<h4 class="ok">✓ Atualização concluída${r.dry?" (simulação)":""}</h4><div class="mut">A versão <b>v${esc(r.version||"")}</b> foi instalada. <b>Reinicie o Linux Clean Space</b> para aplicar as novidades.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}else if(r.ok&&r.manual){modal(`<h4>Página da release aberta</h4><div class="mut">Como o aplicativo não está rodando a partir de um AppImage gravável, abrimos a página oficial da release no navegador para você atualizar.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4 class="err">Não foi possível atualizar</h4><div class="err">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Fechar</button></div>`)}}
+  else if(a==="updrestart"){modal(`<h4 class="ok">Reinicie o aplicativo</h4><div class="mut">A nova versão já foi baixada e aplicada. Feche completamente o Linux Clean Space (inclusive na bandeja, se o segundo plano estiver ativo) e abra novamente para usar a atualização.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}
   else if(a==="rtab"){S.rtab=v;S.sinfo="";renderScan();window.scrollTo(0,0);const mm=$("#main");if(mm)mm.scrollTop=0}
   else if(a==="tdown"){const ch=nodeChain(),n=ch[ch.length-1],c=(n.c||[]).find(x=>x.n===v);if(c&&((c.c&&c.c.length)||c.l)){S.tpath.push(v);renderScan()}}
   else if(a==="tup"){S.tpath=S.tpath.slice(0,+v);renderScan()}
@@ -10255,9 +10395,18 @@ function hideSplash(){
 }
 setTimeout(hideSplash,4500);
 
+async function checkUpdates(force){
+  try{
+    const r=await api("/api/update/check"+(force?"?force=1":""));
+    S.update=r;
+    syncSide();
+  }catch(e){}
+}
 (async function init(){
   try{
     const p=await api("/api/ping");S.dry=p.dry;syncDryBar();setInterval(()=>api("/api/ping").catch(()=>{}),5000);
+    setTimeout(()=>checkUpdates(false),4000);
+    setInterval(()=>checkUpdates(false),30*60*1000);
     try{S.cfg=Object.assign(S.cfg,await api("/api/config"))}catch(e){}
     applyTheme(S.cfg.tema);applyLang(S.cfg.idioma);S.usoDias=S.cfg.dias_sem_uso;
     S.disks=(await api("/api/disks")).disks;S.disk=(S.disks.find(d=>d.mount==="/")||S.disks[0]||{}).mount;
