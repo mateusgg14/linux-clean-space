@@ -1220,8 +1220,7 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn('data-a="hddetails"', backend.HTML)
         self.assertIn('data-a="hdsurfmode"', backend.HTML)
         self.assertIn("Revisar e remover", backend.HTML)
-        self.assertIn("appprotect", backend.HTML)
-        self.assertIn("applookup", backend.HTML)
+        self.assertNotIn("appmenu", backend.HTML)
         self.assertNotIn("sem afetar seus programas", backend.HTML)
         self.assertNotIn('+" · Flatpak"+(f.branch?', backend.HTML)
 
@@ -1240,9 +1239,9 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("Maiores pastas", html)
         self.assertIn("toggletipos", html)
         self.assertNotIn("ringwrap tring", html)
-        # Aplicativos: filtros recolhíveis, menu ⋯, um selo por item, sem barra de tamanho nos cards
+        # Aplicativos: filtros recolhíveis, sem menu de três pontos, um selo por item
         self.assertIn("togglefilters", html)
-        self.assertIn("app-menu", html)
+        self.assertNotIn("app-menu", html)
         self.assertIn("singleBadge", html)
         self.assertNotIn("app-sbar", html)
         # Avançado compacto: tabela, grupo por aplicativo, estado claro e busca com tokens
@@ -1250,9 +1249,8 @@ class SecurityHardeningTests(unittest.TestCase):
         # P0: nenhuma linha de dependência/runtime sem célula de ícone (evita colapso para 42px)
         self.assertIn("aic-pkg", html)
         self.assertNotIn('const icon=r.isDep||r.fkind==="runtime"?"":', html)
-        # P0: explicação dos recortes das abas e label acessível no menu ⋯
+        # P0: explicação dos recortes das abas
         self.assertIn("são recortes do mesmo conjunto e não se somam", html)
-        self.assertIn("Mais ações para", html)
         # P0: selo permanente de modo simulação (--dry-run) em telas e modais
         self.assertIn('id="drybar"', html)
         self.assertIn("syncDryBar", html)
