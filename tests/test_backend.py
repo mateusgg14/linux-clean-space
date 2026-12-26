@@ -1343,6 +1343,8 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("/api/hd/health", html)
         self.assertIn("hd-kpis", html)
         self.assertIn("hd-setup", html)
+        self.assertIn(".hd-setup summary svg{width:16px;height:16px", html)
+        self.assertIn(".aic.has-img,.un-ic.has-img{background:transparent", html)
         self.assertIn("danger-zone", html)
 
     def test_unprivileged_smart_parser_nvme_and_ata(self):

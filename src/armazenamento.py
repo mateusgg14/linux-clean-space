@@ -7589,8 +7589,11 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .hd-pill.risco{background:var(--errs);color:var(--errsfg);border:1px solid var(--errb)}
 .hd-setup{margin-top:12px;padding:12px 15px;border-radius:12px;background:var(--card);border:1px solid var(--line2);font-size:12.5px;color:var(--mut)}
 .hd-setup summary{cursor:pointer;font-weight:600;color:var(--fg);list-style:none;display:flex;align-items:center;gap:8px}
+.hd-setup summary svg{width:16px;height:16px;flex:none;color:var(--acc)}
 .hd-setup summary::-webkit-details-marker{display:none}
 .hd-setup p{margin:8px 0 0;line-height:1.5}
+.aic.has-img,.un-ic.has-img{background:transparent!important;border-color:transparent!important;color:transparent!important;overflow:visible}
+.aic.has-img img,.un-ic.has-img img{inset:0!important;width:100%!important;height:100%!important;object-fit:contain}
 .hd-dis-why{margin-top:8px;font-size:11.5px;color:var(--mut);line-height:1.4}
 .danger-zone{margin-top:12px;padding:12px 15px;border-radius:12px;border:1px solid color-mix(in srgb,var(--err) 35%,var(--line));background:color-mix(in srgb,var(--err) 6%,var(--card))}
 .danger-zone summary{cursor:pointer;font-weight:650;color:var(--errsfg);font-size:13px}
@@ -8042,7 +8045,7 @@ IC.alert='<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L1
 IC.panel='<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9.5" y1="4" x2="9.5" y2="20"/><polyline points="16.5 9.5 14 12 16.5 14.5"/>';
 IC.userfolder='<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><circle cx="12" cy="12.5" r="2"/><path d="M8.5 18c.6-1.6 1.9-2.5 3.5-2.5s2.9.9 3.5 2.5"/>';
 const svg=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[n]||IC.folder}</svg>`;
-const appIc=y=>{const t=String(y.rotulo||y.nome||"?").trim();return `<span class="aic">${esc((t[0]||"?").toUpperCase())}${y.icon?`<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(y.icon)}" onerror="this.style.display='none'">`:""}</span>`};
+const appIc=y=>{const t=String(y.rotulo||y.nome||"?").trim();return `<span class="aic">${esc((t[0]||"?").toUpperCase())}${y.icon?`<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(y.icon)}" onload="this.parentElement.classList.add('has-img')" onerror="this.style.display='none';this.parentElement.classList.remove('has-img')">`:""}</span>`};
 function firstOpen(k){const c=S.cats.find(x=>x.key===k);if(!c||!c.sub)return;S.seen=S.seen||new Set();if(!S.seen.has(k)){S.seen.add(k);S.open.add(k)}}
 async function loadDet(k){if(!S.open.has(k)||S.det[k])return;const r=await api("/api/details?key="+encodeURIComponent(k));S.det[k]=r.items||[];if(S.view==="home")renderHome()}
 const ico=n=>`<div class="ico">${svg(n)}</div>`;
@@ -8760,7 +8763,7 @@ function renderApps(keepFocus){syncSide();
       if(r.dataSize>0)extra.push(`<b>Dados pessoais:</b> ${fmt(r.dataSize)} (mantidos ao desinstalar)`);
       const icon=(r.isDep||r.fkind==="runtime")
         ?`<div class="aic aic-pkg" aria-hidden="true">${svg("package")}</div>`
-        :`<div class="aic">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" src="/icon?n=${encodeURIComponent(r.icon)}" onerror="this.style.display='none'"></div>`;
+        :`<div class="aic">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" src="/icon?n=${encodeURIComponent(r.icon)}" onload="this.parentElement.classList.add('has-img')" onerror="this.style.display='none';this.parentElement.classList.remove('has-img')"></div>`;
       const menuOpen=S.appMenu===i;
       const menuItems=[];
       menuItems.push(`<button type="button" data-a="appexpand" data-v="${esc(r.id)}">${exp?"Ocultar detalhes":"Ver detalhes"}</button>`);
@@ -8791,7 +8794,7 @@ function renderApps(keepFocus){syncSide();
 }
 function unIcon(r,cls){
   if(r.kind==="orfaos"||r.kind==="opcionais"||r.isDep)return `<div class="un-ic ${cls||""}">${svg("package")}</div>`;
-  return `<div class="un-ic ${cls||""}">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" src="/icon?n=${encodeURIComponent(r.icon||r.id)}" onerror="this.style.display='none'"></div>`;
+  return `<div class="un-ic ${cls||""}">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" src="/icon?n=${encodeURIComponent(r.icon||r.id)}" onload="this.parentElement.classList.add('has-img')" onerror="this.style.display='none';this.parentElement.classList.remove('has-img')"></div>`;
 }
 function unHead(r,sub,cls){
   return `<div class="un-head">${unIcon(r,cls)}<div><h4>${esc(r.title)}</h4><div class="un-sub">${sub}</div></div></div>`;
