@@ -23,7 +23,13 @@ mkdir -p "$APPDIR/usr/bin" \
          "$APPDIR/usr/share/applications" \
          "$APPDIR/usr/share/metainfo" \
          "$APPDIR/usr/share/icons/hicolor/scalable/apps" \
+         "$APPDIR/usr/share/icons/hicolor/16x16/apps" \
+         "$APPDIR/usr/share/icons/hicolor/32x32/apps" \
+         "$APPDIR/usr/share/icons/hicolor/48x48/apps" \
+         "$APPDIR/usr/share/icons/hicolor/64x64/apps" \
+         "$APPDIR/usr/share/icons/hicolor/128x128/apps" \
          "$APPDIR/usr/share/icons/hicolor/256x256/apps" \
+         "$APPDIR/usr/share/icons/hicolor/512x512/apps" \
          "$APPDIR/usr/share/doc/linux-clean-space"
 
 # Application code
@@ -53,8 +59,10 @@ install -m644 "$REPO/packaging/common/io.github.mateusgg14.linux-clean-space.met
     "$APPDIR/usr/share/metainfo/io.github.mateusgg14.linux-clean-space.metainfo.xml"
 install -m644 "$REPO/assets/icons/linux-clean-space.svg" \
     "$APPDIR/usr/share/icons/hicolor/scalable/apps/linux-clean-space.svg"
-install -m644 "$REPO/assets/icons/linux-clean-space-256.png" \
-    "$APPDIR/usr/share/icons/hicolor/256x256/apps/linux-clean-space.png"
+for sz in 16 32 48 64 128 256 512; do
+    install -m644 "$REPO/assets/icons/linux-clean-space-${sz}.png" \
+        "$APPDIR/usr/share/icons/hicolor/${sz}x${sz}/apps/linux-clean-space.png"
+done
 install -m644 "$REPO/assets/icons/linux-clean-space-256.png" "$APPDIR/linux-clean-space.png"
 install -m644 "$REPO/packaging/common/linux-clean-space.desktop" "$APPDIR/linux-clean-space.desktop"
 ln -sf linux-clean-space.png "$APPDIR/.DirIcon"

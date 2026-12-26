@@ -254,5 +254,41 @@ class InstallCommandTests(unittest.TestCase):
             shutil.rmtree(home, ignore_errors=True)
 
 
+class WaylandIconTests(unittest.TestCase):
+    def test_all_icon_sizes_exist_in_assets(self):
+        icons_dir = MAIN.parent.parent / "assets" / "icons"
+        self.assertTrue((icons_dir / "linux-clean-space.svg").is_file())
+        for size in (16, 32, 48, 64, 128, 256, 512):
+            self.assertTrue((icons_dir / f"linux-clean-space-{size}.png").is_file(), f"missing {size}px icon")
+
+    def test_wayland_icon_helper_creates_hidden_desktop_without_overwriting(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("lcs_main_test", str(MAIN))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        home = Path(tempfile.mkdtemp(prefix="linux-clean-space-wayland-"))
+        try:
+            created = mod._garantir_icone_wayland(home=home, system_dirs=())
+            self.assertTrue(created)
+            desktop = home / ".local/share/applications/linux-clean-space.desktop"
+            svg = home / ".local/share/icons/hicolor/scalable/apps/linux-clean-space.svg"
+            png256 = home / ".local/share/icons/hicolor/256x256/apps/linux-clean-space.png"
+            self.assertTrue(desktop.is_file())
+            self.assertTrue(svg.is_file())
+            self.assertTrue(png256.is_file())
+            txt = desktop.read_text(encoding="utf-8")
+            self.assertIn("StartupWMClass=linux-clean-space", txt)
+            self.assertIn("Icon=linux-clean-space", txt)
+            self.assertIn("NoDisplay=true", txt)
+
+            # Não sobrescreve um .desktop já existente
+            desktop.write_text("[Desktop Entry]\nName=Custom\n", encoding="utf-8")
+            created_again = mod._garantir_icone_wayland(home=home, system_dirs=())
+            self.assertFalse(created_again)
+            self.assertEqual(desktop.read_text(encoding="utf-8"), "[Desktop Entry]\nName=Custom\n")
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

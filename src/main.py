@@ -97,6 +97,83 @@ def _icone_janela():
         return None
 
 
+def _garantir_icone_wayland(home=None, system_dirs=None):
+    """Registra ícone e .desktop oculto (NoDisplay=true) quando não há atalho instalado.
+
+    No Wayland (KDE/KWin, GNOME), o compositor ignora o ícone da janela GTK e resolve
+    o ícone exclusivamente via app_id -> <app_id>.desktop -> Icon em hicolor. Sem isso,
+    a janela exibe o ícone genérico "W" do Wayland ao rodar do código-fonte ou AppImage.
+    Não sobrescreve um .desktop existente (de pacote nativo ou --instalar).
+    """
+    base_home = Path(home) if home is not None else Path(os.environ.get("HOME") or Path.home())
+    if system_dirs is None:
+        system_dirs = (
+            Path("/usr/share/applications"),
+            Path("/usr/local/share/applications"),
+        )
+    desktop_user = base_home / ".local/share/applications/linux-clean-space.desktop"
+    for d in (*system_dirs, desktop_user.parent):
+        if (Path(d) / "linux-clean-space.desktop").exists():
+            return False
+
+    try:
+        icon_root = base_home / ".local/share/icons/hicolor"
+        svg_dest = icon_root / "scalable/apps/linux-clean-space.svg"
+        svg_dest.parent.mkdir(parents=True, exist_ok=True)
+        if not svg_dest.exists() or svg_dest.read_text(encoding="utf-8") != backend.LOGO_SVG:
+            svg_dest.write_text(backend.LOGO_SVG, encoding="utf-8")
+
+        # Copia PNGs se disponíveis (AppImage ou repositório local)
+        candidatos_icones = [
+            script_dir.parent / "assets/icons",
+            script_dir.parent / "icons/hicolor",
+        ]
+        for tamanho in (16, 32, 48, 64, 128, 256, 512):
+            png_dest = icon_root / f"{tamanho}x{tamanho}/apps/linux-clean-space.png"
+            if png_dest.exists():
+                continue
+            for base_src in candidatos_icones:
+                cand1 = base_src / f"linux-clean-space-{tamanho}.png"
+                cand2 = base_src / f"{tamanho}x{tamanho}/apps/linux-clean-space.png"
+                src_png = cand1 if cand1.is_file() else (cand2 if cand2.is_file() else None)
+                if src_png is not None:
+                    png_dest.parent.mkdir(parents=True, exist_ok=True)
+                    png_dest.write_bytes(src_png.read_bytes())
+                    break
+
+        desktop_user.parent.mkdir(parents=True, exist_ok=True)
+        exec_alvo = os.environ.get("APPIMAGE") or str(Path(__file__).resolve())
+        exec_cmd = f'"{exec_alvo}"' if " " in exec_alvo else exec_alvo
+        desktop_user.write_text(
+            "# Gerado automaticamente para ícone Wayland; substituído por --instalar\n"
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Linux Clean Space\n"
+            f"Exec={exec_cmd}\n"
+            "Icon=linux-clean-space\n"
+            "NoDisplay=true\n"
+            "Terminal=false\n"
+            "StartupWMClass=linux-clean-space\n",
+            encoding="utf-8",
+        )
+        return True
+    except OSError:
+        return False
+
+
+def _configurar_icone_gtk(icone_path):
+    """Define ícone padrão GTK (nome no tema hicolor + fallback por arquivo para X11)."""
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+        Gtk.Window.set_default_icon_name("linux-clean-space")
+        if icone_path:
+            Gtk.Window.set_default_icon_from_file(icone_path)
+    except Exception:
+        pass
+
+
 def main():
     global _window_ref
 
@@ -150,6 +227,9 @@ def main():
             # O projeto usa GTK/WebKitGTK; evita a tentativa (e o ruído) do
             # backend Qt em sessões KDE.
             os.environ.setdefault("PYWEBVIEW_GUI", "gtk")
+            _garantir_icone_wayland()
+            icone = _icone_janela()
+            _configurar_icone_gtk(icone)
             # Cria janela nativa PyWebView
             import webview
             window = webview.create_window(
@@ -206,7 +286,7 @@ def main():
                 debug=False,
                 private_mode=False,
                 storage_path=str(backend.DATA_DIR),
-                icon=_icone_janela(),
+                icon=icone,
             )
             if args.keep_alive:
                 print(f"Janela fechada. Servidor ainda ativo em: {url}\nCtrl+C para encerrar.",
