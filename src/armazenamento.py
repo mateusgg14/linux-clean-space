@@ -7225,6 +7225,12 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .app-item .pill{display:inline-flex;align-items:center;gap:5px}
 .app-item .pill svg{width:12px;height:12px;flex:none;stroke:currentColor;fill:none;stroke-width:2}
 .tabs-note{font-size:11.5px;color:var(--mut);margin-top:4px}
+.drybar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:center;gap:10px;padding:9px 18px;background:color-mix(in srgb,var(--warn) 16%,var(--card));border-bottom:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));color:var(--fg);font-size:12.5px;line-height:1.35}
+.drybar[hidden]{display:none}
+.drybar svg{width:16px;height:16px;flex:none;stroke:var(--warn);fill:none;stroke-width:2}
+.drybar b{color:var(--warn);font-weight:700}
+.drybar-modal{display:flex;align-items:center;gap:8px;padding:8px 12px;margin:-4px 0 12px;border-radius:10px;background:color-mix(in srgb,var(--warn) 14%,var(--card2));border:1px solid color-mix(in srgb,var(--warn) 40%,var(--line));font-size:12px;color:var(--fg)}
+.drybar-modal svg{width:15px;height:15px;flex:none;stroke:var(--warn);fill:none;stroke-width:2}
 .app-item .app-item-size-inline{display:none;font-size:12px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
 .app-item .s{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;margin-top:6px;white-space:normal}
 .app-item .s .u{padding:3px 8px;border-radius:999px;font-size:10.5px;line-height:1.35}
@@ -7622,7 +7628,7 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 </div>
 
 <a class="skip" href="#app">Pular para o conteúdo</a>
-<div id="side" role="navigation" aria-label="Seções do aplicativo"></div><div id="main"><main id="app" tabindex="-1"></main></div><div id="modal"></div><div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+<div id="side" role="navigation" aria-label="Seções do aplicativo"></div><div id="main"><div id="drybar" class="drybar" role="status" aria-live="polite" hidden></div><main id="app" tabindex="-1"></main></div><div id="modal"></div><div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 <script nonce="__CSP_NONCE__">__LOTTIE_JS__</script>
 <script nonce="__CSP_NONCE__">
 const T="__TOKEN__",AUTOR="__AUTOR__",VERSAO="__VERSAO__";
@@ -7865,7 +7871,12 @@ const I18N_RE_ES=[
 
 
 Object.assign(I18N,{
-"Estado geral":"Overall status","Capacidade":"Capacity","em uso":"in use","Sistema (/)":"System (/)","Armazenamento":"Storage","Abrir":"Open","item(ns)":"item(s)",
+"Estado geral":"Overall status","Capacidade":"Capacity","em uso":"in use","Sistema (/)":"System (/)","Armazenamento":"Storage",
+"Modo simulação (--dry-run)":"Simulation mode (--dry-run)","Nada será apagado ou alterado de verdade.":"Nothing will actually be deleted or changed.","nenhuma alteração real será feita.":"no real changes will be made.",
+"Recorte: aplicativos principais (pacman + Flatpak). Os totais das abas são recortes do mesmo conjunto e não se somam.":"View: main applications (pacman + Flatpak). Tab totals are views of the same set and do not add up.",
+"Recorte: aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"View: Flatpak apps and runtimes. Shared runtimes are listed once.",
+"Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"View: pacman libraries and dependencies (also included in Packages).",
+"Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"View: all pacman packages (apps + dependencies; does not add to Apps).","Abrir":"Open","item(ns)":"item(s)",
 "Toque em look inside › para ver o que cada bolha guarda.":"Tap look inside › to see what each bubble holds.","Toque em ver dentro › para ver o que cada bolha guarda.":"Tap look inside › to see what each bubble holds.",
 "Marcar o que é seguro":"Select what is safe","Recria sozinho":"Recreates itself","Veja antes de apagar":"Check before deleting",
 "Pacotes órfãos":"Orphan packages","Downloads de programação (npm)":"Programming downloads (npm)","Gráficos da placa NVIDIA":"NVIDIA graphics cache","Gráficos de jogos (Steam)":"Game graphics (Steam)","Cache de pacotes (pacman)":"Package cache (pacman)","Temporários dos apps Flatpak":"Flatpak app temporary files","Dados temporários dos apps":"App temporary data","Arquivos temporários":"Temporary files","Miniaturas de imagens":"Image thumbnails","Área de trabalho":"Desktop","Documentos":"Documents","Downloads":"Downloads","Imagens":"Pictures","Músicas":"Music","Vídeos":"Videos","Pasta pessoal":"Home folder",
@@ -7879,7 +7890,12 @@ Object.assign(I18N,{
 "Minha pasta pessoal":"My home folder","(mais demorado)":"(takes longer)","Última verificação:":"Last scan:","hoje":"today","arquivos":"files","Estimativa desta vez:":"Estimate this time:","alguns segundos":"a few seconds","~alguns segundos":"~a few seconds"
 });
 Object.assign(I18N_ES,{
-"Estado geral":"Estado general","Capacidade":"Capacidad","em uso":"en uso","Sistema (/)":"Sistema (/)","Armazenamento":"Almacenamiento","Abrir":"Abrir","item(ns)":"elemento(s)",
+"Estado geral":"Estado general","Capacidade":"Capacidad","em uso":"en uso","Sistema (/)":"Sistema (/)","Armazenamento":"Almacenamiento",
+"Modo simulação (--dry-run)":"Modo simulación (--dry-run)","Nada será apagado ou alterado de verdade.":"No se borrará ni cambiará nada de verdad.","nenhuma alteração real será feita.":"no se realizará ningún cambio real.",
+"Recorte: aplicativos principais (pacman + Flatpak). Os totais das abas são recortes do mesmo conjunto e não se somam.":"Vista: aplicaciones principales (pacman + Flatpak). Los totales de las pestañas son vistas del mismo conjunto y no se suman.",
+"Recorte: aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"Vista: aplicaciones y runtimes Flatpak. Los runtimes compartidos se listan una vez.",
+"Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"Vista: bibliotecas y dependencias de pacman (incluidas también en Paquetes).",
+"Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"Vista: todos los paquetes de pacman (aplicaciones + dependencias; no se suma con Aplicaciones).","Abrir":"Abrir","item(ns)":"elemento(s)",
 "Toque em ver dentro › para ver o que cada bolha guarda.":"Toca ver dentro › para ver qué guarda cada burbuja.",
 "Marcar o que é seguro":"Marcar lo seguro","Recria sozinho":"Se recrea solo","Veja antes de apagar":"Revisa antes de borrar",
 "Pacotes órfãos":"Paquetes huérfanos","Downloads de programação (npm)":"Descargas de programación (npm)","Gráficos da placa NVIDIA":"Gráficos de la tarjeta NVIDIA","Gráficos de jogos (Steam)":"Gráficos de juegos (Steam)","Cache de pacotes (pacman)":"Caché de paquetes (pacman)","Temporários dos apps Flatpak":"Temporales de apps Flatpak","Dados temporários dos apps":"Datos temporales de las apps","Miniaturas de imagens":"Miniaturas de imágenes","Área de trabalho":"Escritorio","Documentos":"Documentos","Imagens":"Imágenes","Músicas":"Música","Vídeos":"Videos","Pasta pessoal":"Carpeta personal",
@@ -9075,8 +9091,9 @@ document.addEventListener("keydown",e=>{
   if(e.key==="/"&&S.view==="apps"&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)){const q=document.getElementById("q");if(q){e.preventDefault();q.focus()}}
 });
 function animateView(){const app=$("#app");if(!app)return;app.classList.remove("anim-in");void app.offsetWidth;app.classList.add("anim-in");clearTimeout(S._animT);S._animT=setTimeout(()=>app.classList.remove("anim-in"),750)}
-function render(){paperCleanup();const sd=$("#side");sd.__h=sideHtml();sd.innerHTML=sd.__h;({home:renderHome,apps:renderApps,scan:renderScan,trash:renderTrash,hd:renderHd,settings:renderSettings}[S.view]||renderHome)();if(S._animView!==S.view){S._animView=S.view;animateView()}}
-function modal(html){const m=$("#modal");m.innerHTML=html?`<div class="modalbg" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Janela de diálogo">${html}</div></div>`:"";if(html){const f=m.querySelector("input,select,button:not([disabled])");if(f)setTimeout(()=>f.focus(),30)}}
+function syncDryBar(){const b=document.getElementById("drybar");if(!b)return;if(S.dry){b.hidden=false;b.innerHTML=`${svg("alert")}<span><b>Modo simulação (--dry-run)</b> · Nada será apagado ou alterado de verdade.</span>`}else{b.hidden=true;b.innerHTML=""}}
+function render(){paperCleanup();syncDryBar();const sd=$("#side");sd.__h=sideHtml();sd.innerHTML=sd.__h;({home:renderHome,apps:renderApps,scan:renderScan,trash:renderTrash,hd:renderHd,settings:renderSettings}[S.view]||renderHome)();if(S._animView!==S.view){S._animView=S.view;animateView()}}
+function modal(html){const m=$("#modal");const dryBanner=S.dry?`<div class="drybar-modal" role="status">${svg("alert")}<span><b>Modo simulação (--dry-run)</b> — nenhuma alteração real será feita.</span></div>`:"";m.innerHTML=html?`<div class="modalbg" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Janela de diálogo">${dryBanner}${html}</div></div>`:"";if(html){const f=m.querySelector("input,select,button:not([disabled])");if(f)setTimeout(()=>f.focus(),30)}}
 function announce(msg){const l=document.getElementById("live");if(l)l.textContent=String(msg||"")}
 function prettyPath(p){const h=(S.result&&S.result.home)||"";return h&&p&&(p===h||p.startsWith(h+"/"))?"~"+p.slice(h.length):(p||"")}
 function dtime(ts){if(!ts)return "—";const d=new Date(ts*1000);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"short"})+" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}
@@ -9404,7 +9421,7 @@ setTimeout(hideSplash,4500);
 
 (async function init(){
   try{
-    const p=await api("/api/ping");S.dry=p.dry;setInterval(()=>api("/api/ping").catch(()=>{}),5000);
+    const p=await api("/api/ping");S.dry=p.dry;syncDryBar();setInterval(()=>api("/api/ping").catch(()=>{}),5000);
     try{S.cfg=Object.assign(S.cfg,await api("/api/config"))}catch(e){}
     applyTheme(S.cfg.tema);applyLang(S.cfg.idioma);S.usoDias=S.cfg.dias_sem_uso;
     S.disks=(await api("/api/disks")).disks;S.disk=(S.disks.find(d=>d.mount==="/")||S.disks[0]||{}).mount;

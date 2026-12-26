@@ -1249,6 +1249,11 @@ class SecurityHardeningTests(unittest.TestCase):
         # P0: explicação dos recortes das abas e label acessível no menu ⋯
         self.assertIn("são recortes do mesmo conjunto e não se somam", html)
         self.assertIn("Mais ações para", html)
+        # P0: selo permanente de modo simulação (--dry-run) em telas e modais
+        self.assertIn('id="drybar"', html)
+        self.assertIn("syncDryBar", html)
+        self.assertIn("drybar-modal", html)
+        self.assertIn("Modo simulação (--dry-run)", html)
         self.assertIn("app-group", html)
         self.assertIn("App relacionado sem uso há", html)
         self.assertIn("protegidos/necessários", html)
