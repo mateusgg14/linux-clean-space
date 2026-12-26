@@ -5,6 +5,23 @@ All notable changes to Linux Clean Space are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-26
+
+Gerenciamento de celular Android via ADB, aplicativos instalados manualmente com remoção segura para a Lixeira, e refinamento visual das telas de Integridade do disco, Verificação profunda e Configurações.
+
+### Added
+
+- **Seção Celular (Android via ADB, sem root):** novo módulo `src/celular.py` com suporte a USB, Wi-Fi, descoberta automática mDNS (`adb mdns services`), pareamento 1ª vez (`adb pair`), tutorial passo a passo *Como conectar?*, aviso amarelo condicional quando o celular está bloqueado, e 4 abas (*Visão geral*, *Aplicativos* Usuário/Sistema, *Verificação profunda* cancelável com duplicados via `md5sum` no aparelho e *Lixeira do celular* com `.nomedia` e restauração com reindexação na Galeria).
+- **Aplicativos instalados manualmente:** detecção de apps em `~/.local/share/applications` (fora do pacman/Flatpak), selos de origem, botão **Abrir**, fechamento assistido quando o app está em execução e remoção segura para a Lixeira com prévia e proteções.
+- **Configurações › Proteções pessoais:** botão **Opções prontas ▾** com chips clicáveis para pacotes instalados reais e pastas existentes na `$HOME` (`GET /api/config/presets`).
+- **Testes automatizados ampliados para 117 testes** (`unittest`), incluindo carga e navegação real do JS embutido no Node (`test_frontend_load.py`, `test_apps_navegacao.py`), aplicativos manuais e módulo de celular (`test_celular.py`).
+
+### Changed
+
+- **Integridade do disco:** removida a duplicação de métricas, dados técnicos recolhidos em *Mais detalhes técnicos ▾*, ações secundárias no menu *Mais opções ▾*, tooltips `?`, card unificado de Teste de superfície, ocultação do card SMART redundante quando já há verificação salva e modo histórico somente leitura ao clicar em *Ver resultado ›*.
+- **Verificação profunda:** tela inicial reorganizada em passos com cards amigáveis de local, contagem de exclusões e resumo visual do que a análise encontra.
+- **Aplicativos:** cabeçalho e organização do modo Avançado refinados.
+
 ## [1.1.0] - 2026-12-26
 
 Redesign incremental focado em legibilidade, confiança nos números e segurança nas ações destrutivas.

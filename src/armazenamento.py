@@ -2285,7 +2285,7 @@ def caminho_icone(nome):
 # configurações (tema etc.) e créditos
 # ======================================================================
 AUTOR = "Mateus Bastos Santos e Rian Santos Terra Carlete"
-VERSAO = "1.1.0"
+VERSAO = "1.2.0"
 DATA_DIR = HOME / ".local/share/linux-clean-space"
 ICON_DEST = HOME / ".local/share/icons/hicolor/scalable/apps/linux-clean-space.svg"
 

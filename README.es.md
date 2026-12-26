@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Versión" src="https://img.shields.io/badge/versión-1.1.0-blue.svg"></a>
+  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Versión" src="https://img.shields.io/badge/versión-1.2.0-blue.svg"></a>
   <a href="LICENSE"><img alt="Licencia" src="https://img.shields.io/badge/licencia-MIT-green.svg"></a>
   <img alt="Plataforma" src="https://img.shields.io/badge/plataforma-Linux-orange.svg">
   <img alt="Hecho con IA" src="https://img.shields.io/badge/hecho%20con-IA-purple.svg">
@@ -83,6 +83,8 @@ Define el límite de «sin uso» para las aplicaciones (30, 60, 90, 180 o 365 d�
 - **Limpieza visible sin desplazarse:** acción principal arriba del pliegue, división en **Archivos pesados** (`≥ 100 MiB`) y **Archivos más ligeros** (`< 100 MiB`), selector **Mosaico / Lista** y aviso permanente cuando el modo simulación (`--dry-run`) está activo.
 - **Papelera más segura:** nada premarcado al abrir, búsqueda/ordenación y separación clara entre **Restaurar seleccionados**, **Vaciar seleccionados** y **Vaciar todo**. Las categorías de usuario van a la papelera; las de sistema se borran definitivamente y están etiquetadas como tal.
 - **Integridad del disco en vivo:** lectura SMART sin privilegios elevados mediante **UDisks2** (SATA y NVMe) con respaldo **sysfs/hwmon**, resultados guardados por disco con botón **Borrar caché** y tiempo de uso en días, meses y años.
+- **Teléfono Android vía ADB (sin root):** nueva sección **Dispositivos › Teléfono** con conexión USB o Wi-Fi (descubrimiento mDNS, emparejamiento inicial y guía *¿Cómo conectar?*) y 4 pestañas (*Resumen*, *Aplicaciones* Usuario/Sistema, *Análisis profundo* con duplicados y *Papelera del teléfono* con `.nomedia`).
+- **Aplicaciones instaladas manualmente:** detección de apps en `~/.local/share/applications`, etiquetas de origen, botón **Abrir** y eliminación segura a la Papelera con vista previa.
 - **Segundo plano y actualizaciones:** opción **Mantener activo en segundo plano** en la bandeja del sistema (`AyatanaAppIndicator3`), botón `GitHub ↗` y comprobación automática cada 30 minutos de nuevas versiones del repositorio.
 - **Desinstalación con vista previa:** antes de eliminar una app, muestra qué dependencias exclusivas salen con ella, cuáles se quedan y permite elegir el alcance.
 - **Modos Simple y Avanzado** en la lista de aplicaciones, con búsqueda (incluidos tokens como `tamanho:>100mb` y `estado:orfao`) y filtros recogidos detrás del botón **Filtros**.
@@ -99,27 +101,27 @@ Define el límite de «sin uso» para las aplicaciones (30, 60, 90, 180 o 365 d�
 
 ## Instalación
 
-Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.1.0`.
+Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.2.0`.
 
 | Sistema | Archivo | Guía |
 |---|---|---|
-| Arch Linux / CachyOS | `linux-clean-space-1.1.0-1-any.pkg.tar.zst` o PKGBUILD | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.1.0_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
-| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.1.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Arch Linux / CachyOS | `linux-clean-space-1.2.0-1-any.pkg.tar.zst` o PKGBUILD | [Arch Linux](docs/installation/arch.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.2.0_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
+| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.2.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage o código fuente (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
 
 ```bash
-sudo pacman -U linux-clean-space-1.1.0-1-any.pkg.tar.zst
+sudo pacman -U linux-clean-space-1.2.0-1-any.pkg.tar.zst
 linux-clean-space
 ```
 
 Para compilar desde el PKGBUILD publicado:
 
 ```bash
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.1.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.1.0/linux-clean-space.install
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.2.0/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.2.0/linux-clean-space.install
 makepkg -si
 ```
 
@@ -127,7 +129,7 @@ makepkg -si
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.1.0_all.deb
+sudo apt install ./linux-clean-space_1.2.0_all.deb
 linux-clean-space
 ```
 
@@ -136,8 +138,8 @@ El paquete usa `python3-webview` de la distribución (Ubuntu 24.04 y Debian 13 y
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.1.0-x86_64.AppImage
-./Linux-Clean-Space-1.1.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.2.0-x86_64.AppImage
+./Linux-Clean-Space-1.2.0-x86_64.AppImage
 ```
 
 El AppImage incluye el código de la aplicación y pywebview, pero usa el Python, PyGObject, GTK 3 y WebKitGTK 4.1 del sistema. Consulta los paquetes necesarios en la [guía del AppImage](docs/installation/appimage.md).
@@ -199,7 +201,7 @@ El manual completo está en [docs/usage/manual.md](docs/usage/manual.md).
 
 | Entorno | Estado |
 |---|---|
-| CachyOS (Arch), código fuente + ventana nativa | **Probado** (97 pruebas automatizadas) |
+| CachyOS (Arch), código fuente + ventana nativa | **Probado** (117 pruebas automatizadas) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Probado** (ventana nativa, icono Wayland, bandeja del sistema y SMART en vivo) |
 | Paquete Arch | Generado y validado con `makepkg` |
 | Paquete `.deb` | Generado e inspeccionado en CI (Ubuntu 24.04); instalación con `apt` no ejecutada en equipo real |
@@ -220,6 +222,7 @@ La suite cubre rutas de limpieza, bloqueos de seguridad, API HTTP, autenticació
 - [Arquitectura y seguridad](docs/development/architecture.md)
 - [Pruebas y limitaciones](docs/development/testing.md)
 - [Empaquetado](packaging/README.md)
+- [Notas de la versión 1.2.0](docs/release-notes/v1.2.0.md)
 - [Notas de la versión 1.1.0](docs/release-notes/v1.1.0.md)
 - [Notas de la versión 1.0.0](docs/release-notes/v1.0.0.md)
 

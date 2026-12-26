@@ -70,6 +70,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.2.0" date="2026-12-26">
+      <description>
+        <p>Android phone storage management via ADB (USB/Wi-Fi, without root), manual applications detection and safe removal to Trash, simplified Disk Integrity view with tooltips, intuitive Deep Scan start screen, and quick presets in Settings.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-26">
       <description>
         <p>Incremental UI redesign: fixed truncated rows in package tabs, permanent dry-run banner, standardized KiB/MiB/GiB units, safer Trash selection bar, above-the-fold Overview CTA, clickable disk chart legend, and Wayland window icon fix.</p>
