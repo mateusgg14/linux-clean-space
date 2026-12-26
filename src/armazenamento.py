@@ -7665,14 +7665,16 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .hd-saved-card{border-color:var(--line2);background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 5%,var(--card)),var(--card))}
 .hd-saved-card .hdlast{display:flex;flex-direction:column;gap:8px;margin-top:12px}
 .hd-saved-card .hlrow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border-radius:11px;background:var(--card2);border:1px solid var(--line);transition:border-color .15s,background-color .15s}
+.hd-saved-card .hlrow:first-child{border-top:1px solid var(--line)}
 .hd-saved-card .hlrow:hover{border-color:var(--accb);background:var(--hover)}
-.hd-saved-card .hl-left{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
-.hd-saved-card .hl-ic{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--accs);color:var(--acc);border:1px solid var(--accb)}
-.hd-saved-card .hl-ic svg{width:17px;height:17px}
-.hd-saved-card .hl-meta{display:flex;flex-direction:column;gap:2px;min-width:0}
-.hd-saved-card .hl-meta b{font-size:13.5px;color:var(--fg)}
+.hd-saved-card .hlrow>div.hl-left{display:flex;flex-direction:row;align-items:center;gap:12px;min-width:0;flex:1}
+.hd-saved-card .hl-ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex:none;background:var(--accs);color:var(--acc);border:1px solid var(--accb)}
+.hd-saved-card .hl-ic svg{width:18px;height:18px}
+.hd-saved-card .hl-meta{display:flex;flex-direction:column;gap:2px;min-width:0;text-align:left}
+.hd-saved-card .hl-meta b{font-size:13.5px;font-weight:650;color:var(--fg)}
 .hd-saved-card .hl-meta span{font-size:12px;color:var(--mut)}
 .hd-saved-card .hl-acts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hd-saved-card .hl-acts .hd-pill span{color:inherit;font-size:12px}
 .btn.sm svg{width:14px;height:14px;flex:none;vertical-align:-2px;margin-right:4px}
 .hd-dis-why{margin-top:8px;font-size:11.5px;color:var(--mut);line-height:1.4}
 .danger-zone{margin-top:12px;padding:12px 15px;border-radius:12px;border:1px solid color-mix(in srgb,var(--err) 35%,var(--line));background:color-mix(in srgb,var(--err) 6%,var(--card))}
