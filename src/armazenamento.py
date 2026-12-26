@@ -7862,6 +7862,25 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .hd-setup summary svg{width:16px;height:16px;flex:none;color:var(--acc)}
 .hd-setup summary::-webkit-details-marker{display:none}
 .hd-setup p{margin:8px 0 0;line-height:1.5}
+.help-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:999px;border:1px solid var(--line2);background:var(--card2);color:var(--mut);font-size:11px;font-weight:750;cursor:help;padding:0;vertical-align:middle;transition:border-color .15s,color .15s}
+.help-tip:hover,.help-tip:focus-visible{border-color:var(--accb);color:var(--fg);outline:none}
+.help-tip .help-pop{display:none;position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:max-content;max-width:290px;padding:9px 11px;border-radius:9px;background:#111622;border:1px solid var(--line2);box-shadow:0 12px 30px rgba(0,0,0,.5);color:var(--fg);font-size:12px;font-weight:450;line-height:1.45;text-align:left;z-index:40;pointer-events:none;white-space:normal}
+.help-tip:hover .help-pop,.help-tip:focus-visible .help-pop{display:block}
+.hd-more-wrap{position:relative;display:inline-flex}
+.hd-more-menu{position:absolute;left:0;top:calc(100% + 6px);min-width:230px;padding:5px;border-radius:10px;background:#111622;border:1px solid var(--line2);box-shadow:0 12px 28px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:2px;z-index:30}
+.hd-more-menu button{all:unset;box-sizing:border-box;width:100%;padding:8px 10px;border-radius:7px;font-size:12.5px;color:var(--fg);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.hd-more-menu button:hover,.hd-more-menu button:focus-visible{background:var(--hover);outline:none}
+.hd-details-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px}
+.hd-surf-card{margin-top:12px}
+.hd-surf-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.hd-surf-unavail{margin-top:12px;padding:12px 15px;border-radius:12px;background:var(--card);border:1px solid var(--line2);display:flex;flex-direction:column;gap:8px}
+.hd-surf-unavail-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.hd-surf-unavail-left{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--fg)}
+.hd-surf-unavail-left svg{width:16px;height:16px;color:var(--mut);flex:none}
+.hd-surf-unavail details{font-size:12.5px;color:var(--mut)}
+.hd-surf-unavail summary{cursor:pointer;color:var(--acc);font-weight:600;list-style:none}
+.hd-surf-unavail summary::-webkit-details-marker{display:none}
+.hd-surf-unavail p{margin:8px 0 0;line-height:1.5}
 .aic.has-img,.un-ic.has-img{background:transparent!important;border-color:transparent!important;color:transparent!important;overflow:visible}
 .aic.has-img img,.un-ic.has-img img{inset:0!important;width:100%!important;height:100%!important;object-fit:contain}
 .hd-saved-card{border-color:var(--line2);background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 5%,var(--card)),var(--card))}
@@ -9824,18 +9843,25 @@ function fmtDiskHours(h){
 }
 function hdSmartCard(sm,disk){
   if(!sm||sm._loading)return `<div class="card"><div class="mut"><span class="spin"></span> Lendo diagnóstico SMART e sensores do disco...</div></div>`;
-  if(!sm.ok)return `<div class="card"><div class="card-head sm"><div><div class="card-title">${disk?esc(disk.nome)+" · "+esc(disk.tipo)+" de "+fmtDisk(disk.size):"Diagnóstico SMART"}</div><div class="card-sub">Este disco não expôs sensores SMART sem privilégio. Você ainda pode tentar a leitura detalhada com <code>smartctl</code>.</div></div></div><div class="smartbtns mt10"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>Tentar novamente</button><button class="btn" data-a="smartread">Diagnóstico completo (smartctl)</button></div>${S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:8px">${esc(S.hd.smartMsg)}</div>`:""}</div>`;
+  if(!sm.ok)return `<div class="card"><div class="card-head sm"><div><div class="card-title">${disk?esc(disk.modelo||disk.nome)+" · "+esc(disk.tipo)+" de "+fmtDisk(disk.size):"Diagnóstico SMART"}</div><div class="card-sub">Este disco não expôs sensores SMART sem privilégio. Você ainda pode tentar a leitura detalhada com <code>smartctl</code>.</div></div></div><div class="smartbtns mt10"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>Tentar novamente</button><button class="btn" data-a="smartread">Diagnóstico completo (smartctl)</button></div>${S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:8px">${esc(S.hd.smartMsg)}</div>`:""}</div>`;
   const cor={ok:"var(--ok)",atencao:"var(--warn)",risco:"var(--err)"}[sm.nivel]||"var(--ok)";
   const pillIc=sm.nivel==="ok"?svg("shield"):svg("alert");
   const kpis=[];
-  if(sm.temp_c!=null)kpis.push(["Temperatura",sm.temp_c+" °C",""]);
-  if(sm.horas!=null)kpis.push(["Tempo ligado",num(sm.horas)+" h",fmtDiskHours(sm.horas)]);
-  if(sm.bad_sectors!=null)kpis.push(["Setores ruins",num(sm.bad_sectors),""]);
-  if(sm.selftest)kpis.push(["Autoteste",sm.selftest,""]);
+  const dupLabels=new Set();
+  if(sm.temp_c!=null){kpis.push(["Temperatura",sm.temp_c+" °C",""]);dupLabels.add("Temperatura")}
+  if(sm.horas!=null){kpis.push(["Tempo ligado",num(sm.horas)+" h",fmtDiskHours(sm.horas)]);dupLabels.add("Tempo ligado")}
+  if(sm.bad_sectors!=null){kpis.push(["Setores ruins",num(sm.bad_sectors),""]);dupLabels.add("Setores defeituosos");dupLabels.add("Setores ruins")}
+  if(sm.selftest){kpis.push(["Autoteste",sm.selftest,""]);dupLabels.add("Último autoteste");dupLabels.add("Autoteste")}
+  const extraItens=(sm.itens||[]).filter(i=>!dupLabels.has(i[0]));
   const hist=(S.hd.smartHist||[]).slice(0,6).map(h=>`<div><b>${esc({short:"Rápido",long:"Completo"}[h.tipo]||h.tipo||"Teste")}</b><span>${h.estado==="concluido"?"concluído":esc(h.estado||"—")} · ${dtime(h.t)}</span></div>`).join("");
-  const headTitle=disk?`${esc(disk.nome)} · ${esc(disk.tipo)} de ${fmtDisk(disk.size)}`:"Diagnóstico SMART";
-  const headSub=[sm.modelo||(disk&&disk.modelo)||"",sm.fonte?"Leitura via "+sm.fonte:""].filter(Boolean).join(" · ");
-  return `<div class="card"><div class="card-head sm"><div><div class="card-title">${headTitle}</div>${headSub?`<div class="card-sub">${esc(headSub)}</div>`:""}</div><span class="hd-pill ${esc(sm.nivel||"ok")}">${pillIc}<span>Saúde: ${esc(sm.titulo)}</span></span></div>${(sm.avisos||[]).map(a=>`<div class="desc" style="color:${cor};margin-top:8px">${esc(a)}</div>`).join("")}${kpis.length?`<div class="hd-kpis">${kpis.map(k=>`<div class="hd-kpi"><span>${esc(k[0])}</span><b>${esc(k[1])}</b>${k[2]?`<small class="mut" style="display:block;font-size:11px;margin-top:2px">${esc(k[2])}</small>`:""}</div>`).join("")}</div>`:""}<div class="hdkv" style="margin-top:8px">${(sm.itens||[]).map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join("")}</div><div class="smartbtns"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>${S.hd.smartBusy?"Lendo...":"Atualizar e salvar SMART"}</button><button class="btn" data-a="smartquick">Autoteste rápido (~2 min)</button><button class="btn" data-a="smartread">Diagnóstico completo (smartctl)</button><button class="btn" data-a="smarthist">${S.hd.smartHist?"Atualizar histórico":"Ver histórico"}</button></div>${S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:10px">${esc(S.hd.smartMsg)}</div>`:""}${hist?`<div class="smart-hist">${hist}</div>`:""}</div>`;
+  const headTitle=disk?`${esc(disk.modelo||disk.nome)} · ${esc(disk.tipo)} de ${fmtDisk(disk.size)}`:"Diagnóstico SMART";
+  const headSub=[disk&&disk.modelo?disk.nome:"",sm.fonte?"Leitura via "+sm.fonte:""].filter(Boolean).join(" · ");
+  const diagLines=(sm.avisos&&sm.avisos.length)
+    ?sm.avisos.map(a=>`<div class="desc" style="color:${cor};margin-top:8px">${esc(a)}</div>`).join("")
+    :(sm.nivel==="ok"?`<div class="desc" style="color:var(--ok);margin-top:8px">Disco saudável — nenhum sinal de falha detectado.</div>`:"");
+  const showDet=!!S.hd.showDetails;
+  const moreOpen=!!S.hd.moreOpen;
+  return `<div class="card"><div class="card-head sm"><div><div class="card-title">${headTitle}</div>${headSub?`<div class="card-sub">${esc(headSub)}</div>`:""}</div><span class="hd-pill ${esc(sm.nivel||"ok")}">${pillIc}<span>Saúde: ${esc(sm.titulo)}</span></span></div>${diagLines}${kpis.length?`<div class="hd-kpis">${kpis.map(k=>`<div class="hd-kpi"><span>${esc(k[0])}</span><b>${esc(k[1])}</b>${k[2]?`<small class="mut" style="display:block;font-size:11px;margin-top:2px">${esc(k[2])}</small>`:""}</div>`).join("")}</div>`:""}${extraItens.length&&showDet?`<div class="hdkv" style="margin-top:8px">${extraItens.map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join("")}</div>`:""}<div class="hd-details-row"><div class="smartbtns" style="margin-top:4px"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>${S.hd.smartBusy?"Lendo...":"Atualizar SMART"}</button><button class="btn" data-a="smartquick">Autoteste rápido (~2 min)</button><div class="hd-more-wrap"><button type="button" class="btn" data-a="hdmore" aria-expanded="${moreOpen}">Mais opções ▾</button>${moreOpen?`<div class="hd-more-menu" role="menu"><button type="button" data-a="smartread">Diagnóstico completo (smartctl)</button><button type="button" data-a="smarthist">${S.hd.smartHist?"Atualizar histórico":"Ver histórico de autotestes"}</button></div>`:""}</div></div>${extraItens.length?`<button type="button" class="link" data-a="hddetails" aria-expanded="${showDet}">${showDet?"Ocultar detalhes técnicos ▴":"Mais detalhes técnicos ▾"}</button>`:""}</div>${S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:10px">${esc(S.hd.smartMsg)}</div>`:""}${hist?`<div class="smart-hist">${hist}</div>`:""}</div>`;
 }
 async function smartHist(silent){
   try{const r=await api("/api/hd/selftest?dev="+encodeURIComponent(S.hd.dev));S.hd.smartHist=r.items||[];if(!silent){S.hd.smartOk=true;S.hd.smartMsg=(r.items||[]).length?"Histórico atualizado.":"Nenhum autoteste registrado ainda."}}
@@ -9894,7 +9920,7 @@ function renderHd(){syncSide();
   const viewMode=H.savedMode&&saved&&saved.checks&&saved.checks[H.savedMode]?H.savedMode:"";
   const liveHealth=(H.health&&H.health[d.dev])||null;
   const dot=x=>{const u=x.ultima||{},c=u.deep||u.basic||u.smart;const lh=H.health&&H.health[x.dev];if(c){const r=hdCheckResumo(c);return ` <span class="okd${r.cls==="warn"?" w":r.cls==="err"?" e":""}" style="margin:0 0 0 2px;width:6px;height:6px;box-shadow:none"></span>`}if(lh&&lh.ok){return ` <span class="okd${lh.nivel==="atencao"?" w":lh.nivel==="risco"?" e":""}" style="margin:0 0 0 2px;width:6px;height:6px;box-shadow:none"></span>`}return ""};
-  h+=`<div class="chips tight mb12">${H.disks.map(x=>`<button class="chip${x.dev===d.dev?" on":""}" data-a="hdsel" data-v="${esc(x.dev)}" title="${esc(hdUltimaTitulo(x))}">${esc(x.nome)} · ${esc(x.tipo)} ${fmt(x.size)}${x.modelo?" · "+esc(x.modelo):""}${dot(x)}</button>`).join("")}</div>`;
+  h+=`<div class="chips tight mb12">${H.disks.map(x=>{const lbl=x.modelo?`${x.modelo} · ${fmt(x.size)} · ${x.tipo}`:`${x.nome} · ${x.tipo} ${fmt(x.size)}`;return `<button class="chip${x.dev===d.dev?" on":""}" data-a="hdsel" data-v="${esc(x.dev)}" title="${esc(x.dev+" — "+hdUltimaTitulo(x))}">${esc(lbl)}${dot(x)}</button>`}).join("")}</div>`;
   if(H.err&&H.helperHd!==false)h+=`<div class="banner bad">${esc(H.err)}</div>`;
   if(viewMode){
     h+=`<div class="row between mb10"><span class="badge">Resultado salvo em ${esc(d.nome)}</span><button class="link" data-a="hdshow" data-v="">Voltar ao resumo</button></div>`;
@@ -9902,10 +9928,14 @@ function renderHd(){syncSide();
   }else if(!run){
     h+=hdSmartCard(liveHealth,d);
     const est=d.size/(d.tipo==="HD"?110e6:d.tipo==="SSD"?350e6:1500e6);
-    const needPkg=`<div class="hd-dis-why">Disponível no pacote nativo (<code>.pkg.tar.zst</code> ou <code>.deb</code>) com policy Polkit.</div>`;
-    h+=`<div class="hdopts mt12"><div class="card"><div class="card-title">Teste de superfície (básico)</div><div class="card-sub">Testa leitura de amostras em cada região do disco em cerca de 1 minuto (somente leitura).</div><div class="mt14"><button class="btn${H.helperHd===false?"":" pri"}" data-a="hdstart" data-v="basic"${H.helperHd===false?' disabled title="Requer o pacote nativo instalado no sistema"':""}>Iniciar verificação básica</button>${H.helperHd===false?needPkg:""}</div></div><div class="card"><div class="card-title">Teste de superfície (profundo)</div><div class="card-sub">Lê o disco inteiro bloco por bloco para detectar falhas e áreas lentas. Estimativa: <span class="fw600">${fmtDur(est)}</span>.</div><div class="mt14"><button class="btn" data-a="hdstart" data-v="deep"${H.helperHd===false?' disabled title="Requer o pacote nativo instalado no sistema"':""}>Iniciar verificação profunda</button>${H.helperHd===false?needPkg:""}</div></div></div>`;
+    const surfMode=H.surfMode==="deep"?"deep":"basic";
     if(H.helperHd===false){
-      h+=`<details class="hd-setup"><summary>${svg("info")} Como ativar testes de superfície bloco a bloco (opcional)</summary><p>A leitura de saúde SMART, temperatura, tempo ligado e autotestes já funcionam normalmente aqui no AppImage. Para habilitar também a leitura direta de superfície bloco a bloco e o isolamento de blocos, instale o pacote nativo do Linux Clean Space (<code>.pkg.tar.zst</code> no Arch/CachyOS ou <code>.deb</code> no Ubuntu/Debian), que inclui o auxiliar com policy Polkit em <code>/usr/lib/linux-clean-space</code>.</p></details>`;
+      h+=`<div class="hd-surf-unavail"><div class="hd-surf-unavail-row"><div class="hd-surf-unavail-left">${svg("disk")}<span>Teste de superfície bloco a bloco</span><span class="badge">Requer pacote nativo</span><button type="button" class="help-tip" aria-label="Sobre o teste de superfície">?<span class="help-pop">Disponível no pacote nativo (.pkg.tar.zst no Arch/CachyOS ou .deb no Ubuntu/Debian) com policy Polkit. A leitura SMART e os autotestes já funcionam normalmente no AppImage.</span></button></div><details><summary>Como ativar ▾</summary><p>A leitura de saúde SMART, temperatura, tempo ligado e autotestes já funcionam normalmente no AppImage. Para habilitar também o teste de superfície bloco a bloco e o isolamento de blocos, instale o pacote nativo do Linux Clean Space (<code>.pkg.tar.zst</code> ou <code>.deb</code>), que inclui o auxiliar em <code>/usr/lib/linux-clean-space</code>.</p></details></div></div>`;
+    }else{
+      const surfDesc=surfMode==="deep"
+        ?`Lê o disco inteiro bloco por bloco para detectar falhas e áreas lentas. Estimativa: ${fmtDur(est)}.`
+        :`Testa leitura de amostras em cada região do disco em cerca de 1 minuto (somente leitura).`;
+      h+=`<div class="card hd-surf-card"><div class="hd-surf-top"><div><div class="card-title" style="display:flex;align-items:center;gap:8px">Teste de superfície <button type="button" class="help-tip" aria-label="Diferença entre básico e profundo">?<span class="help-pop">Básico testa amostras rápidas em cada região (~1 min). Profundo lê todos os blocos do disco para achar falhas ocultas ou setores lentos. Ambos são somente leitura.</span></button></div><div class="card-sub">${esc(surfDesc)}</div></div><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><div class="segctl" role="tablist" aria-label="Modo do teste de superfície"><button type="button" role="tab" class="${surfMode==="basic"?"on":""}" aria-selected="${surfMode==="basic"}" data-a="hdsurfmode" data-v="basic">Básico (~1 min)</button><button type="button" role="tab" class="${surfMode==="deep"?"on":""}" aria-selected="${surfMode==="deep"}" data-a="hdsurfmode" data-v="deep">Profundo (${fmtDur(est)})</button></div><button class="btn pri" data-a="hdstart" data-v="${surfMode}">Iniciar verificação</button></div></div></div>`;
     }
     if(liveHere){
       h+=hdResult(st,true);
@@ -10330,12 +10360,16 @@ async function doClean(){
 }
 document.addEventListener("click",async ev=>{
   const _outMenu=S.appMenu!=null&&!ev.target.closest(".app-more-wrap");
-  const el=ev.target.closest("[data-a]");if(!el){if(_outMenu){S.appMenu=null;if(S.view==="apps")renderApps()}return}if(_outMenu)S.appMenu=null;if(el.classList.contains("modalbg")&&ev.target!==el)return;
+  const _outHdMenu=S.hd&&S.hd.moreOpen&&!ev.target.closest(".hd-more-wrap");
+  const el=ev.target.closest("[data-a]");if(!el){if(_outMenu){S.appMenu=null;if(S.view==="apps")renderApps()}if(_outHdMenu){S.hd.moreOpen=false;if(S.view==="hd")renderHd()}return}if(_outMenu)S.appMenu=null;if(_outHdMenu&&el.dataset.a!=="hdmore")S.hd.moreOpen=false;if(el.classList.contains("modalbg")&&ev.target!==el)return;
   const a=el.dataset.a,v=el.dataset.v;
   if(el.tagName==="BUTTON"&&el.disabled)return;
   if(a==="view"){S.focus=null;S.view=v;render();if(v==="home"){loadHist();loadTrash()}if(v==="apps"){if(!S.apps)loadApps();loadUse()}if(v==="scan")scanPoll();if(v==="hd")hdInit();if(v==="trash")loadTrash()}
-  else if(a==="hdsel"){S.hd.dev=v;S.hd.follow=false;S.hd.err="";S.hd.savedMode="";S.hd.smartHist=null;S.hd.smartMsg="";S.hd.st={state:"idle"};renderHd();hdPoll();hdLoadHealth(v,false);smartHist(true)}
-  else if(a==="hdchecksmart"){hdCheckSmart()}
+  else if(a==="hdsel"){S.hd.dev=v;S.hd.follow=false;S.hd.err="";S.hd.savedMode="";S.hd.smartHist=null;S.hd.smartMsg="";S.hd.moreOpen=false;S.hd.st={state:"idle"};renderHd();hdPoll();hdLoadHealth(v,false);smartHist(true)}
+  else if(a==="hddetails"){S.hd.showDetails=!S.hd.showDetails;renderHd()}
+  else if(a==="hdmore"){S.hd.moreOpen=!S.hd.moreOpen;renderHd()}
+  else if(a==="hdsurfmode"){S.hd.surfMode=v;renderHd()}
+  else if(a==="hdchecksmart"){S.hd.moreOpen=false;hdCheckSmart()}
   else if(a==="hdclearcache"){const d=(S.hd.disks||[]).find(x=>x.dev===S.hd.dev);modal(`<h4>Apagar cache de verificações?</h4><div class="mut">Isto apaga os resultados salvos de verificação para <b>${esc(d?d.nome:S.hd.dev)}</b>. Nenhum arquivo pessoal é afetado.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmhdclear">Apagar cache</button></div>`)}
   else if(a==="confirmhdclear"){modal("");const r=await post("/api/hd/clear-cache",{dev:S.hd.dev||""});S.hd.savedMode="";S.hd.st={state:"idle"};if(r.ok){try{const _hr=await api("/api/hd/disks");S.hd.disks=_hr.disks}catch(e){}announce("Cache de verificações apagado.")}await hdPoll();renderHd()}
   else if(a==="hdstart"){hdStart(v)}
@@ -10343,8 +10377,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="hdshow"){S.hd.savedMode=v||"";renderHd();const mm=$("#main");if(mm)mm.scrollTop=0}
   else if(a==="smartquick"){smartRun("rapido")}
   
-  else if(a==="smartread"){smartRead()}
-  else if(a==="smarthist"){S.hd.smartMsg="";smartHist(false)}
+  else if(a==="smartread"){S.hd.moreOpen=false;smartRead()}
+  else if(a==="smarthist"){S.hd.moreOpen=false;S.hd.smartMsg="";smartHist(false)}
   else if(a==="hdiso"){isoOpen()}
   else if(a==="isosel"){S.iso.sel=v;S.iso.ack=false;S.iso.typed="";isoModal()}
   else if(a==="isoack"){S.iso.ack=!S.iso.ack;isoModal()}
