@@ -303,9 +303,11 @@ def _parse_df(txt: str) -> dict:
 
 def _parse_locked(txt: str) -> bool:
     low = txt.lower()
-    if "isshowing=true" in low or "mshowinglockscreen=true" in low or "iskeyguardlocked=true" in low:
+    if "mshowinglockscreen=true" in low or "mdreaminglockscreen=true" in low or "iskeyguardlocked=true" in low:
         return True
     if "mwakefulness=asleep" in low or "mwakefulness=dozing" in low:
+        return True
+    if "display power: state=off" in low:
         return True
     return False
 
@@ -322,8 +324,8 @@ def visao_geral(serial: str) -> dict:
         'echo "===BATT===";'
         'dumpsys battery 2>/dev/null;'
         'echo "===LOCK===";'
-        'dumpsys window policy 2>/dev/null | grep -iE "showing|keyguard|lockscreen" | head -n 8;'
-        'dumpsys power 2>/dev/null | grep -i "mWakefulness=" | head -n 2;'
+        'dumpsys window 2>/dev/null | grep -iE "mShowingLockscreen=|mDreamingLockscreen=|isKeyguardLocked=" | head -n 6;'
+        'dumpsys power 2>/dev/null | grep -iE "mWakefulness=|Display Power: state=" | head -n 4;'
         'echo "===DF===";'
         f'df -k {shlex.quote(STORAGE_ROOT)} 2>/dev/null;'
         'echo "===THUMBS===";'

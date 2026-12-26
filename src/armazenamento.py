@@ -7972,6 +7972,17 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .ph-app-meta small{display:block;font-size:11.5px;color:var(--mut);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ph-step-list{margin:10px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:8px;color:var(--fg);font-size:13px;line-height:1.5}
 .ph-step-list li small{display:block;color:var(--mut);margin-top:2px}
+.banner.warn{background:var(--warns);border-color:var(--warnb);color:var(--warn)}
+.scan-scopes{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin:10px 0 14px}
+.scan-scope{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:11px;background:var(--card2);border:1px solid var(--line);color:var(--fg);cursor:pointer;text-align:left;font:inherit;transition:border-color .15s,background .15s}
+.scan-scope:hover{border-color:var(--line2);background:var(--hover)}
+.scan-scope.on{border-color:var(--acc);background:var(--accs)}
+.scan-scope svg{width:18px;height:18px;flex:none;color:var(--acc);margin-top:2px}
+.scan-scope b{display:block;font-size:13.5px;font-weight:650}
+.scan-scope small{display:block;font-size:11.5px;color:var(--mut);margin-top:2px;word-break:break-all}
+.scan-what{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:12px}
+.scan-what>div{padding:10px 12px;border-radius:10px;background:var(--card2);border:1px solid var(--line);font-size:12px;color:var(--mut)}
+.scan-what b{display:block;color:var(--fg);font-size:12.5px;margin-bottom:2px}
 .aic.has-img,.un-ic.has-img{background:transparent!important;border-color:transparent!important;color:transparent!important;overflow:visible}
 .aic.has-img img,.un-ic.has-img img{inset:0!important;width:100%!important;height:100%!important;object-fit:contain}
 .hd-saved-card{border-color:var(--line2);background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 5%,var(--card)),var(--card))}
@@ -9474,19 +9485,27 @@ function renderScan(){
   if(sc.state==="running")h+=scanRunning(sc);else if(S.rview==="result"&&S.result)h+=scanResult();else h+=scanIdle(sc);
   $("#app").innerHTML=h;
 }
+function scanScopePretty(e){
+  if(e.key==="home")return {title:"Minha pasta pessoal",sub:"~",ic:"userfolder"};
+  if(e.key==="disk:/"||e.raiz==="/")return {title:"Disco do sistema",sub:"/",ic:"disk"};
+  const base=(e.raiz||e.label||"").split("/").filter(Boolean).pop()||e.label;
+  return {title:base.toUpperCase(),sub:e.raiz||e.label,ic:"disk"};
+}
 function scanIdle(sc){
   const es=sc.escopos||[];if(es.length&&!es.find(e=>e.key===S.scope))S.scope=es[0].key;
   const hist=(sc.hist||{})[S.scope];
-  let h=`<div class="card"><div class="page-title">Verificação profunda</div><div class="page-sub">Analise o local escolhido para encontrar pastas grandes, arquivos antigos, tipos de arquivo, duplicados e lixo esquecido. Nada é apagado nesta etapa.</div>`;
+  const exclN=(S.cfg&&S.cfg.exclusoes||[]).length;
+  let h=`<div class="card"><div class="card-head sm"><div><div class="page-title">Verificação profunda</div><div class="page-sub">Escolha um local para mapear o que mais ocupa espaço. <b>Nada é apagado automaticamente</b> — você revisa tudo antes.</div></div>${hist?`<button class="btn" data-a="scanshow">Ver último resultado ›</button>`:""}</div>`;
   if(sc.state==="cancelled")h+=`<div class="banner bad mt12">Verificação cancelada.</div>`;
   if(sc.state==="error")h+=`<div class="banner bad mt12">A verificação falhou: ${esc(sc.erro)}</div>`;
   if(S.scanErr)h+=`<div class="banner bad mt12">${esc(S.scanErr)}</div>`;
-  h+=`<div class="mut small mt14 mb8 fw600">Local de verificação</div><div class="chips tight mb10">${es.map(e=>`<button class="chip${e.key===S.scope?" on":""}" data-a="scope" data-v="${esc(e.key)}">${esc(e.label)}</button>`).join("")}</div>`;
-  h+=`<label class="chk"><input type="checkbox" data-a="dupt" ${S.dup?"checked":""}> <span>Procurar também arquivos duplicados <span class="mut">(mais demorado)</span></span></label>`;
-  if(hist)h+=`<div class="tip">Última verificação: ${ago(hist.date)} · ${fmtDur(hist.seconds)} · ${num(hist.files)} arquivos.<br><span class="fw600">Estimativa desta vez: ~${fmtDur(hist.seconds)}</span>${S.dup?" + busca de duplicados":""}.</div>`;
-  else h+=`<div class="tip">Primeira verificação deste local: a estimativa de tempo ficará mais precisa nas próximas execuções.</div>`;
-  if(S.scope==="disk:/")h+=`<div class="mut small mt10">Como usuário comum, algumas pastas do sistema podem não ser legíveis; os tamanhos são aproximados.</div>`;
-  h+=`<div class="toolbar mt16"><button class="btn pri" data-a="scanstart">Iniciar verificação</button>${hist?`<button class="btn" data-a="scanshow">Ver último resultado</button>`:""}</div></div>`;
+  h+=`<div class="mut small mt14 fw600">1. Escolha onde verificar</div><div class="scan-scopes">${es.map(e=>{const pr=scanScopePretty(e),eh=(sc.hist||{})[e.key];return `<button type="button" class="scan-scope${e.key===S.scope?" on":""}" data-a="scope" data-v="${esc(e.key)}">${svg(pr.ic)}<span><b>${esc(pr.title)}</b><small>${esc(pr.sub)}${eh?" · "+ago(eh.date):""}</small></span></button>`}).join("")}</div>`;
+  h+=`<div class="mut small fw600 mb6">2. Opções da análise</div><label class="chk"><input type="checkbox" data-a="dupt" ${S.dup?"checked":""}> <span>Procurar também arquivos duplicados <span class="mut">(compara conteúdo; leva um pouco mais de tempo)</span></span></label>`;
+  if(hist)h+=`<div class="tip">Última verificação: <b>${ago(hist.date)}</b> · ${num(hist.files)} arquivos analisados em ${fmtDur(hist.seconds)}. Estimativa agora: <b>~${fmtDur(hist.seconds)}</b>${S.dup?" + duplicados":""}.</div>`;
+  else h+=`<div class="tip">Primeira verificação deste local — a estimativa de tempo ficará mais precisa nas próximas vezes.</div>`;
+  if(S.scope==="disk:/")h+=`<div class="mut small mt8">Como usuário comum, pastas restritas do sistema são puladas automaticamente.</div>`;
+  h+=`<div class="row between mt16" style="gap:10px;flex-wrap:wrap"><div class="toolbar" style="margin:0"><button class="btn pri" data-a="scanstart">Iniciar verificação</button>${hist?`<button class="btn" data-a="scanshow">Abrir último resultado</button>`:""}</div><span class="mut small">${exclN?`${exclN} pasta(s) ignorada(s) · `:"Nenhuma pasta ignorada · "}<button type="button" class="link" data-a="view" data-v="settings">Configurar exclusões ›</button></span></div></div>`;
+  h+=`<div class="card"><div class="card-title" style="font-size:14px">O que esta verificação encontra</div><div class="scan-what"><div><b>Maiores pastas</b>Mostra quais pastas ocupam mais espaço para você navegar dentro delas.</div><div><b>Arquivos antigos e grandes</b>Destaca arquivos pesados parados há meses sem uso.</div><div><b>Cópias duplicadas</b>Acha arquivos idênticos e mantém sempre pelo menos 1 cópia segura.</div><div><b>Lixo provável</b>Downloads incompletos, sobras de apps Flatpak e temporários esquecidos.</div></div></div>`;
   return h;
 }
 function scanRunning(sc){
@@ -10020,7 +10039,15 @@ function hdResult(st,skipSmart){
     else ver=`<span class="ok">● Todos os blocos testados foram lidos sem problemas.</span>${st.mode==="basic"?" A verificação básica testa amostras; para análise completa use a profunda.":""}`;
   }else if(st.state==="cancelled")ver="Verificação cancelada.";
   else if(st.state==="error")ver=`<span class="err">${esc(st.erro||"A verificação falhou.")}</span>`;
-  let h=`<div class="card"><div class="card-head sm"><div><div class="card-title">${st.savedView?`Resultado salvo · verificação ${modo}`:run?`Verificação ${modo} em andamento`:`Resultado da verificação ${modo}`}</div><div class="card-sub">${esc(st.nome||"")}${st.savedView&&st.quando?` · ${dtime(st.quando)}`:""}</div></div>${st.savedView?`<button class="link" data-a="hdshow" data-v="">Voltar ao resumo</button>`:run?`<button class="btn" data-a="hdcancel">Cancelar</button>`:""}</div>`;
+  const _diskObj=(S.hd.disks||[]).find(x=>x.dev===(st.dev||S.hd.dev))||null;
+  const _lh=_diskObj&&S.hd.health&&S.hd.health[_diskObj.dev];
+  const _smPill=_lh&&_lh.ok&&!st.savedView&&!run?`<span class="hd-pill ${esc(_lh.nivel||"ok")}">${_lh.nivel==="ok"?svg("shield"):svg("alert")}<span>Saúde: ${esc(_lh.titulo)}</span></span>`:"";
+  const _resTitle=st.savedView
+    ?`${_diskObj?esc(hdDiskTitle(_diskObj))+" · ":""}Verificação ${modo}`
+    :run?`Verificação ${modo} em andamento`
+    :(_diskObj?esc(hdDiskTitle(_diskObj)):`Resultado da verificação ${modo}`);
+  const _resSub=[`Verificação ${modo}`,st.nome||(_diskObj&&_diskObj.nome)||"",st.quando?dtime(st.quando):""].filter(Boolean).join(" · ");
+  let h=`<div class="card"><div class="card-head sm"><div><div class="card-title">${_resTitle}</div><div class="card-sub">${esc(_resSub)}</div></div><div class="row" style="gap:8px;align-items:center">${_smPill}${st.savedView?`<button class="link" data-a="hdshow" data-v="">Voltar ao resumo</button>`:run?`<button class="btn" data-a="hdcancel">Cancelar</button>`:""}</div></div>`;
   if(run)h+=`<div class="bar big mt10" id="hd-progress"><div class="seg" id="hd-progress-fill" style="width:${pct}%;background:var(--acc)"></div></div><div class="row2"><span id="hd-percent">${pct}%</span><span id="hd-eta">${st.eta!=null?"Restam ~"+fmtDur(st.eta):"calculando..."}</span></div>`;
   else h+=`<div class="desc mt10 mb12">${ver}</div>`;
   if(st.nc){
@@ -10028,7 +10055,6 @@ function hdResult(st,skipSmart){
     const bp=st.done?(st.bad/st.done*100).toFixed(1):"0.0";
     h+=`<div class="hdwrap" data-hd-live="${run?1:0}"><div class="hdgrid" id="hd-grid" style="--cols:${st.cols}">${cells}</div><div class="hdside"><div class="hdleg"><div><i class="c1"></i>Ok</div><div><i class="c2"></i>Lento</div><div><i class="c3"></i>Com falha</div><div><i class="c0"></i>Não testado</div><div class="mut small mt8">Cada bloco = ${fmt(st.cell)}</div></div><div class="hdstat"><span>Falhas</span><b id="hd-bad-pct">${bp} %</b><span>Lentos</span><b id="hd-slow">${num(st.slow)}</b><span>Velocidade</span><b id="hd-speed">${st.vel?st.vel.toFixed(0)+" MB/s":"—"}</b><span>Posição</span><b id="hd-pos">${fmt(st.pos)}</b><span>Decorrido</span><b id="hd-elapsed">${hms(st.t)}</b></div></div></div>`;
   }else if(run)h+=`<div class="mut mt10"><span class="spin"></span> Aguardando autorização e preparando...</div>`;
-  const _diskObj=(S.hd.disks||[]).find(x=>x.dev===(st.dev||S.hd.dev))||null;
   return h+`</div>`+(skipSmart?"":hdSmartCard(st.smart,_diskObj,!!st.savedView,st.quando))+(st.savedView?"":hdIsoPanel(st));
 }
 function renderHd(){syncSide();
@@ -10048,7 +10074,9 @@ function renderHd(){syncSide();
     h+=`<div class="row between mb10"><span class="badge">Resultado salvo em ${esc(d.nome)}</span><button class="link" data-a="hdshow" data-v="">Voltar ao resumo</button></div>`;
     h+=hdResult(Object.assign({},saved.checks[viewMode],{savedView:true,nome:d.nome}));
   }else if(!run){
-    h+=hdSmartCard(liveHealth,d);
+    const lastSurf=saved&&saved.checks&&(saved.checks.deep||saved.checks.basic);
+    const hasSurfResult=!!(liveHere||lastSurf);
+    if(!hasSurfResult)h+=hdSmartCard(liveHealth,d);
     const est=d.size/(d.tipo==="HD"?110e6:d.tipo==="SSD"?350e6:1500e6);
     const surfMode=H.surfMode==="deep"?"deep":"basic";
     if(H.helperHd===false){
@@ -10063,9 +10091,8 @@ function renderHd(){syncSide();
       h+=hdResult(st,true);
       if(saved)h+=hdSavedPanel(saved);
     }else if(saved){
+      if(lastSurf)h+=hdResult(Object.assign({},lastSurf,{savedView:false,nome:d.nome,dev:d.dev}),true);
       h+=hdSavedPanel(saved);
-      const lastSurf=saved.checks&&(saved.checks.deep||saved.checks.basic);
-      if(lastSurf)h+=hdResult(Object.assign({},lastSurf,{savedView:true,nome:d.nome}),true);
     }
   }else if(liveHere){
     h+=hdResult(st);
@@ -10330,6 +10357,17 @@ async function phoneLoadOverview(){
   catch(e){S.phone.overview={ok:false,error:String(e)}}
   if(S.view==="phone")renderPhone();
 }
+async function phoneLoadOverviewSilent(){
+  if(!S.phone.serial||!S.phone.overview||S.phone.overview._loading)return;
+  try{
+    const nv=await api("/api/phone/overview?serial="+encodeURIComponent(S.phone.serial));
+    if(nv&&nv.ok){
+      const changed=nv.locked!==S.phone.overview.locked||(nv.battery&&S.phone.overview.battery&&nv.battery.level!==S.phone.overview.battery.level);
+      S.phone.overview=nv;
+      if(changed&&S.view==="phone")renderPhone();
+    }
+  }catch(e){}
+}
 async function phoneLoadApps(){
   if(!S.phone.serial)return;
   S.phone.apps={_loading:true};
@@ -10435,7 +10473,7 @@ function renderPhone(keepFocus){
       const circ=2*Math.PI*42,dash=(Math.min(100,st.pct||0)/100)*circ;
       h+=`<div class="card"><div class="card-head sm"><div><div class="card-title">${esc(ov.model||dev.model)}</div><div class="card-sub">Android ${esc(ov.android||"—")} · Conectado via ${ov.connection==="wifi"?"Wi-Fi":"USB"}</div></div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-a="phtab" data-v="scan">Verificação profunda</button><button class="btn sm" data-a="phtab" data-v="apps">Aplicativos</button>${ov.trash_count?`<button class="btn sm" data-a="phtab" data-v="trash">Lixeira (${ov.trash_count})</button>`:""}${ov.connection==="wifi"?`<button class="btn sm" data-a="phdisconnect">Desconectar Wi-Fi</button>`:""}</div></div>`;
       h+=`<div class="row" style="gap:24px;align-items:center;flex-wrap:wrap;margin-top:14px"><svg width="110" height="110" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="42" fill="none" stroke="var(--track)" stroke-width="11"/><circle cx="55" cy="55" r="42" fill="none" stroke="var(--acc)" stroke-width="11" stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 55 55)"/><text x="55" y="53" text-anchor="middle" fill="var(--fg)" font-size="20" font-weight="750">${st.pct||0}%</text><text x="55" y="69" text-anchor="middle" fill="var(--mut)" font-size="10.5">em uso</text></svg><div class="ph-hero" style="flex:1;margin-top:0"><div class="ph-stat"><span>Usado</span><b>${fmt(st.used)}</b></div><div class="ph-stat"><span>Disponível</span><b>${fmt(st.free)}</b></div><div class="ph-stat"><span>Capacidade</span><b>${fmt(st.total)}</b></div><div class="ph-stat"><span>Bateria</span><b>${bt.level!=null?bt.level+"%":"—"}</b><small class="mut" style="font-size:11px">${esc(bt.status||"")}${bt.temp_c!=null?" · "+bt.temp_c+" °C":""}</small></div></div></div></div>`;
-      if(ov.thumbs_bytes>0){
+      if(ov.thumbs_bytes>=1024){
         h+=`<div class="card"><div class="row between" style="gap:12px;flex-wrap:wrap"><div><div class="card-title">Limpeza rápida: Miniaturas da galeria</div><div class="card-sub">Cache recriável automaticamente pelo celular (${fmt(ov.thumbs_bytes)}). Nenhuma foto ou vídeo original é apagado.</div></div><button class="btn pri" data-a="phthumbs">Limpar miniaturas · ${fmt(ov.thumbs_bytes)}</button></div></div>`;
       }
       const maxF=Math.max(1,...(ov.folders||[]).map(f=>f.size||0));
@@ -10928,7 +10966,7 @@ async function checkUpdates(force){
     S.disks=(await api("/api/disks")).disks;S.disk=(S.disks.find(d=>d.mount==="/")||S.disks[0]||{}).mount;
     const c=await api("/api/cats");S.cats=c.cats;S.folders=c.folders;render();
     loadApps();scanPoll();loadTrash();phonePollDevices(true);
-    setInterval(()=>phonePollDevices(true),15000);
+    setInterval(()=>{phonePollDevices(true);if(S.view==="phone"&&S.phone.serial&&S.phone.tab==="overview")phoneLoadOverviewSilent()},6000);
     loadSizes(S.cats.map(x=>x.key).concat(S.folders.map(x=>x.key)));
   }catch(e){
     try{render()}catch(_){ }
