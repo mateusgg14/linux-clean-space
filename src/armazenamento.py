@@ -7019,7 +7019,8 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 /* ===== Painel unificado, pílulas e raio-X ===== */
 .bub .be{font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--mut);margin-bottom:4px}
 .bub .bq{margin:14px auto 0;border-radius:999px;padding:11px 24px}
-.bub .bundo{display:block;margin:8px auto 0;background:none;border:0;color:var(--accsfg);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;padding:4px 10px}
+.bub .bundo{display:inline-flex;align-items:center;gap:6px;margin:0;padding:6px 12px;border:1px solid var(--line2);border-radius:9px;background:var(--card2);color:var(--fg);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
+.bub .bundo:hover:not(:disabled){background:var(--hover);border-color:var(--accb)}
 .bb.foc .bo{box-shadow:0 0 0 3px color-mix(in srgb,var(--bc) 30%,transparent)}
 .bb.foc.on .bo{box-shadow:0 0 0 3px color-mix(in srgb,var(--bc) 30%,transparent),0 12px 30px -10px color-mix(in srgb,var(--bc) 85%,transparent),inset 0 2px 0 rgba(255,255,255,.35)}
 .bchips{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:14px}
@@ -7057,8 +7058,8 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .vlink{display:block;margin:6px auto 16px;background:none;border:0;color:var(--faint);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .vlink:hover{color:var(--mut)}
 /* ===== v3: tanque, legenda e cartão da bolha ===== */
-.bub .tank{height:8px;max-width:340px;margin:12px auto 0;border-radius:99px;background:var(--track);overflow:hidden}
-.bub .tank i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--ok),color-mix(in srgb,var(--ok) 55%,#fff));transition:width .35s cubic-bezier(.3,1.2,.5,1)}
+.bub .tank{height:7px;max-width:380px;width:100%;margin:8px 0 6px;border-radius:99px;background:var(--track);overflow:hidden}
+.bub .tank i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#3b82f6,#60a5fa);transition:width .35s cubic-bezier(.3,1.2,.5,1)}
 .bleg{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;margin-top:12px;font-size:12px;color:var(--mut)}
 .bleg span{display:inline-flex;align-items:center;gap:6px}
 .bleg i{width:9px;height:9px;border-radius:50%;background:var(--ok)}
@@ -7278,11 +7279,29 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .clean-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}
 .clean-head .bt{font-size:18px;font-weight:700;letter-spacing:-.2px;text-align:left;margin:0}
 .clean-head .bs{font-size:12.5px;color:var(--mut);text-align:left;margin:4px 0 0;line-height:1.45}
-.clean-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.clean-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:10px 0 12px}
 .bub.card{padding:20px;margin-top:16px}
-.bub .bh{text-align:left;margin:0}
-.bub .mkc{justify-content:flex-start;margin:10px 0 0;max-width:none}
+.bub .bh{text-align:left;margin:0;flex:1;min-width:260px}
+.bub .mkc{justify-content:flex-start;margin:0 0 14px;max-width:none}
 .bub .bleg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0}
+.sz-tabs{display:inline-flex;gap:3px;padding:3px;border-radius:10px;background:var(--hover);border:1px solid var(--line)}
+.sz-tabs button{border:0;background:none;color:var(--mut);font:inherit;font-size:12px;font-weight:600;padding:5px 11px;border-radius:7px;cursor:pointer;transition:background .15s,color .15s}
+.sz-tabs button.on{background:var(--card);color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.mgroup{margin-top:14px}
+.mgroup:first-of-type{margin-top:4px}
+.mgroup-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.mgroup-head h4{margin:0;font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.mgroup-head span{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.bub .mosaic.mosaic-light{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:9px}
+.mtile.light{padding:10px 12px;min-height:88px;gap:6px;border-radius:11px}
+.mtile.light .mic{width:26px;height:26px;border-radius:7px}
+.mtile.light .mtop svg{width:14px;height:14px}
+.mtile.light .mchk{width:19px;height:19px;border-radius:6px;font-size:11px}
+.mtile.light em{font-size:12.5px}
+.mtile.light .msz{font-size:16px;font-weight:750;margin-top:0}
+.mtile.light .mfoot{padding-top:6px;gap:6px}
+.mtile.light small{font-size:10.5px}
+.mtile.light .bv{padding:3px 8px;font-size:10.5px;border-radius:6px}
 .app-item .app-item-size-inline{display:none;font-size:12px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
 .app-item .s{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;margin-top:6px;white-space:normal}
 .app-item .s .u{padding:3px 8px;border-radius:999px;font-size:10.5px;line-height:1.35}
@@ -7741,7 +7760,7 @@ let S={view:"home",disks:[],disk:"/",cats:[],folders:[],sizes:{},sel:new Set(),s
   modo:"simples",filtersOpen:false,appOpen:new Set(),appMenu:null,showTipos:false,
   sideMini:(()=>{try{return localStorage.getItem("lcs-side-mini")==="1"}catch(e){return false}})(),
   cfg:{dias_sem_uso:30,tema:"escuro",idioma:"pt"},dry:false,
-  trashSel:new Set(),trashOpen:new Set(),trashQ:"",trashSort:"size",segOpen:"",
+  trashSel:new Set(),trashOpen:new Set(),trashQ:"",trashSort:"size",segOpen:"",sizeTab:"all",
   scan:{state:"idle"},scope:"home",dup:false,rview:"idle",result:null,rtab:"home",tpath:[],tr:null,scanErr:"",ssel:new Set(),ssz:{},sinfo:"",bk:null,
   smartLog:null,cfgMsg:""};
 S.hd={disks:null,dev:"",st:{state:"idle"},err:"",savedMode:"",follow:true};
@@ -7935,7 +7954,8 @@ Object.assign(I18N,{
 "Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"View: pacman libraries and dependencies (also included in Packages).",
 "Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"View: all pacman packages (apps + dependencies; does not add to Apps).",
 "Esvaziar tudo":"Empty all","Esvaziar selecionados":"Empty selected","Restaurar selecionados":"Restore selected","Buscar na lixeira...":"Search trash...","Ver caminho":"Show path","Ocultar caminho":"Hide path","Selecionar tudo":"Select all","Desmarcar tudo":"Clear selection","Desmarcar":"Clear",
-"Ver categorias como:":"View categories as:","Abrir Aplicativos":"Open Apps","Abrir Flatpak":"Open Flatpak","Abrir Verificação profunda":"Open Deep Scan","Marcar o que é seguro":"Select what is safe","Abrir":"Open","item(ns)":"item(s)",
+"Ver categorias como:":"View categories as:","Abrir Aplicativos":"Open Apps","Abrir Flatpak":"Open Flatpak","Abrir Verificação profunda":"Open Deep Scan","Marcar o que é seguro":"Select what is safe",
+"Arquivos pesados":"Heavy files","Arquivos mais leves":"Lighter files","Abrir":"Open","item(ns)":"item(s)",
 "Toque em look inside › para ver o que cada bolha guarda.":"Tap look inside › to see what each bubble holds.","Toque em ver dentro › para ver o que cada bolha guarda.":"Tap look inside › to see what each bubble holds.",
 "Marcar o que é seguro":"Select what is safe","Recria sozinho":"Recreates itself","Veja antes de apagar":"Check before deleting",
 "Pacotes órfãos":"Orphan packages","Downloads de programação (npm)":"Programming downloads (npm)","Gráficos da placa NVIDIA":"NVIDIA graphics cache","Gráficos de jogos (Steam)":"Game graphics (Steam)","Cache de pacotes (pacman)":"Package cache (pacman)","Temporários dos apps Flatpak":"Flatpak app temporary files","Dados temporários dos apps":"App temporary data","Arquivos temporários":"Temporary files","Miniaturas de imagens":"Image thumbnails","Área de trabalho":"Desktop","Documentos":"Documents","Downloads":"Downloads","Imagens":"Pictures","Músicas":"Music","Vídeos":"Videos","Pasta pessoal":"Home folder",
@@ -7956,7 +7976,8 @@ Object.assign(I18N_ES,{
 "Recorte: bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"Vista: bibliotecas y dependencias de pacman (incluidas también en Paquetes).",
 "Recorte: todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"Vista: todos los paquetes de pacman (aplicaciones + dependencias; no se suma con Aplicaciones).",
 "Esvaziar tudo":"Vaciar todo","Esvaziar selecionados":"Vaciar seleccionados","Restaurar selecionados":"Restaurar seleccionados","Buscar na lixeira...":"Buscar en la papelera...","Ver caminho":"Ver ruta","Ocultar caminho":"Ocultar ruta","Selecionar tudo":"Seleccionar todo","Desmarcar tudo":"Desmarcar todo","Desmarcar":"Desmarcar",
-"Ver categorias como:":"Ver categorías como:","Abrir Aplicativos":"Abrir Aplicaciones","Abrir Flatpak":"Abrir Flatpak","Abrir Verificação profunda":"Abrir Análisis profundo","Marcar o que é seguro":"Marcar lo seguro","Abrir":"Abrir","item(ns)":"elemento(s)",
+"Ver categorias como:":"Ver categorías como:","Abrir Aplicativos":"Abrir Aplicaciones","Abrir Flatpak":"Abrir Flatpak","Abrir Verificação profunda":"Abrir Análisis profundo","Marcar o que é seguro":"Marcar lo seguro",
+"Arquivos pesados":"Archivos pesados","Arquivos mais leves":"Archivos más ligeros","Abrir":"Abrir","item(ns)":"elemento(s)",
 "Toque em ver dentro › para ver o que cada bolha guarda.":"Toca ver dentro › para ver qué guarda cada burbuja.",
 "Marcar o que é seguro":"Marcar lo seguro","Recria sozinho":"Se recrea solo","Veja antes de apagar":"Revisa antes de borrar",
 "Pacotes órfãos":"Paquetes huérfanos","Downloads de programação (npm)":"Descargas de programación (npm)","Gráficos da placa NVIDIA":"Gráficos de la tarjeta NVIDIA","Gráficos de jogos (Steam)":"Gráficos de juegos (Steam)","Cache de pacotes (pacman)":"Caché de paquetes (pacman)","Temporários dos apps Flatpak":"Temporales de apps Flatpak","Dados temporários dos apps":"Datos temporales de las apps","Miniaturas de imagens":"Miniaturas de imágenes","Área de trabalho":"Escritorio","Documentos":"Documentos","Imagens":"Imágenes","Músicas":"Música","Vídeos":"Videos","Pasta pessoal":"Carpeta personal",
@@ -8150,10 +8171,18 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   const nf=b=>Math.round(b/4194304);
   const bubs=[...CD.map(c=>[c,(c.risco||"seguro")]),...foldersD().map(c=>[c,"man"])].filter(x=>S.sizes[x[0].key]>0).sort((a,b)=>S.sizes[b[0].key]-S.sizes[a[0].key]),bmax=bubs.length?S.sizes[bubs[0][0].key]:1,ord=[],bLoad=CD.some(c=>S.sizes[c.key]===undefined);
   bubs.forEach((x,i)=>{i%2?ord.push(x):ord.unshift(x)});
-  const bub=(x,i)=>{const c=x[0],k=x[1],sz=S.sizes[c.key],man=k==="man",sel=!man&&S.sel.has(c.key),part=sel&&S.subex[c.key]&&S.subex[c.key].size,cl=k==="seguro"?"ok":k==="confira"?"warn":"man",foc=!man&&fc&&fc[0].key===c.key,at=man?`data-a="openfolder" data-v="${esc(c.key)}" title="Abrir pasta pessoal"`:`data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}`;
+  const bub=(x,i,isLight)=>{const c=x[0],k=x[1],sz=S.sizes[c.key],man=k==="man",sel=!man&&S.sel.has(c.key),part=sel&&S.subex[c.key]&&S.subex[c.key].size,cl=k==="seguro"?"ok":k==="confira"?"warn":"man",foc=!man&&fc&&fc[0].key===c.key,at=man?`data-a="openfolder" data-v="${esc(c.key)}" title="Abrir pasta pessoal"`:`data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}`;
     const metaTxt=man?"Somente leitura":(k==="seguro"?"Recria sozinho":"Revisar antes")+(man?"":c.lixeira?" · Lixeira":" · Apaga de vez")+(part?" · Parcial":"");
     const footAction=man?`<span class="bv">Abrir pasta ›</span>`:`<span class="bv" role="button" tabindex="0" data-a="focus" data-v="${esc(c.key)}" aria-label="Ver o que tem dentro de ${esc(fn(c))}">Ver dentro ›</span>`;
-    return `<button type="button" class="mtile m-${cl}${sel?" on":""}${foc?" foc":""}" ${at} aria-label="${esc(fn(c))}, ${fmt(sz)}"><div class="mtop"><span class="mic">${svg(c.icon)}</span><em>${esc(fn(c))}</em>${man?"":`<span class="mchk" aria-hidden="true">✓</span>`}</div><div class="msz">${fmt(sz)}</div><div class="mfoot"><small>${metaTxt}</small>${footAction}</div></button>`};
+    return `<button type="button" class="mtile m-${cl}${isLight?" light":""}${sel?" on":""}${foc?" foc":""}" ${at} aria-label="${esc(fn(c))}, ${fmt(sz)}"><div class="mtop"><span class="mic">${svg(c.icon)}</span><em>${esc(fn(c))}</em>${man?"":`<span class="mchk" aria-hidden="true">✓</span>`}</div><div class="msz">${fmt(sz)}</div><div class="mfoot"><small>${metaTxt}</small>${footAction}</div></button>`};
+  const HEAVY_MIN=100*1024*1024;
+  const heavyBubs=bubs.filter(x=>S.sizes[x[0].key]>=HEAVY_MIN);
+  const lightBubs=bubs.filter(x=>S.sizes[x[0].key]<HEAVY_MIN);
+  const heavySum=heavyBubs.reduce((a,x)=>a+S.sizes[x[0].key],0);
+  const lightSum=lightBubs.reduce((a,x)=>a+S.sizes[x[0].key],0);
+  const hasSplit=heavyBubs.length>0&&lightBubs.length>0;
+  const st=hasSplit?(S.sizeTab||"all"):"all";
+  const szTabs=hasSplit&&!S.vlist?`<div class="sz-tabs" role="tablist" aria-label="Filtrar por peso dos arquivos"><button type="button" role="tab" class="${st==="all"?"on":""}" aria-selected="${st==="all"}" data-a="sizetab" data-v="all">Todos (${bubs.length})</button><button type="button" role="tab" class="${st==="heavy"?"on":""}" aria-selected="${st==="heavy"}" data-a="sizetab" data-v="heavy">Pesados (${heavyBubs.length})</button><button type="button" role="tab" class="${st==="light"?"on":""}" aria-selected="${st==="light"}" data-a="sizetab" data-v="light">Mais leves (${lightBubs.length})</button></div>`:"";
   const fc=S.focus?bubs.find(x=>x[1]!=="man"&&x[0].key===S.focus):null;
   const mk=bubs.filter(x=>x[1]!=="man"&&S.sel.has(x[0].key)),sk=[...S.sel],sEst=sk.reduce((a,q)=>a+selSize(q),0),grpOf=q=>bubs.filter(x=>x[1]===q);
   const fotos=b=>nf(b)>=2?`espaço para cerca de ${nf(b).toLocaleString("pt-BR")} fotos novas`:"";
@@ -8165,9 +8194,23 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   else if(!bubs.length){head=`<div class="bt">Tudo limpo por aqui</div><div class="bs">Não há arquivos temporários para apagar agora.</div>`}
   else{
     head=sk.length?`<div class="hx"><div class="hl">Você vai liberar</div><div class="hn" id="cnt">${fmt(S.shownEst||0)}</div><div class="tank" role="img" aria-label="${pcT}% do que dá para limpar está marcado"><i style="width:${pcT}%"></i></div><div class="bs">${sk.length===1?"1 item marcado":sk.length+" itens marcados"} de ${fmt(totB)} liberáveis${fotos(sEst)?" · "+fotos(sEst):""} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</div></div>`:`<div class="bt">O que você quer limpar?</div><div class="bs">Clique num cartão para marcar para limpeza ou em <b>Ver dentro ›</b> para conferir os itens antes.</div>`;
-    if(sk.length)cta=`<div class="clean-bar"><button type="button" class="bundo" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar tudo</button>${S.vlist?"":leg}</div>`+mkc;
-    else if(safeSz)cta=`<div class="clean-bar"><button type="button" class="bsafe" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>Marcar o que é seguro · ${fmt(safeSz)}</button>${S.vlist?"":leg}</div>`;
-    else if(!S.vlist)cta=`<div class="clean-bar">${leg}</div>`;
+    if(sk.length)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="bundo" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar tudo</button>${szTabs}</div>${S.vlist?"":leg}</div>`+mkc;
+    else if(safeSz)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="bsafe" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>Marcar o que é seguro · ${fmt(safeSz)}</button>${szTabs}</div>${S.vlist?"":leg}</div>`;
+    else if(!S.vlist)cta=`<div class="clean-bar">${szTabs}${leg}</div>`;
+  }
+  let mosaicHtml="";
+  if(!S.vlist&&bubs.length){
+    if(hasSplit){
+      if(st==="all"||st==="heavy"){
+        mosaicHtml+=`<div class="mgroup"><div class="mgroup-head"><h4>Arquivos pesados</h4><span>${heavyBubs.length} ${heavyBubs.length===1?"item":"itens"} · ${fmt(heavySum)}</span></div><div class="mosaic">${heavyBubs.map((x,i)=>bub(x,i,false)).join("")}</div></div>`;
+      }
+      if(st==="all"||st==="light"){
+        mosaicHtml+=`<div class="mgroup"><div class="mgroup-head"><h4>Arquivos mais leves</h4><span>${lightBubs.length} ${lightBubs.length===1?"item":"itens"} · ${fmt(lightSum)}</span></div><div class="mosaic mosaic-light">${lightBubs.map((x,i)=>bub(x,i,true)).join("")}</div></div>`;
+      }
+    }else{
+      const allLight=heavyBubs.length===0;
+      mosaicHtml=`<div class="mosaic${allLight?" mosaic-light":""}">${bubs.map((x,i)=>bub(x,i,allLight)).join("")}</div>`;
+    }
   }
   const dtl=x=>{const c=x[0],k=x[1],sz=S.sizes[c.key],sel=S.sel.has(c.key),part=sel&&S.subex[c.key]&&S.subex[c.key].size,cl=k==="seguro"?"ok":"warn",op=S.open.has(c.key),dt=S.det[c.key],st=S.status[c.key]||"",stt=st==="run"?`<span class="mut small">limpando…</span>`:st==="ok"?`<span class="ok small">✓ limpo</span>`:st.startsWith("err:")?`<span class="err small">${esc(st.slice(4))}</span>`:"";
     const rows=op?`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(y=>y.id?`<label class="subrow"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(y.id)}" ${S.sel.has(c.key)&&!(S.subex[c.key]&&S.subex[c.key].has(y.id))?"checked":""} ${S.cleaning?"disabled":""} aria-label="Incluir ${esc(y.rotulo||y.nome)} na limpeza">${appIc(y)}<span class="sn" title="${esc(y.nome)}">${esc(y.rotulo||y.nome)}${y.rotulo&&y.rotulo!==y.nome?`<em>${esc(y.nome)}</em>`:""}</span>${y.impacto?`<span class="imp imp-${esc(y.impacto)}">${esc(y.impacto_rotulo||y.impacto)}</span>`:""}<span class="ss">${fmt(y.size)}</span></label>`:`<div><span>${esc(y.nome)}</span><span>${fmt(y.size)}</span></div>`).join(""):`<div>(nada para mostrar)</div>`)}</div>`:"";
@@ -8175,7 +8218,7 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     return `<div class="bdet card b-${cl}"><div class="bdh"><span class="bdo">${svg(c.icon)}</span><div class="bdm"><div class="be">${sel?"Marcado para limpar":"Ainda não marcado"}${stt?" · ":""}${stt}</div><div class="bdt">${esc(fn(c))}<span class="bsz">${part?fmt(selSize(c.key))+" de "+fmt(sz):fmt(sz)}</span></div><div class="bdd">${esc(FRD[c.key]||c.desc||"")}</div></div></div>${k==="confira"?`<div class="bdw">Cuidado: isto pode afetar algo que você usa. Confira os itens antes.</div>`:""}${c.root?`<div class="bdw">Vai pedir a sua senha.</div>`:""}${c.lixeira?`<div class="bdw">Vai para a lixeira: dá para restaurar depois na aba Lixeira.</div>`:`<div class="bdw">Apaga de vez, sem volta: não dá para restaurar.</div>`}<div class="bda"><button type="button" class="btn${sel?" pri":""} bdb" data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}>${bt}</button><button type="button" class="bdl" data-a="details" data-v="${esc(c.key)}" aria-expanded="${op}">${op?(c.sub?"Fechar a lista de apps ▴":"Fechar os itens ▴"):(c.sub?"Ver os apps ▾":"Ver os itens ▾")}</button></div>${op&&c.sub?`<div class="bdh2">Marque só os apps que quiser limpar:</div>`:""}${rows}</div>`};
   const sheet=fc?`<div class="sheetbg" data-a="closefocus"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(fn(fc[0]))}"><div class="sgrip"></div><button type="button" class="sx" data-a="closefocus" aria-label="Fechar">✕</button>${dtl(fc)}</div>`:"";
   const sw=lst?`<div class="vsw-wrap"><span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:"";
-  const bubH=(CD.length||bubs.length)?`<div class="bub card"><div class="clean-head"><div class="bh">${head}</div>${sw}</div>${cta}${S.vlist?"":(bubs.length?`<div class="mosaic">${bubs.map(bub).join("")}</div>`:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
+  const bubH=(CD.length||bubs.length)?`<div class="bub card"><div class="clean-head"><div class="bh">${head}</div>${sw}</div>${cta}${S.vlist?"":(bubs.length?mosaicHtml:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
   const lstH="";
   h+=bubH+trashHint()+histHtml()+lstH;
   const keys=[...S.sel],est=keys.reduce((a,k)=>a+selSize(k),0);
@@ -9436,6 +9479,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="toggle"){if(S.cleaning)return;S.pop=v;delete S.subex[v];S.sel.has(v)?S.sel.delete(v):S.sel.add(v);renderHome();loadDet(v)}
   else if(a==="closefocus"){S.focus=null;renderHome()}
   else if(a==="vmode"){S.vlist=v==="l";renderHome()}
+  else if(a==="sizetab"){S.sizeTab=v;renderHome()}
   else if(a==="histfull"){S.histFull=!S.histFull;renderHome()}
   else if(a==="focus"){S.focus=v;firstOpen(v);renderHome();loadDet(v)}
   else if(a==="unmark"){if(!S.cleaning){S.sel.delete(v);delete S.subex[v];renderHome()}}
