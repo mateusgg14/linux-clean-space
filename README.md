@@ -13,7 +13,10 @@
   <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Versão" src="https://img.shields.io/badge/versão-1.0.0-blue.svg"></a>
   <a href="LICENSE"><img alt="Licença" src="https://img.shields.io/badge/licença-MIT-green.svg"></a>
   <img alt="Plataforma" src="https://img.shields.io/badge/plataforma-Linux-orange.svg">
+  <img alt="Feito com IA" src="https://img.shields.io/badge/feito%20com-IA-purple.svg">
 </p>
+
+<p align="center">🤖 <strong>Feito com IA</strong> — desenvolvido com ajuda de IA (Muse), com direção, escolhas e testes do Mateus.</p>
 
 ![Visão geral do Linux Clean Space](assets/screenshots/home.png)
 
