@@ -1356,6 +1356,13 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("/api/hd/clear-cache", html)
         self.assertIn("Clear system cache", html)
         self.assertIn("Borrar caché del sistema", html)
+        # Créditos atualizados, ícones CSP-safe sem letra cinza atrás, Selecionar tudo no scan e card salvo estilizado
+        self.assertIn("Mateus Bastos Santos e Rian Santos Terra Carlete", backend.AUTOR)
+        self.assertNotIn("Claude IA", html)
+        self.assertIn("syncAppIcons", html)
+        self.assertIn("sallany", html)
+        self.assertIn("hd-saved-card", html)
+        self.assertIn('btn danger sm" data-a="hdclearcache"', html)
 
     def test_fmt_tempo_disco_days_months_years(self):
         self.assertEqual(backend._fmt_tempo_disco(12), "12 h")

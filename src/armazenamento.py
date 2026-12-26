@@ -1800,7 +1800,7 @@ def caminho_icone(nome):
 # ======================================================================
 # configurações (tema etc.) e créditos
 # ======================================================================
-AUTOR = "Mateus Bastos Santos"
+AUTOR = "Mateus Bastos Santos e Rian Santos Terra Carlete"
 VERSAO = "1.1.0"
 DATA_DIR = HOME / ".local/share/linux-clean-space"
 ICON_DEST = HOME / ".local/share/icons/hicolor/scalable/apps/linux-clean-space.svg"
@@ -7662,6 +7662,18 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .hd-setup p{margin:8px 0 0;line-height:1.5}
 .aic.has-img,.un-ic.has-img{background:transparent!important;border-color:transparent!important;color:transparent!important;overflow:visible}
 .aic.has-img img,.un-ic.has-img img{inset:0!important;width:100%!important;height:100%!important;object-fit:contain}
+.hd-saved-card{border-color:var(--line2);background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 5%,var(--card)),var(--card))}
+.hd-saved-card .hdlast{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.hd-saved-card .hlrow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border-radius:11px;background:var(--card2);border:1px solid var(--line);transition:border-color .15s,background-color .15s}
+.hd-saved-card .hlrow:hover{border-color:var(--accb);background:var(--hover)}
+.hd-saved-card .hl-left{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.hd-saved-card .hl-ic{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--accs);color:var(--acc);border:1px solid var(--accb)}
+.hd-saved-card .hl-ic svg{width:17px;height:17px}
+.hd-saved-card .hl-meta{display:flex;flex-direction:column;gap:2px;min-width:0}
+.hd-saved-card .hl-meta b{font-size:13.5px;color:var(--fg)}
+.hd-saved-card .hl-meta span{font-size:12px;color:var(--mut)}
+.hd-saved-card .hl-acts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn.sm svg{width:14px;height:14px;flex:none;vertical-align:-2px;margin-right:4px}
 .hd-dis-why{margin-top:8px;font-size:11.5px;color:var(--mut);line-height:1.4}
 .danger-zone{margin-top:12px;padding:12px 15px;border-radius:12px;border:1px solid color-mix(in srgb,var(--err) 35%,var(--line));background:color-mix(in srgb,var(--err) 6%,var(--card))}
 .danger-zone summary{cursor:pointer;font-weight:650;color:var(--errsfg);font-size:13px}
@@ -8114,7 +8126,7 @@ IC.alert='<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L1
 IC.panel='<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9.5" y1="4" x2="9.5" y2="20"/><polyline points="16.5 9.5 14 12 16.5 14.5"/>';
 IC.userfolder='<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><circle cx="12" cy="12.5" r="2"/><path d="M8.5 18c.6-1.6 1.9-2.5 3.5-2.5s2.9.9 3.5 2.5"/>';
 const svg=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[n]||IC.folder}</svg>`;
-const appIc=y=>{const t=String(y.rotulo||y.nome||"?").trim();return `<span class="aic">${esc((t[0]||"?").toUpperCase())}${y.icon?`<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(y.icon)}" onload="this.parentElement.classList.add('has-img')" onerror="this.style.display='none';this.parentElement.classList.remove('has-img')">`:""}</span>`};
+const appIc=y=>{const t=String(y.rotulo||y.nome||"?").trim();return `<span class="aic">${esc((t[0]||"?").toUpperCase())}${y.icon?`<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(y.icon)}">`:""}</span>`};
 function firstOpen(k){const c=S.cats.find(x=>x.key===k);if(!c||!c.sub)return;S.seen=S.seen||new Set();if(!S.seen.has(k)){S.seen.add(k);S.open.add(k)}}
 async function loadDet(k){if(!S.open.has(k)||S.det[k])return;const r=await api("/api/details?key="+encodeURIComponent(k));S.det[k]=r.items||[];if(S.view==="home")renderHome()}
 const ico=n=>`<div class="ico">${svg(n)}</div>`;
@@ -8147,7 +8159,7 @@ const I18N={
 "Pastas ignoradas na verificação profunda (uma por linha)":"Folders ignored in the deep scan (one per line)","Essas pastas não entram na varredura nem nas sugestões de limpeza. Caminhos relativos ou de sistema são ignorados.":"These folders are left out of the scan and cleanup suggestions. Relative or system paths are ignored.",
 "Dados":"Data","Configurações e históricos":"Settings and history","Abrir pasta":"Open folder","Armazenados em":"Stored in","(somente seu usuário). Remover essa pasta restaura o padrão.":"(your user only). Removing this folder restores the defaults.",
 "Salvar configurações":"Save settings","Configurações salvas.":"Settings saved.","Desinstalar":"Uninstall","Desinstalar Linux Clean Space":"Uninstall Linux Clean Space","Desinstalar…":"Uninstall…","Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.":"Removes the shortcut, the installed program and app data. No personal files are deleted.",
-"Sobre":"About","Espaço, limpeza e saúde do disco — em português, para Linux.":"Disk space, cleanup and health — for Linux.","Criado por":"Created by","com o uso de":"with","inteligência artificial (Claude IA)":"artificial intelligence (Claude AI)","no desenvolvimento.":"in development.","Brasil":"Brazil",
+"Sobre":"About","Espaço, limpeza e saúde do disco — em português, para Linux.":"Disk space, cleanup and health — for Linux.","Criado por":"Created by","com o uso de":"with","inteligência artificial":"artificial intelligence","no desenvolvimento.":"in development.","Brasil":"Brazil",
 "Visão do espaço":"Space overview","Pastas, categorias e gráficos para saber onde o disco está sendo usado.":"Folders, categories and charts to see where the disk is being used.","Limpeza segura":"Safe cleanup","Caches, temporários e lixeira, sempre com confirmação.":"Caches, temporary files and trash, always with confirmation.","Arquivos grandes, antigos, duplicados e lixo provável.":"Large, old, duplicate and likely junk files.","Saúde do disco":"Disk health","SMART e teste de superfície do HD/SSD.":"SMART and surface test for HDD/SSD.","Tamanhos, uso recente e desinstalação em um só lugar.":"Sizes, recent use and uninstalling in one place.","Privacidade":"Privacy","Tudo roda no seu PC. Nada é enviado para fora.":"Everything runs on your PC. Nothing is sent out.",
 "Gratuito, para usar e modificar.":"Free to use and modify.","Termos de uso":"Terms of use","Dados do app:":"App data:","Histórico de limpezas mantido por 30 dias.":"Cleanup history kept for 30 days.",
 "Cancelar":"Cancel","Fechar":"Close","Salvar":"Save","Remover":"Remove","Limpar agora":"Clean now","Desmarcar":"Unselect","Selecionar tudo":"Select all","Ver detalhes":"View details","Ocultar detalhes":"Hide details","Abrir pasta":"Open folder","Mais opções":"More options","Atualizar":"Refresh","Voltar":"Back","Continuar":"Continue","Confirmar":"Confirm","Sim":"Yes","Não":"No","Todos":"All","Nenhum":"None","Outros":"Others","Total":"Total","Livre":"Free","Usado":"Used","Tamanho":"Size","Nome":"Name","Data":"Date","Versão":"Version","Origem":"Origin","Estado":"State","Buscar":"Search","Filtros":"Filters","Limpar filtros":"Clear filters","Ordenar":"Sort","Maior tamanho":"Largest size","Menor tamanho":"Smallest size","Mais recente":"Most recent","Simples":"Simple","Avançado":"Advanced","Modo simulação":"Simulation mode","modo simulação":"simulation mode",
@@ -8238,7 +8250,7 @@ const I18N_ES={
 "Pastas ignoradas na verificação profunda (uma por linha)":"Carpetas ignoradas en el análisis profundo (una por línea)","Essas pastas não entram na varredura nem nas sugestões de limpeza. Caminhos relativos ou de sistema são ignorados.":"Estas carpetas quedan fuera del análisis y de las sugerencias de limpieza. Las rutas relativas o del sistema se ignoran.",
 "Dados":"Datos","Configurações e históricos":"Configuración e historial","Abrir pasta":"Abrir carpeta","Armazenados em":"Guardados en","(somente seu usuário). Remover essa pasta restaura o padrão.":"(solo tu usuario). Eliminar esta carpeta restaura los valores predeterminados.",
 "Salvar configurações":"Guardar configuración","Configurações salvas.":"Configuración guardada.","Desinstalar":"Desinstalar","Desinstalar Linux Clean Space":"Desinstalar Linux Clean Space","Desinstalar…":"Desinstalar…","Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.":"Elimina el acceso directo, el programa instalado y los datos de la aplicación. No se borra ningún archivo personal.",
-"Sobre":"Acerca de","Espaço, limpeza e saúde do disco — em português, para Linux.":"Espacio, limpieza y salud del disco, para Linux.","Criado por":"Creado por","com o uso de":"con","inteligência artificial (Claude IA)":"inteligencia artificial (Claude AI)","no desenvolvimento.":"en el desarrollo.","Brasil":"Brasil",
+"Sobre":"Acerca de","Espaço, limpeza e saúde do disco — em português, para Linux.":"Espacio, limpieza y salud del disco, para Linux.","Criado por":"Creado por","com o uso de":"con","inteligência artificial":"inteligencia artificial","no desenvolvimento.":"en el desarrollo.","Brasil":"Brasil",
 "Visão do espaço":"Vista del espacio","Pastas, categorias e gráficos para saber onde o disco está sendo usado.":"Carpetas, categorías y gráficos para saber dónde se usa el disco.","Limpeza segura":"Limpieza segura","Caches, temporários e lixeira, sempre com confirmação.":"Cachés, temporales y papelera, siempre con confirmación.","Arquivos grandes, antigos, duplicados e lixo provável.":"Archivos grandes, antiguos, duplicados y posible basura.","Saúde do disco":"Salud del disco","SMART e teste de superfície do HD/SSD.":"SMART y prueba de superficie del HDD/SSD.","Tamanhos, uso recente e desinstalação em um só lugar.":"Tamaños, uso reciente y desinstalación en un solo lugar.","Privacidade":"Privacidad","Tudo roda no seu PC. Nada é enviado para fora.":"Todo funciona en tu PC. Nada se envía fuera.",
 "Gratuito, para usar e modificar.":"Gratuito, para usar y modificar.","Termos de uso":"Términos de uso","Dados do app:":"Datos de la app:","Histórico de limpezas mantido por 30 dias.":"Historial de limpiezas conservado por 30 días.",
 "Cancelar":"Cancelar","Fechar":"Cerrar","Salvar":"Guardar","Remover":"Eliminar","Limpar agora":"Limpiar ahora","Desmarcar":"Desmarcar","Selecionar tudo":"Seleccionar todo","Ver detalhes":"Ver detalles","Ocultar detalhes":"Ocultar detalles","Mais opções":"Más opciones","Atualizar":"Actualizar","Voltar":"Volver","Continuar":"Continuar","Confirmar":"Confirmar","Sim":"Sí","Não":"No","Todos":"Todos","Nenhum":"Ninguno","Outros":"Otros","Total":"Total","Livre":"Libre","Usado":"Usado","Tamanho":"Tamaño","Nome":"Nombre","Data":"Fecha","Versão":"Versión","Origem":"Origen","Estado":"Estado","Buscar":"Buscar","Filtros":"Filtros","Limpar filtros":"Limpiar filtros","Ordenar":"Ordenar","Maior tamanho":"Mayor tamaño","Menor tamanho":"Menor tamaño","Mais recente":"Más reciente","Simples":"Simple","Avançado":"Avanzado","Modo simulação":"Modo simulación","modo simulação":"modo simulación",
@@ -8403,7 +8415,7 @@ Object.assign(I18N,{
  "Lê o disco inteiro bloco por bloco para detectar falhas e áreas lentas.":"Reads the entire disk block by block to detect failures and slow areas.",
  "Iniciar verificação básica":"Start basic check","Iniciar verificação profunda":"Start deep check",
  "Resultados salvos deste disco":"Saved results for this disk","Ficam guardados por disco. Ao trocar de SSD/HD, os resultados anteriores são preservados.":"Stored per disk. Switching between SSDs/HDDs preserves previous results.",
- "Apagar cache":"Clear cache","Apagar cache de verificações?":"Clear check cache?","Ver resultado":"View result","Voltar ao resumo":"Back to summary","Sem problemas":"No issues",
+ "Apagar cache":"Clear cache","Apagar cache de verificações?":"Clear check cache?","Ver resultado":"View result","Ver resultado ›":"View result ›","Voltar ao resumo":"Back to summary","Sem problemas":"No issues","Selecionar seguros":"Select safe","Desmarcar seguros":"Clear safe",
  "Verificação básica":"Basic check","Verificação profunda":"Deep check","Diagnóstico SMART":"SMART diagnostics",
  "Resultado da verificação básica":"Basic check result","Resultado da verificação profunda":"Deep check result","Resultado salvo · verificação básica":"Saved result · basic check","Resultado salvo · verificação profunda":"Saved result · deep check",
  "Todos os blocos testados foram lidos sem problemas.":"All tested blocks were read without errors.","A verificação básica testa amostras; para análise completa use a profunda.":"Basic check tests samples; use deep check for a full scan.",
@@ -8454,7 +8466,7 @@ Object.assign(I18N_ES,{
  "Lê o disco inteiro bloco por bloco para detectar falhas e áreas lentas.":"Lee el disco entero bloque por bloque para detectar fallos y zonas lentas.",
  "Iniciar verificação básica":"Iniciar verificación básica","Iniciar verificação profunda":"Iniciar verificación profunda",
  "Resultados salvos deste disco":"Resultados guardados de este disco","Ficam guardados por disco. Ao trocar de SSD/HD, os resultados anteriores são preservados.":"Se guardan por disco. Al cambiar entre SSD/HDD, los resultados anteriores se conservan.",
- "Apagar cache":"Borrar caché","Apagar cache de verificações?":"¿Borrar caché de verificaciones?","Ver resultado":"Ver resultado","Voltar ao resumo":"Volver al resumen","Sem problemas":"Sin problemas",
+ "Apagar cache":"Borrar caché","Apagar cache de verificações?":"¿Borrar caché de verificaciones?","Ver resultado":"Ver resultado","Ver resultado ›":"Ver resultado ›","Voltar ao resumo":"Volver al resumen","Sem problemas":"Sin problemas","Selecionar seguros":"Seleccionar seguros","Desmarcar seguros":"Desmarcar seguros",
  "Verificação básica":"Verificación básica","Verificação profunda":"Verificación profunda","Diagnóstico SMART":"Diagnóstico SMART",
  "Resultado da verificação básica":"Resultado de la verificación básica","Resultado da verificação profunda":"Resultado de la verificación profunda","Resultado salvo · verificação básica":"Resultado guardado · verificación básica","Resultado salvo · verificação profunda":"Resultado guardado · verificación profunda",
  "Todos os blocos testados foram lidos sem problemas.":"Todos los bloques probados se leyeron sin problemas.","A verificação básica testa amostras; para análise completa use a profunda.":"La verificación básica prueba muestras; usa la profunda para un análisis completo.",
@@ -8746,7 +8758,7 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   const keys=[...S.sel],est=keys.reduce((a,k)=>a+selSize(k),0);
   if(keys.length)h+=`<div class="actionbar"><div class="in"><span class="grow mut small"><span class="fw600">${fmt(est)}</span> para liberar · ${keys.length} ${keys.length===1?"escolhida":"escolhidas"} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</span><button class="btn" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar</button><button class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div></div>`;
   h+=sheet;
-  $("#app").innerHTML=h;S.pop=null;cntAnim(sk.length?sEst:0);
+  $("#app").innerHTML=h;syncAppIcons($("#app"));S.pop=null;cntAnim(sk.length?sEst:0);
   document.querySelectorAll('input[data-ind="1"]').forEach(e=>{e.indeterminate=true});
 }
 function cntAnim(to){
@@ -8988,7 +9000,7 @@ function renderApps(keepFocus){syncSide();
       if(r.dataSize>0)extra.push(`<b>Dados pessoais:</b> ${fmt(r.dataSize)} (mantidos ao desinstalar)`);
       const icon=(r.isDep||r.fkind==="runtime")
         ?`<div class="aic aic-pkg" aria-hidden="true">${svg("package")}</div>`
-        :`<div class="aic">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" src="/icon?n=${encodeURIComponent(r.icon)}" onload="this.parentElement.classList.add('has-img')" onerror="this.style.display='none';this.parentElement.classList.remove('has-img')"></div>`;
+        :`<div class="aic">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(r.icon)}"></div>`;
       const menuOpen=S.appMenu===i;
       const menuItems=[];
       menuItems.push(`<button type="button" data-a="appexpand" data-v="${esc(r.id)}">${exp?"Ocultar detalhes":"Ver detalhes"}</button>`);
@@ -9014,12 +9026,12 @@ function renderApps(keepFocus){syncSide();
     if(S.rows.length>visibleRows.length)h+=`<div class="card compact" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px"><span class="mut small">Mostrando ${num(visibleRows.length)} de ${num(S.rows.length)} itens. A lista carrega em partes para manter a janela fluida.</span><button class="btn pri" data-a="appsmore">Mostrar mais 100</button></div>`;
   }
   if(S.use.erro)h+=`<div class="tip">Não foi possível estimar o uso: ${esc(S.use.erro)}</div>`;
-  $("#app").innerHTML=h;
+  $("#app").innerHTML=h;syncAppIcons($("#app"));
   if(keepFocus){const q=$("#q");q.focus();q.setSelectionRange(q.value.length,q.value.length)}
 }
 function unIcon(r,cls){
   if(r.kind==="orfaos"||r.kind==="opcionais"||r.isDep)return `<div class="un-ic ${cls||""}">${svg("package")}</div>`;
-  return `<div class="un-ic ${cls||""}">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" src="/icon?n=${encodeURIComponent(r.icon||r.id)}" onload="this.parentElement.classList.add('has-img')" onerror="this.style.display='none';this.parentElement.classList.remove('has-img')"></div>`;
+  return `<div class="un-ic ${cls||""}">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(r.icon||r.id)}"></div>`;
 }
 function unHead(r,sub,cls){
   return `<div class="un-head">${unIcon(r,cls)}<div><h4>${esc(r.title)}</h4><div class="un-sub">${sub}</div></div></div>`;
@@ -9232,13 +9244,19 @@ function selectable(tab){
   if(tab==="dups")return R.dups.grupos.flatMap(g=>g.arqs.slice(1).filter(a=>a.t).map(a=>({p:a.p,s:g.size})));
   return [];
 }
+function selectableAll(tab){
+  const R=S.result;if(!R)return [];
+  if(tab==="lixo")return (R.lixo||[]).filter(i=>i.t).map(i=>({p:i.p,s:i.s}));
+  return selectable(tab);
+}
 function selBar(){
   const tab=S.rtab;if(tab!=="big"&&tab!=="old"&&tab!=="dups"&&tab!=="lixo"&&!tab.startsWith("t:"))return "";
-  const all=selectable(tab),n=S.ssel.size,tot=[...S.ssel].reduce((a,p)=>a+(S.ssz[p]||0),0);
-  const allOn=all.length>0&&all.every(x=>S.ssel.has(x.p)),busy=S.bk&&S.bk.state==="running";
-  const btnTxt=allOn?"Limpar seleção":(tab==="lixo"?"Selecionar seguros":"Selecionar tudo");
+  const safeList=selectable(tab),allList=selectableAll(tab),n=S.ssel.size,tot=[...S.ssel].reduce((a,p)=>a+(S.ssz[p]||0),0);
+  const safeOn=safeList.length>0&&safeList.every(x=>S.ssel.has(x.p)),allOn=allList.length>0&&allList.every(x=>S.ssel.has(x.p)),busy=S.bk&&S.bk.state==="running";
+  const safeBtn=tab==="lixo"&&safeList.length?`<button class="btn" data-a="sall">${safeOn?"Desmarcar seguros":"Selecionar seguros"}</button>`:"";
+  const allBtn=`<button class="btn" data-a="sallany" ${allList.length?"":"disabled"}>${allOn?"Desmarcar tudo":"Selecionar tudo"}</button>`;
   const msg=S.sinfo?esc(S.sinfo):(n?`<span class="fw600">${n}</span> selecionado(s) · ~${fmt(tot)} recuperáveis`:"Selecione itens para remover");
-  return `<div class="actionbar"><div class="in"><button class="btn" data-a="sall" ${all.length?"":"disabled"}>${btnTxt}</button><span class="grow mut small">${msg} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</span><button class="btn danger" data-a="sbulk" ${n&&!busy?"":"disabled"}>Mover para lixeira</button></div></div>`;
+  return `<div class="actionbar"><div class="in">${allBtn}${safeBtn}<span class="grow mut small">${msg} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</span><button class="btn danger" data-a="sbulk" ${n&&!busy?"":"disabled"}>Mover para lixeira</button></div></div>`;
 }
 function selToggle(p,sz){
   S.sinfo="";
@@ -9468,12 +9486,15 @@ function hdUltimaTitulo(x){
 }
 function hdSavedPanel(saved){
   if(!saved||!saved.checks)return "";
-  const rows=[["deep","Verificação profunda"],["basic","Verificação básica"],["smart","Diagnóstico SMART"]].filter(([k])=>saved.checks[k]).map(([k,lbl])=>{
+  const rows=[["deep","Verificação profunda","search"],["basic","Verificação básica","pulse"],["smart","Diagnóstico SMART","shield"]].filter(([k])=>saved.checks[k]).map(([k,lbl,ic])=>{
     const c=saved.checks[k],r=hdCheckResumo(c);
-    const antigo=r.quando&&(Date.now()/1000-r.quando)>30*86400;return `<div class="hlrow"><div><b>${lbl}${antigo?' <span class="badge warn">resultado antigo</span>':""}</b><span>${r.quando?dtime(r.quando):"data desconhecida"}${c.t?` · durou ${hms(c.t)}`:""}${antigo?" · repita a verificação para um retrato atual":""}</span></div><span class="hlres ${r.cls}">${r.txt}</span><button class="btn sm" data-a="hdshow" data-v="${k}">Ver resultado</button></div>`;
+    const antigo=r.quando&&(Date.now()/1000-r.quando)>30*86400;
+    const pillCls=r.cls==="err"?"risco":r.cls==="warn"?"atencao":"ok";
+    const pillIc=pillCls==="ok"?svg("shield"):svg("alert");
+    return `<div class="hlrow"><div class="hl-left"><span class="hl-ic">${svg(ic)}</span><div class="hl-meta"><b>${lbl}${antigo?' <span class="badge warn">resultado antigo</span>':""}</b><span>${r.quando?dtime(r.quando):"data desconhecida"}${c.t?` · durou ${hms(c.t)}`:""}${antigo?" · repita a verificação para um retrato atual":""}</span></div></div><div class="hl-acts"><span class="hd-pill ${pillCls}">${pillIc}<span>${r.txt}</span></span><button class="btn pri sm" data-a="hdshow" data-v="${k}">Ver resultado ›</button></div></div>`;
   }).join("");
   if(!rows)return "";
-  return `<div class="card mt12"><div class="card-head sm"><div><div class="card-title">Resultados salvos deste disco</div><div class="card-sub">Ficam guardados por disco. Ao trocar de SSD/HD, os resultados anteriores são preservados.</div></div><button class="btn sm" data-a="hdclearcache" title="Apagar o histórico/cache de verificações salvo para este disco">Apagar cache</button></div><div class="hdlast">${rows}</div></div>`;
+  return `<div class="card hd-saved-card mt12"><div class="card-head sm"><div><div class="card-title">Resultados salvos deste disco</div><div class="card-sub">Ficam guardados por disco. Ao trocar de SSD/HD, os resultados anteriores são preservados.</div></div><button class="btn danger sm" data-a="hdclearcache" title="Apagar o histórico/cache de verificações salvo para este disco">${svg("trash")}Apagar cache</button></div><div class="hdlast">${rows}</div></div>`;
 }
 async function hdLoadHealth(dev,force){
   if(!dev)return;
@@ -9715,7 +9736,7 @@ function renderSettings(){syncSide();
     <div class="about-head">
       <div class="about-title">Linux Clean Space <span class="badge">v${esc(VERSAO)}</span></div>
       <div class="about-tag">Espaço, limpeza e saúde do disco — em português, para Linux.</div>
-      <div class="about-credit">Criado por <b>${esc(AUTOR)}</b> <svg class="flag" viewBox="0 0 20 14" width="18" height="13" role="img" aria-label="Brasil" style="vertical-align:-2px;border-radius:2px"><title>Brasil</title><rect width="20" height="14" fill="#009c3b"/><path d="M10 1.2L18.4 7L10 12.8L1.6 7Z" fill="#ffdf00"/><circle cx="10" cy="7" r="3.2" fill="#002776"/></svg>, com o uso de <b>inteligência artificial (Claude IA)</b> no desenvolvimento.</div>
+      <div class="about-credit">Criado por <b>${esc(AUTOR)}</b> <svg class="flag" viewBox="0 0 20 14" width="18" height="13" role="img" aria-label="Brasil" style="vertical-align:-2px;border-radius:2px"><title>Brasil</title><rect width="20" height="14" fill="#009c3b"/><path d="M10 1.2L18.4 7L10 12.8L1.6 7Z" fill="#ffdf00"/><circle cx="10" cy="7" r="3.2" fill="#002776"/></svg>, com o uso de <b>inteligência artificial</b> no desenvolvimento.</div>
     </div>
   </div>
   <div class="about-body">
@@ -9879,9 +9900,17 @@ document.addEventListener("keydown",e=>{
   if(e.key==="/"&&S.view==="apps"&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)){const q=document.getElementById("q");if(q){e.preventDefault();q.focus()}}
 });
 function animateView(){const app=$("#app");if(!app)return;app.classList.remove("anim-in");void app.offsetWidth;app.classList.add("anim-in");clearTimeout(S._animT);S._animT=setTimeout(()=>app.classList.remove("anim-in"),750)}
+function syncAppIcons(root){
+  (root||document).querySelectorAll(".aic img,.un-ic img").forEach(img=>{
+    const p=img.parentElement;if(!p)return;
+    if(img.complete){if(img.naturalWidth>0)p.classList.add("has-img");else{img.style.display="none";p.classList.remove("has-img")}}
+  });
+}
+document.addEventListener("load",ev=>{const img=ev.target;if(img&&img.tagName==="IMG"&&img.parentElement&&(img.parentElement.classList.contains("aic")||img.parentElement.classList.contains("un-ic")))img.parentElement.classList.add("has-img")},true);
+document.addEventListener("error",ev=>{const img=ev.target;if(img&&img.tagName==="IMG"&&img.parentElement&&(img.parentElement.classList.contains("aic")||img.parentElement.classList.contains("un-ic"))){img.style.display="none";img.parentElement.classList.remove("has-img")}},true);
 function syncDryBar(){const b=document.getElementById("drybar");if(!b)return;if(S.dry){b.hidden=false;b.innerHTML=`${svg("alert")}<span><b>Modo simulação (--dry-run)</b> · Nada será apagado ou alterado de verdade.</span>`}else{b.hidden=true;b.innerHTML=""}}
-function render(){paperCleanup();syncDryBar();const sd=$("#side");sd.__h=sideHtml();sd.innerHTML=sd.__h;({home:renderHome,apps:renderApps,scan:renderScan,trash:renderTrash,hd:renderHd,settings:renderSettings}[S.view]||renderHome)();if(S._animView!==S.view){S._animView=S.view;animateView()}}
-function modal(html){const m=$("#modal");const dryBanner=S.dry?`<div class="drybar-modal" role="status">${svg("alert")}<span><b>Modo simulação (--dry-run)</b> — nenhuma alteração real será feita.</span></div>`:"";m.innerHTML=html?`<div class="modalbg" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Janela de diálogo">${dryBanner}${html}</div></div>`:"";if(html){const f=m.querySelector("input,select,button:not([disabled])");if(f)setTimeout(()=>f.focus(),30)}}
+function render(){paperCleanup();syncDryBar();const sd=$("#side");sd.__h=sideHtml();sd.innerHTML=sd.__h;({home:renderHome,apps:renderApps,scan:renderScan,trash:renderTrash,hd:renderHd,settings:renderSettings}[S.view]||renderHome)();syncAppIcons($("#app"));if(S._animView!==S.view){S._animView=S.view;animateView()}}
+function modal(html){const m=$("#modal");const dryBanner=S.dry?`<div class="drybar-modal" role="status">${svg("alert")}<span><b>Modo simulação (--dry-run)</b> — nenhuma alteração real será feita.</span></div>`:"";m.innerHTML=html?`<div class="modalbg" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Janela de diálogo">${dryBanner}${html}</div></div>`:"";if(html){syncAppIcons(m);const f=m.querySelector("input,select,button:not([disabled])");if(f)setTimeout(()=>f.focus(),30)}}
 function announce(msg){const l=document.getElementById("live");if(l)l.textContent=String(msg||"")}
 function prettyPath(p){const h=(S.result&&S.result.home)||"";return h&&p&&(p===h||p.startsWith(h+"/"))?"~"+p.slice(h.length):(p||"")}
 function dtime(ts){if(!ts)return "—";const d=new Date(ts*1000);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"short"})+" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}
@@ -10192,6 +10221,7 @@ document.addEventListener("click",async ev=>{
   
   else if(a==="spick"){selToggle(v,+el.dataset.s);renderScan()}
   else if(a==="sall"){S.sinfo="";const all=selectable(S.rtab),on=all.length>0&&all.every(x=>S.ssel.has(x.p));all.forEach(x=>{if(on)S.ssel.delete(x.p);else{S.ssel.add(x.p);S.ssz[x.p]=x.s}});renderScan()}
+  else if(a==="sallany"){S.sinfo="";const all=selectableAll(S.rtab),on=all.length>0&&all.every(x=>S.ssel.has(x.p));all.forEach(x=>{if(on)S.ssel.delete(x.p);else{S.ssel.add(x.p);S.ssz[x.p]=x.s}});renderScan()}
   else if(a==="sbulk"){if(S.ssel.size){S.bk={state:"ready",paths:[...S.ssel]};bkModal()}}
   else if(a==="confirmbulk"){runBulk()}
 });
