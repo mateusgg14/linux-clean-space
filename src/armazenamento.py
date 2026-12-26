@@ -1314,7 +1314,182 @@ def parse_manual():
             tam = _tamanho_manual(real)
         itens.append({"id": d["id"], "name": d["name"], "icon": d["icon"], "bin": d["bin"],
                       "path": alvo or "", "shortcut": arq, "size": tam})
-    return itens
+    return itens + _appimages_soltos(contados)
+
+
+def _appimages_soltos(conhecidos):
+    """AppImages sem atalho no menu, nas pastas onde costumam ficar."""
+    achados = []
+    for pasta in ("", "Applications", "AppImages", "Downloads", ".local/bin", ".local/opt"):
+        base = HOME / pasta
+        padroes = ["*"] + (["*/*"] if pasta in ("Applications", ".local/opt") else [])
+        for padrao in padroes:
+            for arq in sorted(base.glob(padrao)):
+                if arq.suffix.lower() != ".appimage" or arq.is_symlink() or not arq.is_file():
+                    continue
+                real = os.path.realpath(arq)
+                if real in conhecidos:
+                    continue
+                conhecidos.add(real)
+                achados.append({"id": "arquivo:" + str(arq), "name": arq.stem, "icon": "", "bin": arq.name,
+                                "path": str(arq), "shortcut": "", "size": _tamanho_manual(str(arq))})
+    return achados
+
+
+def _processos_do_programa(caminhos):
+    """PIDs cujo executável, argumento ou AppImage é um dos caminhos."""
+    alvos = {os.path.realpath(c) for c in caminhos if c}
+    pids = []
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit() or int(proc.name) == os.getpid():
+            continue
+        usados = []
+        try:
+            usados.append(os.readlink(proc / "exe"))
+        except OSError:
+            pass
+        try:
+            usados += (proc / "cmdline").read_bytes().decode("utf-8", "replace").split("\0")[:4]
+            for var in (proc / "environ").read_bytes().split(b"\0"):
+                if var.startswith(b"APPIMAGE="):
+                    usados.append(os.fsdecode(var[9:]))
+        except OSError:
+            pass
+        for u in usados:
+            if u.startswith("/"):
+                real = os.path.realpath(u)
+                if any(real == a or real.startswith(a + os.sep) for a in alvos):
+                    pids.append(int(proc.name))
+                    break
+    return pids
+
+
+def _dentro_da_home(caminho):
+    return os.path.abspath(caminho).startswith(os.path.abspath(str(HOME)) + os.sep)
+
+
+def _pasta_propria(real):
+    """Pasta que só pertence a este programa (~/.local/opt/X, ~/Applications/X, ~/.local/share/X)."""
+    for base in (".local/opt", "Applications", ".local/share"):
+        base = os.path.realpath(str(HOME / base))
+        if real.startswith(base + os.sep):
+            partes = os.path.relpath(real, base).split(os.sep)
+            if len(partes) > 1 and partes[0] not in ("applications", "Steam", "flatpak", "Trash", "bin",
+                                                     "icons", "AppImages", "linux-clean-space"):
+                return os.path.join(base, partes[0])
+    return None
+
+
+def _eh_script(caminho):
+    try:
+        with open(caminho, "rb") as f:
+            return f.read(2) == b"#!"
+    except OSError:
+        return True
+
+
+def pre_remover_manual(ident):
+    """Lista exata do que iria para a lixeira. Nada é alterado aqui."""
+    apps = parse_manual()
+    app = next((m for m in apps if m["id"] == ident), None)
+    if not app:
+        return {"ok": False, "error": "Aplicativo desconhecido."}
+    alvo = app["path"]
+    real = os.path.realpath(alvo) if alvo else ""
+    nomes_proprios = {str(app["bin"]).lower(), app["name"].lower(), ident.lower()}
+    if any("linux-clean-space" in n or "linux clean space" in n for n in nomes_proprios):
+        return {"ok": False, "error": "O Linux Clean Space não remove a si mesmo."}
+    if not alvo and app["shortcut"]:
+        return {"ok": False, "error": "Não encontrei o programa deste atalho. Confira o atalho antes de apagar.",
+                "pasta": os.path.dirname(app["shortcut"])}
+    if not _dentro_da_home(alvo) or not _dentro_da_home(real):
+        return {"ok": False, "error": "O programa fica fora da sua pasta pessoal. Remova manualmente.",
+                "pasta": os.path.dirname(alvo)}
+    if _eh_script(real):
+        return {"ok": False, "error": "O atalho abre um script, que pode ter arquivos em outros lugares. "
+                "Remova manualmente.", "pasta": os.path.dirname(alvo)}
+
+    itens, vistos = [], set()
+
+    def add(caminho, papel, marcado=True):
+        caminho = os.path.abspath(caminho)
+        if caminho in vistos or not os.path.lexists(caminho) or not _dentro_da_home(caminho):
+            return
+        if any(caminho.startswith(i["path"] + os.sep) for i in itens):
+            return
+        vistos.add(caminho)
+        tam = tamanho_dir(caminho) if os.path.isdir(caminho) and not os.path.islink(caminho) \
+            else os.lstat(caminho).st_blocks * 512
+        itens.append({"path": caminho, "name": os.path.basename(caminho), "papel": papel, "size": tam, "marcado": marcado, "opcional": not marcado})
+
+    pasta = _pasta_propria(real)
+    add(pasta or real, "Pasta do programa" if pasta else "Programa")
+    add(alvo, "Comando")
+    raiz = pasta or real
+    for origem, papel in ((".local/share/applications", "Atalho do menu"),
+                          (".config/autostart", "Inicia junto com o sistema")):
+        for arq in sorted((HOME / origem).glob("*.desktop")):
+            for d in parse_desktop_files_brutos(arq):
+                outro = _alvo_do_exec(d)[0]
+                if outro and (os.path.realpath(outro) == real or os.path.realpath(outro).startswith(raiz + os.sep)):
+                    add(arq, papel)
+    if app["shortcut"]:
+        add(app["shortcut"], "Atalho do menu")
+    base_nomes = set()
+    for x in (str(app["bin"]), app["name"], ident[:-8] if ident.endswith(".desktop") else app["name"]):
+        x = x.lower()
+        base_nomes |= {x, x.replace(" ", "-"), x.replace(" ", "")}
+    for rotulo, base in (("Configurações", ".config"), ("Cache", ".cache"), ("Dados", ".local/share")):
+        try:
+            existentes = os.listdir(HOME / base)
+        except OSError:
+            continue
+        for n in existentes:
+            if len(n) >= 4 and n.lower() in base_nomes and n not in ("applications", "autostart", "icons"):
+                add(HOME / base / n, rotulo, marcado=False)
+    avisos = []
+    if any(real in _ler_texto(u) or alvo in _ler_texto(u) for u in (HOME / ".config/systemd/user").glob("*.service")):
+        avisos.append("Há um serviço do systemd apontando para este programa; ele não será alterado.")
+    if _processos_do_programa([raiz, alvo]):
+        return {"ok": False, "error": "O programa está aberto. Feche (inclusive na bandeja) e tente de novo."}
+    return {"ok": True, "items": itens, "avisos": avisos,
+            "size": sum(i["size"] for i in itens if i["marcado"])}
+
+
+def _ler_texto(arq):
+    try:
+        return Path(arq).read_text(encoding="utf-8", errors="ignore")[:20000]
+    except OSError:
+        return ""
+
+
+def parse_desktop_files_brutos(arq):
+    """Linhas Exec= de um .desktop, inclusive os ocultos."""
+    return [ln[5:].strip() for ln in _ler_texto(arq).splitlines() if ln.startswith("Exec=")][:1]
+
+
+def remover_manual(ident, extras=()):
+    """Manda para a lixeira o que a prévia listou; opcionais só se pedidos."""
+    pre = pre_remover_manual(ident)
+    if not pre["ok"]:
+        raise RuntimeError(pre["error"])
+    escolhidos = [i for i in pre["items"] if i["marcado"] or i["path"] in set(extras or ())]
+    if DRY:
+        return sum(i["size"] for i in escolhidos)
+    movidos, erro = [], None
+    for i in escolhidos:  # programa primeiro: se falhar, o atalho continua no menu
+        try:
+            dest, inf, tam = mover_limpeza_para_lixeira(i["path"])
+            movidos.append((i["path"], dest, inf, tam, "", None))
+        except (RuntimeError, OSError) as e:
+            erro = f"{i['path']}: {e}"
+            break
+    if movidos:
+        _historico_lixeira_add_muitos(movidos)
+    APPS_CACHE["data"] = None
+    if erro:
+        raise RuntimeError(f"Parei em {erro}. O que já foi movido pode ser restaurado na Lixeira.")
+    return sum(m[3] for m in movidos)
 
 
 def parse_flatpak():
@@ -1792,6 +1967,8 @@ def desinstalar_app(corpo):
                 msg, deps = explicar_erro_pacman(str(e))
                 raise RuntimeError(msg + (" (" + ", ".join(deps[:8]) + ")" if deps else ""))
         liberado = pre["size"]
+    elif tipo == "manual":
+        liberado = remover_manual(ident, corpo.get("extras"))
     elif tipo == "flatpak":
         pre = pre_desinstalar_flatpak(ident)
         if not pre["ok"]:
@@ -2508,7 +2685,7 @@ def calcular_uso():
 
     for m in dados["manual"]:
         ev = []
-        if m["bin"][:15] in rodando:
+        if m["path"] and _processos_do_programa([m["path"]]):
             add(ev, agora, "em execução", "processo em execução")
         if m["id"] in kde:
             add(ev, kde[m["id"]], "atalhos do KDE", m["id"])
@@ -5654,6 +5831,8 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, pre_remover_orfaos("orfao" if q["kind"][0] == "orfaos" else "opcional_sem_uso"))
                 if q.get("kind", [""])[0] == "flatpak":
                     return self._send(200, pre_desinstalar_flatpak(q.get("id", [""])[0]))
+                if q.get("kind", [""])[0] == "manual":
+                    return self._send(200, pre_remover_manual(q.get("id", [""])[0]))
                 if q.get("kind", [""])[0] != "pacman":
                     return self._send(200, {"ok": False, "error": "tipo inválido"})
                 return self._send(200, pre_desinstalar_pacman(q.get("id", [""])[0]))
@@ -8362,7 +8541,7 @@ function applyTheme(){document.documentElement.dataset.theme="dark";document.doc
 /* ---------- idioma: Português / English ---------- */
 const I18N={
 "Visão geral":"Overview","Aplicativos instalados":"Installed apps","Verificação profunda":"Deep scan","Lixeira":"Trash","Integridade do disco":"Disk health","Aparência":"Appearance","Configurações":"Settings","Espaço":"Space","Análise":"Analysis","Sistema":"System","Automático":"Automatic","Claro":"Light","Escuro":"Dark","Tema":"Theme","Idioma":"Language","Português":"Português","English":"English",
-"Espaço e limpeza dos discos":"Disk space and cleanup","Pacotes e Flatpaks":"Packages and Flatpaks","Grandes, duplicados e lixo":"Large, duplicate and junk files","Restaurar ou esvaziar":"Restore or empty","Estado e saúde do disco":"Disk status and health","Recolher menu (só ícones)":"Collapse menu (icons only)","Mostrar menu completo":"Show full menu","Recolher menu, mostrar só ícones":"Collapse menu, show icons only",
+"Espaço e limpeza dos discos":"Disk space and cleanup","Pacotes, Flatpaks e manuais":"Packages, Flatpaks and manual","Grandes, duplicados e lixo":"Large, duplicate and junk files","Restaurar ou esvaziar":"Restore or empty","Estado e saúde do disco":"Disk status and health","Recolher menu (só ícones)":"Collapse menu (icons only)","Mostrar menu completo":"Show full menu","Recolher menu, mostrar só ícones":"Collapse menu, show icons only",
 "Automático acompanha a aparência do sistema. A escolha vale para esta janela e para a próxima abertura.":"Automatic follows the system appearance. The choice applies to this window and the next launch.",
 "Português é o padrão. English e Español traduzem a interface na hora e a escolha fica salva para a próxima abertura.":"Portuguese is the default language. English translates the interface right away and the choice is saved for the next launch.",
 "Aplicativos":"Apps","Considerar aplicativo sem uso após":"Consider an app unused after","Define o filtro “Não usado há N dias” na aba Aplicativos.":"Sets the “Not used for N days” filter in the Apps tab.",
@@ -8429,6 +8608,7 @@ Object.assign(I18N,{
 });
 
 Object.assign(I18N,{"Instalado manualmente":"Manually installed","Só leitura":"Read only","A remoção de aplicativos instalados manualmente ainda não é feita por aqui.":"Removing manually installed apps is not supported here yet."});
+Object.assign(I18N,{"Instalados manualmente":"Manually installed","Vai para a Lixeira":"Goes to the Trash","AppImage sem atalho no menu.":"AppImage without a menu shortcut."});
 const I18N_RE=[
  [/^(\d[\d.]*)\s+itens?\s+·\s+(.+?)\s+exibidos(?:\s+·\s+(.+?)\s+protegidos\/necessários)?$/,(m,a,b,c)=>a+" items · "+b+" shown"+(c?" · "+c+" protected/required":"")],
  [/^(\d[\d.]*)\s+aplicativos$/,(m,a)=>a+" apps"],[/^(\d[\d.]*)\s+dependências$/,(m,a)=>a+" dependencies"],
@@ -8454,7 +8634,7 @@ I18N_RE.push(
 
 const I18N_ES={
 "Visão geral":"Resumen","Aplicativos instalados":"Aplicaciones instaladas","Verificação profunda":"Análisis profundo","Lixeira":"Papelera","Integridade do disco":"Salud del disco","Aparência":"Apariencia","Configurações":"Configuración","Espaço":"Espacio","Análise":"Análisis","Sistema":"Sistema","Automático":"Automático","Claro":"Claro","Escuro":"Oscuro","Tema":"Tema","Idioma":"Idioma",
-"Espaço e limpeza dos discos":"Espacio y limpieza de discos","Pacotes e Flatpaks":"Paquetes y Flatpaks","Grandes, duplicados e lixo":"Grandes, duplicados y basura","Restaurar ou esvaziar":"Restaurar o vaciar","Estado e saúde do disco":"Estado y salud del disco","Recolher menu (só ícones)":"Contraer menú (solo iconos)","Mostrar menu completo":"Mostrar menú completo","Recolher menu, mostrar só ícones":"Contraer menú, mostrar solo iconos",
+"Espaço e limpeza dos discos":"Espacio y limpieza de discos","Pacotes, Flatpaks e manuais":"Paquetes, Flatpaks y manuales","Grandes, duplicados e lixo":"Grandes, duplicados y basura","Restaurar ou esvaziar":"Restaurar o vaciar","Estado e saúde do disco":"Estado y salud del disco","Recolher menu (só ícones)":"Contraer menú (solo iconos)","Mostrar menu completo":"Mostrar menú completo","Recolher menu, mostrar só ícones":"Contraer menú, mostrar solo iconos",
 "Automático acompanha a aparência do sistema. A escolha vale para esta janela e para a próxima abertura.":"Automático sigue la apariencia del sistema. La elección vale para esta ventana y la próxima apertura.",
 "Português é o padrão. English e Español traduzem a interface na hora e a escolha fica salva para a próxima abertura.":"Portugués es el predeterminado. English y Español traducen la interfaz al instante y la elección queda guardada para la próxima apertura.",
 "Aplicativos":"Aplicaciones","Considerar aplicativo sem uso após":"Considerar una aplicación sin uso después de","Define o filtro “Não usado há N dias” na aba Aplicativos.":"Define el filtro «Sin uso hace N días» en la pestaña Aplicaciones.",
@@ -8517,6 +8697,7 @@ const I18N_ES={
 "Visão geral › Runtimes Flatpak sem uso":"Resumen › Runtimes Flatpak sin uso","Modo simulação ativo: nenhuma remoção real será feita.":"Modo simulación activo: no se hará ninguna eliminación real."
 };
 Object.assign(I18N_ES,{"Instalado manualmente":"Instalado manualmente","Só leitura":"Solo lectura","A remoção de aplicativos instalados manualmente ainda não é feita por aqui.":"Todavía no se pueden eliminar aquí las aplicaciones instaladas manualmente."});
+Object.assign(I18N_ES,{"Instalados manualmente":"Instalados manualmente","Vai para a Lixeira":"Va a la papelera","AppImage sem atalho no menu.":"AppImage sin acceso en el menú."});
 const I18N_RE_ES=[
  [/^(\d[\d.]*)\s+itens?\s+·\s+(.+?)\s+exibidos(?:\s+·\s+(.+?)\s+protegidos\/necessários)?$/,(m,a,b,c)=>a+" elementos · "+b+" mostrados"+(c?" · "+c+" protegidos/necesarios":"")],
  [/^(\d[\d.]*)\s+aplicativos$/,(m,a)=>a+" aplicaciones"],[/^(\d[\d.]*)\s+dependências$/,(m,a)=>a+" dependencias"],
@@ -8826,7 +9007,7 @@ try{
 }catch(e){}
 
 /* ---------- barra lateral ---------- */
-const NAV=[["home","Visão geral","home","Espaço e limpeza dos discos"],["apps","Aplicativos instalados","grid","Pacotes e Flatpaks"],["scan","Verificação profunda","search","Grandes, duplicados e lixo"],["trash","Lixeira","trash","Restaurar ou esvaziar"],["hd","Integridade do disco","pulse","Estado e saúde do disco"]];
+const NAV=[["home","Visão geral","home","Espaço e limpeza dos discos"],["apps","Aplicativos instalados","grid","Pacotes, Flatpaks e manuais"],["scan","Verificação profunda","search","Grandes, duplicados e lixo"],["trash","Lixeira","trash","Restaurar ou esvaziar"],["hd","Integridade do disco","pulse","Estado e saúde do disco"]];
 function sideHtml(){
   const hdSt=()=>{const st=S.hd&&S.hd.st;if(!st)return "";
     if(st.state==="running")return "Verificação em andamento";
@@ -8864,12 +9045,13 @@ function segments(d){
   let seg=[
     {k:"apps",n:"Aplicativos e sistema",v:S.apps.pacman_total,c:"#4c8dff",desc:"Pacotes instalados pelo gerenciador do sistema (aplicativos e bibliotecas)."},
     {k:"flatpak",n:"Flatpak",v:S.apps.flatpak_total,c:"#a78bfa",desc:"Aplicativos e runtimes compartilhados do Flatpak."},
+    {k:"manual",n:"Instalados manualmente",v:(S.apps.manual||[]).reduce((a,m)=>a+(m.size||0),0),c:"#f472b6",desc:"Programas instalados fora do gerenciador de pacotes (tamanho estimado)."},
     {k:"temp",n:"Temporários e cache",v:temp,c:"#f0b429",desc:"Caches recriáveis e logs analisados para limpeza segura abaixo."},
     {k:"folders",n:"Suas pastas",v:fold,c:"#2dd4bf",desc:"Pastas padrão medidas na pasta pessoal (Downloads, Documentos, Imagens, Vídeos, Música). Outras pastas da home entram em Outros."}
   ];
   const sum=seg.reduce((a,s)=>a+s.v,0);
   if(sum>d.used){const k=d.used/sum;seg=seg.map(s=>({...s,v:s.v*k}))}
-  seg.push({k:"other",n:"Outros",v:Math.max(0,d.used-seg.reduce((a,s)=>a+s.v,0)),c:"#6b7280",desc:"Tudo o que ocupa espaço fora das 4 categorias acima: jogos (Steam/Heroic), pastas ocultas (~/.local, ~/.var), máquinas virtuais, snapshots ou pastas fora das pastas padrão. Use a Verificação profunda para ver o detalhamento por pasta."});
+  seg.push({k:"other",n:"Outros",v:Math.max(0,d.used-seg.reduce((a,s)=>a+s.v,0)),c:"#6b7280",desc:"Tudo o que ocupa espaço fora das categorias acima: jogos (Steam/Heroic), pastas ocultas (~/.local, ~/.var), máquinas virtuais, snapshots ou pastas fora das pastas padrão. Use a Verificação profunda para ver o detalhamento por pasta."});
   return seg;
 }
 function ringHtml(d,seg){
@@ -9062,8 +9244,7 @@ function buildRows(applyUsage){
   const fp=f=>{const rTitle=f.kind==="runtime"&&f.branch&&!String(f.name||"").includes(f.branch)?`${f.name} (${f.branch})`:f.name;return{title:rTitle,sub:f.id+(f.version?" · "+f.version:"")+(f.branch?" · ramo "+f.branch:""),desc:f.kind==="runtime"?"Runtime compartilhado do Flatpak":"",size:f.size,date:"",badge:f.kind==="runtime"?"Runtime compartilhado":"Flatpak",isSystem:false,systemWhy:"",groups:[],url:f.url||"",protectWhy:"",canProtect:false,dataSize:f.data_size||0,icon:f.id,kind:"flatpak",id:f.id,inst:f.inst,fid:f.id,fkind:f.kind,fver:f.version||"",fbranch:f.branch||"",farch:f.arch||"",fruntime:f.runtime||"",fusedBy:f.used_by||[],fextensions:f.extension_of||[],ukey:f.kind==="app"?"flatpak:"+f.id:"",
     actionLabel:"Desinstalar",
     lock:f.kind==="runtime"?{l:(f.used_by&&f.used_by.length)?("Compartilhado · "+f.used_by.length+" app"+(f.used_by.length>1?"s":"")):"Runtime",t:(f.used_by&&f.used_by.length)?("Runtime compartilhado (contado uma vez em Flatpak) — usado por: "+f.used_by.join(", ")+(f.extension_of&&f.extension_of.length?" · extensão do runtime "+f.extension_of.join(", "):"")):"Runtime/extensão gerenciada pelo Flatpak. A falta de referência direta não prova que está sobrando.",cls:"okb"}:null}};
-  const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:"Instalado manualmente. Atalho: "+m.shortcut,size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:"",canProtect:false,dataSize:0,icon:m.icon||m.id,kind:"manual",id:m.id,ukey:"manual:"+m.id,actionLabel:"",
-    lock:{l:"Só leitura",t:"A remoção de aplicativos instalados manualmente ainda não é feita por aqui.",cls:"okb"}});
+  const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:m.shortcut?"Instalado manualmente. Atalho: "+m.shortcut:"AppImage sem atalho no menu.",size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:"",canProtect:false,dataSize:0,icon:m.icon||m.id,kind:"manual",id:m.id,ukey:"manual:"+m.id,actionLabel:"Desinstalar",lock:null});
   if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp),(A.manual||[]).map(mn));
   else if(S.tab==="deps")rows=A.pacman.filter(p=>!p.app).map(pk);
   else if(S.tab==="all")rows=A.pacman.map(pk);
@@ -9283,6 +9464,10 @@ function unModal(){
   if(u.state==="loading"){
     h=`<div class="un-wrap">${unHead(r,"Verificando dependências…","un-run-ic")}<div class="mut">Conferindo o que sai junto, o que é compartilhado e o que deve ficar.</div><div class="un-skel" style="width:82%"></div><div class="un-skel" style="width:64%"></div><div class="un-skel" style="width:73%"></div><div class="un-bar"><i></i></div></div>`;
   }
+  else if(u.state==="ready"&&r.kind==="manual"){
+    const sel=u.extras||[],tot=u.items.reduce((a,i)=>a+(i.marcado||sel.includes(i.path)?i.size:0),0);
+    h=`<div class="un-wrap">${unHead(r,"Vai para a Lixeira")}<ul class="un-list">${u.items.map((i,j)=>`<li><label class="chk"><input type="checkbox" data-a="unextra" data-v="${j}" ${i.marcado||sel.includes(i.path)?"checked":""} ${i.opcional?"":"disabled"}> <span><span class="nm">${esc(i.papel)}</span><small style="word-break:break-all">${esc(i.path)}</small></span></label><em>${fmt(i.size)}</em></li>`).join("")}</ul>${(u.avisos||[]).map(a=>`<div class="warnbox mt10">${esc(a)}</div>`).join("")}<div class="tip mt10">Confira a lista. Dá para restaurar na Lixeira; o espaço só é liberado quando ela for esvaziada.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmuninstall">Mover ${fmt(tot)} para a Lixeira</button></div></div>`;
+  }
   else if(u.state==="ready"&&(r.kind==="orfaos"||r.kind==="opcionais")){
     const titulo=r.kind==="orfaos"?`Remover ${u.pkgs.length} dependências órfãs?`:`Remover ${u.pkgs.length} ${u.pkgs.length===1?"pacote opcional":"pacotes opcionais"}?`;
     h=`<div class="un-wrap"><div class="un-head"><div class="un-ic">${svg("package")}</div><div><h4>${titulo}</h4><div class="un-sub">${r.kind==="orfaos"?"Nenhum pacote exige estes itens.":"Recursos extras que nenhum programa exige."}</div></div></div>`
@@ -9319,7 +9504,7 @@ function unModal(){
   }
   else if(u.state==="done"){
     const titulo=r.kind==="orfaos"?"Dependências órfãs removidas":r.kind==="opcionais"?"Pacotes opcionais removidos":esc(r.title)+" desinstalado";
-    h=`<div class="un-wrap un-done"><svg class="un-check" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M20 33l8 8 16-17"/></svg><h4>${titulo}${S.dry?" (simulação)":""}</h4><div class="mut">${S.dry?"Modo simulação: nada foi removido.":`Foram liberados cerca de <span class="fw600">${fmt(u.freed!=null?u.freed:chosenSize)}</span>. A lista de aplicativos já foi atualizada.`}</div><div class="btns" style="justify-content:center"><button class="btn pri" data-a="closemodal">Fechar</button></div></div>`;
+    h=`<div class="un-wrap un-done"><svg class="un-check" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M20 33l8 8 16-17"/></svg><h4>${titulo}${S.dry?" (simulação)":""}</h4><div class="mut">${S.dry?"Modo simulação: nada foi removido.":r.kind==="manual"?`Movido para a Lixeira: <span class="fw600">${fmt(u.freed||0)}</span>. O espaço é liberado ao esvaziá-la.`:`Foram liberados cerca de <span class="fw600">${fmt(u.freed!=null?u.freed:chosenSize)}</span>. A lista de aplicativos já foi atualizada.`}</div><div class="btns" style="justify-content:center"><button class="btn pri" data-a="closemodal">Fechar</button></div></div>`;
   }
   else{
     h=`<div class="un-wrap">${unHead(r,"Não foi possível continuar")}<div class="err" style="word-break:break-word">${esc(u.error||"erro")}</div>${u.deps&&u.deps.length?`<div class="mut small mt10 mb8">Quem precisa dele:</div><ul>${u.deps.slice(0,12).map(n=>`<li>${esc(n)}</li>`).join("")}</ul><div class="mut small">Se quiser mesmo remover, desinstale esses primeiro. Se não sabe o que são, é melhor deixar como está.</div>`:""}<div class="btns"><button class="btn" data-a="closemodal">Fechar</button></div></div>`;
@@ -9329,14 +9514,14 @@ function unModal(){
 async function startUninstall(r){
   S.un={r,state:"loading",choice:"com"};unModal();
   try{const p=await api("/api/uninstall_preview?kind="+r.kind+"&id="+encodeURIComponent(r.id));
-    S.un=p.ok?Object.assign({},p,{r,state:"ready",choice:"com"}):{r,state:"error",error:p.error,deps:p.deps};
+    S.un=p.ok?Object.assign({},p,{r,state:"ready",choice:"com"}):{r,state:"error",error:p.error+(p.pasta?" Pasta: "+p.pasta:""),deps:p.deps};
   }catch(e){S.un={r,state:"error",error:String(e)}}
   unModal();
 }
 async function runUninstall(){
   const u=S.un;if(!u||u.state!=="ready")return;const r=u.r;
   S.un=Object.assign({},u,{state:"running"});unModal();
-  try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",com_deps:(u.choice||"com")==="com"});
+  try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",extras:u.extras||[],com_deps:(u.choice||"com")==="com"});
     S.un=x.ok?Object.assign({},u,{state:"done",freed:x.freed}):Object.assign({},u,{state:"error",error:x.error});
   }catch(e){S.un=Object.assign({},u,{state:"error",error:String(e)})}
   unModal();
@@ -10416,6 +10601,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="clearfilters"){S.q="";S.uf="all";S.sf="all";S.fk="all";S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
   else if(a==="appsrefresh"){S.apps=null;S.appsLimit=100;S.use={state:"loading",data:{}};renderApps();announce("Atualizando aplicativos e uso...");await loadApps(true);loadUse(true)}
   else if(a==="uninstall"){const r=S.rows[+v];if(!r||r.lock)return;startUninstall(r)}
+  else if(a==="unextra"){const u=S.un,i=u&&u.items&&u.items[+v];if(!i||!i.opcional)return;const x=new Set(u.extras||[]);x.has(i.path)?x.delete(i.path):x.add(i.path);u.extras=[...x];unModal()}
   else if(a==="unchoice"){if(S.un&&S.un.state==="ready"){S.un.choice=v==="so"?"so":"com";unModal()}}
   else if(a==="confirmuninstall"){runUninstall()}
   else if(a==="orphans"){startUninstall({title:"dependências inúteis",kind:"orfaos",id:"orfaos",size:0,sub:""})}

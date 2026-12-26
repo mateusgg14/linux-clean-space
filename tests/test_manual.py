@@ -13,6 +13,7 @@ def _atalho(home, nome, exe, extra=""):
 
 
 def test_lista_apenas_instalados_manualmente(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "/usr/bin")
     monkeypatch.setattr(a, "HOME", tmp_path)
     binario = tmp_path / ".local/bin/we-kde-helper"
     binario.parent.mkdir(parents=True)
