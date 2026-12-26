@@ -156,6 +156,10 @@ def _garantir_icone_wayland(home=None, system_dirs=None):
             "StartupWMClass=linux-clean-space\n",
             encoding="utf-8",
         )
+        if backend.tem("gtk-update-icon-cache"):
+            backend.run(["gtk-update-icon-cache", "-f", "-t", str(icon_root)], 10)
+        if backend.tem("update-desktop-database"):
+            backend.run(["update-desktop-database", str(desktop_user.parent)], 10)
         return True
     except OSError:
         return False

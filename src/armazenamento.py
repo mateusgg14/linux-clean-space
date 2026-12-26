@@ -7096,14 +7096,14 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .ptabs button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .ptabs+.card{margin-top:8px}
 /* ---- v6: herói, gaveta, chips, seletor ---- */
-.vsw{display:flex;gap:2px;width:max-content;margin:0 auto 14px;padding:3px;border-radius:999px;background:var(--hover)}
-.vsw button{border:0;background:none;color:var(--mut);font:inherit;font-size:12.5px;font-weight:600;padding:6px 16px;border-radius:999px;cursor:pointer}
+.vsw{display:inline-flex;gap:2px;width:max-content;margin:0;padding:3px;border-radius:999px;background:var(--hover);border:1px solid var(--line)}
+.vsw button{border:0;background:none;color:var(--mut);font:inherit;font-size:12.5px;font-weight:600;padding:6px 14px;border-radius:999px;cursor:pointer}
 .vsw button.on{background:var(--card);color:var(--fg);box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .vsw button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .bub .hx .hl{font-size:11.5px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--mut)}
-.bub .hx .hn{font-size:46px;font-weight:800;letter-spacing:-1.5px;line-height:1.05;color:var(--ok);font-variant-numeric:tabular-nums;margin-top:2px}
-.bsafe{display:inline-flex;align-items:center;gap:8px;margin:14px auto 0;padding:10px 22px;border:0;border-radius:999px;background:var(--ok);color:#06210f;font:inherit;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 8px 22px -10px var(--ok);transition:transform .15s}
-.bsafe:hover{transform:translateY(-1px)}.bsafe:active{transform:scale(.97)}
+.bub .hx .hn{font-size:34px;font-weight:800;letter-spacing:-1px;line-height:1.1;color:var(--acc);font-variant-numeric:tabular-nums;margin-top:2px}
+.bsafe{display:inline-flex;align-items:center;gap:8px;margin:0;padding:9px 18px;border:1px solid rgba(96,165,250,.35);border-radius:10px;background:linear-gradient(180deg,#3b82f6,#2563eb);color:#ffffff;font:inherit;font-size:13.5px;font-weight:650;cursor:pointer;box-shadow:0 6px 18px -8px rgba(59,130,246,.6);transition:transform .15s,filter .15s,box-shadow .15s}
+.bsafe:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.08);box-shadow:0 10px 22px -10px rgba(59,130,246,.75)}.bsafe:active{transform:scale(.98)}
 .bsafe:disabled{opacity:.55;cursor:default}
 .mkc{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:12px auto 0;max-width:560px}
 .mkc .ch{--bc:var(--ok);display:inline-flex;align-items:center;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--bc) 14%,transparent);border:1px solid color-mix(in srgb,var(--bc) 38%,transparent)}
@@ -7273,10 +7273,16 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .legend .legbtn .leg-sz{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--fg);font-weight:600}
 .segdetail{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--card2);border:1px solid var(--line2);font-size:12.5px;line-height:1.45;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .segdetail p{margin:3px 0 0;color:var(--mut)}
-.vsw-wrap{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.vsw-wrap{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
 .vsw-lbl{font-size:12px;color:var(--mut)}
-.bub .pengtop{padding:10px 14px;margin:10px 0 12px;gap:14px}
-.bub .pengstage{width:88px;height:78px}
+.clean-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.clean-head .bt{font-size:18px;font-weight:700;letter-spacing:-.2px;text-align:left;margin:0}
+.clean-head .bs{font-size:12.5px;color:var(--mut);text-align:left;margin:4px 0 0;line-height:1.45}
+.clean-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.bub.card{padding:20px;margin-top:16px}
+.bub .bh{text-align:left;margin:0}
+.bub .mkc{justify-content:flex-start;margin:10px 0 0;max-width:none}
+.bub .bleg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0}
 .app-item .app-item-size-inline{display:none;font-size:12px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
 .app-item .s{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;margin-top:6px;white-space:normal}
 .app-item .s .u{padding:3px 8px;border-radius:999px;font-size:10.5px;line-height:1.35}
@@ -7368,12 +7374,12 @@ body,#side,.card,.lst,.modal{transition:background-color .25s ease,border-color 
 @keyframes dynShine{0%,55%{transform:translateX(-110%)}90%,100%{transform:translateX(110%)}}
 
 /* Seletor de discos: cartões SSD/HD com uso e espaço livre */
-.disksel{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:14px 0 4px}
-.diskcard{display:flex;gap:14px;align-items:center;text-align:left;width:100%;padding:14px 16px;border-radius:16px;border:1px solid var(--line);background:linear-gradient(180deg,var(--card),var(--card2));color:var(--fg);cursor:pointer;transition:border-color .18s,box-shadow .18s,transform .18s}
+.disksel{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin:0 0 16px}
+.diskcard{display:flex;gap:14px;align-items:center;text-align:left;width:100%;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(180deg,var(--card),var(--card2));color:var(--fg);cursor:pointer;transition:border-color .18s,box-shadow .18s,transform .18s}
 .diskcard:hover{border-color:var(--accb);transform:translateY(-1px)}
-.diskcard.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 14px 34px -22px var(--acc)}
-.dc-ic{flex:0 0 auto;width:46px;height:46px;border-radius:13px;display:grid;place-items:center;background:var(--accs);color:var(--acc);border:1px solid var(--accb)}
-.dc-ic svg{width:24px;height:24px}
+.diskcard.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 10px 26px -18px var(--acc)}
+.dc-ic{flex:0 0 auto;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--accs);color:var(--acc);border:1px solid var(--accb)}
+.dc-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .dc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
 .dc-top{display:flex;align-items:center;gap:8px}
 .dc-top b{font-size:15px}
@@ -7624,26 +7630,30 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 @media (prefers-reduced-motion:reduce){#splash .tux,.splash-inner::before,.splash-inner::after,.splash-dots i{animation:none}}
 
 
-/* Mosaico + pinguim: blocos proporcionais, folha que amassa e voa pra lixeira */
-.bub .mosaic{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-flow:dense;gap:9px;margin-top:6px}
-@media(max-width:760px){.bub .mosaic{grid-template-columns:repeat(2,1fr)}}
-.mtile{position:relative;border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:14px;text-align:left;color:#fff;cursor:pointer;min-height:118px;overflow:hidden;transition:transform .22s,filter .22s,opacity .3s;animation:bbin .45s cubic-bezier(.3,1.4,.5,1) both;font:inherit}
-.mtile:hover{transform:translateY(-3px);filter:brightness(1.13)}
-.mtile:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-.mtile.m-ok{background:linear-gradient(135deg,#1d9e57,#0e6b38)}
-.mtile.m-warn{background:linear-gradient(135deg,#c98a12,#8a5a08)}
-.mtile.m-man{background:linear-gradient(135deg,#3d4a5c,#232d3b)}
-.mtile .mtop{display:flex;align-items:center;gap:8px}
-.mtile .mtop svg{width:24px;height:24px;flex:none}
-.mtile .mchk{margin-left:auto;width:25px;height:25px;border-radius:8px;border:2px solid rgba(255,255,255,.65);text-align:center;line-height:22px;font-weight:900;flex:none;color:transparent}
-.mtile.on{box-shadow:inset 0 0 0 3px #fff,0 12px 26px rgba(0,0,0,.35)}
-.mtile.on .mchk{background:#fff;color:#0e6b38;border-color:#fff}
-.mtile em{display:block;font-style:normal;font-weight:650;font-size:15px;margin-top:10px;max-width:92%}
-.mtile .msz{display:block;font-size:27px;font-weight:900;letter-spacing:-.8px;margin-top:2px;font-variant-numeric:tabular-nums}
-.mtile.big .msz{font-size:36px}
-.mtile small{opacity:.88}
-.mtile .bv{display:inline-block;margin-top:8px;font-size:12.5px;opacity:.75;text-decoration:underline}
-.mtile:hover .bv{opacity:1}
+/* Mosaico compacto e legível: cartões organizados sem sobrecarga visual */
+.bub .mosaic{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:4px}
+@media(max-width:640px){.bub .mosaic{grid-template-columns:1fr}}
+.mtile{position:relative;display:flex;flex-direction:column;gap:8px;border:1px solid var(--line2);border-radius:14px;padding:14px 15px;text-align:left;color:var(--fg);background:var(--card2);cursor:pointer;min-height:126px;overflow:hidden;transition:transform .16s,border-color .16s,background-color .16s,box-shadow .16s;font:inherit}
+.mtile:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--acc) 45%,var(--line2));background:var(--hover)}
+.mtile:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.mtile.m-ok{border-left:3px solid var(--ok);background:linear-gradient(180deg,color-mix(in srgb,var(--ok) 7%,var(--card2)),var(--card2))}
+.mtile.m-warn{border-left:3px solid var(--warn);background:linear-gradient(180deg,color-mix(in srgb,var(--warn) 8%,var(--card2)),var(--card2))}
+.mtile.m-man{border-left:3px solid var(--faint);background:var(--card2)}
+.mtile .mtop{display:flex;align-items:center;gap:10px;width:100%}
+.mtile .mic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;flex:none;background:rgba(255,255,255,.06);color:var(--fg)}
+.mtile.m-ok .mic{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.mtile.m-warn .mic{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.mtile.m-man .mic{background:rgba(255,255,255,.06);color:var(--mut)}
+.mtile .mtop svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.mtile .mchk{margin-left:auto;width:22px;height:22px;border-radius:7px;border:1.5px solid var(--line2);display:grid;place-items:center;font-size:12px;font-weight:800;flex:none;color:transparent;background:rgba(0,0,0,.2);transition:background .15s,border-color .15s,color .15s}
+.mtile.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 10px 24px -18px var(--acc)}
+.mtile.on .mchk{background:var(--acc);color:#fff;border-color:var(--acc)}
+.mtile em{display:block;font-style:normal;font-weight:650;font-size:13.5px;line-height:1.3;color:var(--fg);flex:1;min-width:0}
+.mtile .msz{display:block;font-size:22px;font-weight:800;letter-spacing:-.4px;line-height:1.15;color:var(--fg);font-variant-numeric:tabular-nums;margin-top:2px}
+.mtile .mfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:9px;border-top:1px solid var(--line);width:100%}
+.mtile small{font-size:11.5px;color:var(--mut);line-height:1.3;opacity:1}
+.mtile .bv{display:inline-flex;align-items:center;gap:3px;padding:4px 10px;border-radius:8px;background:var(--accs);border:1px solid var(--accb);color:var(--accsfg);font-size:11.5px;font-weight:650;text-decoration:none;white-space:nowrap;flex:none;transition:background .15s,color .15s}
+.mtile .bv:hover{background:color-mix(in srgb,var(--acc) 26%,transparent);color:#fff}
 .mtile.paper{background:linear-gradient(160deg,#fffdf4,#e9e3d0)!important;color:#334155;transform:rotate(-2deg) scale(.97);box-shadow:0 18px 34px rgba(0,0,0,.4)}
 .mtile.paper:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 21px,rgba(100,116,139,.3) 21px 22px);pointer-events:none}
 .mtile.crumple{animation:mtcrum .55s ease forwards}
@@ -7720,7 +7730,7 @@ IC.shield='<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline poin
 IC.alert='<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>';
 IC.panel='<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9.5" y1="4" x2="9.5" y2="20"/><polyline points="16.5 9.5 14 12 16.5 14.5"/>';
 IC.userfolder='<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><circle cx="12" cy="12.5" r="2"/><path d="M8.5 18c.6-1.6 1.9-2.5 3.5-2.5s2.9.9 3.5 2.5"/>';
-const svg=n=>`<svg viewBox="0 0 24 24">${IC[n]||IC.folder}</svg>`;
+const svg=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[n]||IC.folder}</svg>`;
 const appIc=y=>{const t=String(y.rotulo||y.nome||"?").trim();return `<span class="aic">${esc((t[0]||"?").toUpperCase())}${y.icon?`<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(y.icon)}" onerror="this.style.display='none'">`:""}</span>`};
 function firstOpen(k){const c=S.cats.find(x=>x.key===k);if(!c||!c.sub)return;S.seen=S.seen||new Set();if(!S.seen.has(k)){S.seen.add(k);S.open.add(k)}}
 async function loadDet(k){if(!S.open.has(k)||S.det[k])return;const r=await api("/api/details?key="+encodeURIComponent(k));S.det[k]=r.items||[];if(S.view==="home")renderHome()}
@@ -8092,14 +8102,14 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   const d=curDisk(),used=d?d.used:0;
   let h=`<div class="crumb"><span>Visão geral</span></div>`;
   if(S.last&&Date.now()-S.last.t<10300)h+=`<div class="banner done" role="status" style="--el:-${((Date.now()-S.last.t)/1000).toFixed(2)}s"><span class="bck">✓</span><span>${S.dry?"Simulação: eu liberaria ":"Liberei "}${fmt(S.last.freed)}${S.last.note?` <span class="mut" style="font-weight:400">· ${esc(S.last.note)}</span>`:""}${S.last.errs.length?` <span class="err" style="font-weight:400">· ${esc(S.last.errs.join(" · "))}</span>`:""}</span><i class="bbar"></i></div>`;
-  if(S.disks.length>1)h+=`<div class="disksel" role="group" aria-label="Escolher disco">${S.disks.map(x=>{const pct=x.total?Math.min(100,Math.round(x.used/x.total*100)):0;const nome=x.mount==="/"?("Sistema"+(x.tipo?" ("+x.tipo+")":"")):(x.mount.split("/").filter(Boolean).pop()||x.mount).toUpperCase()+(x.tipo?" ("+x.tipo+")":"");const sel=x.mount===S.disk;return `<button type="button" class="diskcard${sel?" on":""}" data-a="disk" data-v="${esc(x.mount)}" aria-pressed="${sel}" title="${esc(x.mount)}${x.modelo?" · "+esc(x.modelo):""}"><span class="dc-ic">${svg("disk")}</span><span class="dc-main"><span class="dc-top"><b>${esc(nome)}</b>${sel?`<span class="dc-check">✓ selecionado</span>`:""}</span><span class="dc-bar"><i style="--w:${pct}%"></i></span><span class="dc-sub">${fmt(x.free)} livres de ${fmt(x.total)}${x.modelo?" · "+esc(x.modelo):""}</span><span class="dc-mnt">${esc(x.mount)}</span></span></button>`}).join("")}</div>`;
+  if(S.disks.length>1)h+=`<div class="disksel" role="group" aria-label="Escolher disco">${S.disks.map(x=>{const pct=x.total?Math.min(100,Math.round(x.used/x.total*100)):0;const nome=x.mount==="/"?("Sistema"+(x.tipo?" ("+x.tipo+")":"")):(x.mount.split("/").filter(Boolean).pop()||x.mount).toUpperCase()+(x.tipo?" ("+x.tipo+")":"");const sel=x.mount===S.disk;return `<button type="button" class="diskcard${sel?" on":""}" data-a="disk" data-v="${esc(x.mount)}" aria-pressed="${sel}" title="${esc(x.mount)}${x.modelo?" · "+esc(x.modelo):""}"><span class="dc-ic">${svg("disk")}</span><span class="dc-main"><span class="dc-top"><b>${esc(nome)}</b></span><span class="dc-bar"><i style="--w:${pct}%"></i></span><span class="dc-sub">${fmt(x.free)} livres de ${fmt(x.total)}${x.modelo?" · "+esc(x.modelo):""}</span><span class="dc-mnt">${esc(x.mount)}</span></span></button>`}).join("")}</div>`;
   const CD=catsD(),safe=CD.filter(c=>(c.risco||"seguro")==="seguro"),safeLoad=safe.some(c=>S.sizes[c.key]===undefined),safeSz=safe.reduce((a,c)=>a+(S.sizes[c.key]||0),0);
   const topSelKeys=[...S.sel],topSelSz=topSelKeys.reduce((a,k)=>a+selSize(k),0);
   if(d){
     const seg=segments(d), pct=d.total?Math.round(d.used/d.total*100):0;
     const topCta=topSelKeys.length
-      ?`<div class="home-cta"><span class="home-cta-txt"><b>${fmt(topSelSz)}</b> marcados</span><button type="button" class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div>`
-      :(safeSz>0?`<div class="home-cta"><span class="home-cta-txt">Dá para liberar <b>${fmt(safeSz)}</b> com segurança</span><button type="button" class="btn pri" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>Marcar o que é seguro</button></div>`:"");
+      ?`<div class="home-cta"><span class="home-cta-txt"><b>${fmt(topSelSz)}</b> selecionados para limpeza</span><button type="button" class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div>`
+      :(safeSz>0?`<div class="home-cta"><span class="home-cta-txt">Dá para liberar <b>${fmt(safeSz)}</b> com segurança</span></div>`:"");
     const activeSeg=seg&&S.segOpen?seg.find(s=>s.k===S.segOpen):null;
     const segAct=activeSeg?(activeSeg.k==="apps"?`<button type="button" class="btn sm" data-a="view" data-v="apps">Abrir Aplicativos</button>`:activeSeg.k==="flatpak"?`<button type="button" class="btn sm" data-a="segflatpak">Abrir Flatpak</button>`:activeSeg.k==="other"||activeSeg.k==="folders"?`<button type="button" class="btn sm" data-a="view" data-v="scan">Abrir Verificação profunda</button>`:""):"";
     h+=`<div class="card disk">
@@ -8140,21 +8150,24 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   const nf=b=>Math.round(b/4194304);
   const bubs=[...CD.map(c=>[c,(c.risco||"seguro")]),...foldersD().map(c=>[c,"man"])].filter(x=>S.sizes[x[0].key]>0).sort((a,b)=>S.sizes[b[0].key]-S.sizes[a[0].key]),bmax=bubs.length?S.sizes[bubs[0][0].key]:1,ord=[],bLoad=CD.some(c=>S.sizes[c.key]===undefined);
   bubs.forEach((x,i)=>{i%2?ord.push(x):ord.unshift(x)});
-  const bub=(x,i)=>{const c=x[0],k=x[1],sz=S.sizes[c.key],man=k==="man",sel=!man&&S.sel.has(c.key),part=sel&&S.subex[c.key]&&S.subex[c.key].size,cl=k==="seguro"?"ok":k==="confira"?"warn":"man",foc=!man&&fc&&fc[0].key===c.key,ratio=bmax?sz/bmax:0,big=i===0&&ratio>=.5,span=big?"grid-column:span 2;grid-row:span 2":(ratio>=.34?"grid-column:span 2":""),at=man?`data-a="openfolder" data-v="${esc(c.key)}" title="Abrir a pasta"`:`data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}`;
-    return `<button type="button" class="mtile m-${cl}${sel?" on":""}${big?" big":""}${foc?" foc":""}" style="${span};animation-delay:${Math.min(i*55,440)}ms" ${at} aria-label="${esc(fn(c))}, ${fmt(sz)}"><span class="mtop">${svg(c.icon)}<span class="mchk">✓</span></span><em>${esc(fn(c))}</em><span class="msz">${fmt(sz)}</span><small>${man?"Só você decide · abrir":k==="seguro"?"Recria sozinho":"Veja antes de apagar"}${man?"":c.lixeira?" · vai para a lixeira":" · apaga de vez"}${part?" · em parte":""}</small>${man?"":`<span class="bv" role="button" tabindex="0" data-a="focus" data-v="${esc(c.key)}" aria-label="Ver o que tem dentro de ${esc(fn(c))}">ver dentro ›</span>`}</button>`};
+  const bub=(x,i)=>{const c=x[0],k=x[1],sz=S.sizes[c.key],man=k==="man",sel=!man&&S.sel.has(c.key),part=sel&&S.subex[c.key]&&S.subex[c.key].size,cl=k==="seguro"?"ok":k==="confira"?"warn":"man",foc=!man&&fc&&fc[0].key===c.key,at=man?`data-a="openfolder" data-v="${esc(c.key)}" title="Abrir pasta pessoal"`:`data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}`;
+    const metaTxt=man?"Somente leitura":(k==="seguro"?"Recria sozinho":"Revisar antes")+(man?"":c.lixeira?" · Lixeira":" · Apaga de vez")+(part?" · Parcial":"");
+    const footAction=man?`<span class="bv">Abrir pasta ›</span>`:`<span class="bv" role="button" tabindex="0" data-a="focus" data-v="${esc(c.key)}" aria-label="Ver o que tem dentro de ${esc(fn(c))}">Ver dentro ›</span>`;
+    return `<button type="button" class="mtile m-${cl}${sel?" on":""}${foc?" foc":""}" ${at} aria-label="${esc(fn(c))}, ${fmt(sz)}"><div class="mtop"><span class="mic">${svg(c.icon)}</span><em>${esc(fn(c))}</em>${man?"":`<span class="mchk" aria-hidden="true">✓</span>`}</div><div class="msz">${fmt(sz)}</div><div class="mfoot"><small>${metaTxt}</small>${footAction}</div></button>`};
   const fc=S.focus?bubs.find(x=>x[1]!=="man"&&x[0].key===S.focus):null;
   const mk=bubs.filter(x=>x[1]!=="man"&&S.sel.has(x[0].key)),sk=[...S.sel],sEst=sk.reduce((a,q)=>a+selSize(q),0),grpOf=q=>bubs.filter(x=>x[1]===q);
   const fotos=b=>nf(b)>=2?`espaço para cerca de ${nf(b).toLocaleString("pt-BR")} fotos novas`:"";
   const totB=bubs.filter(x=>x[1]!=="man").reduce((a,x)=>a+S.sizes[x[0].key],0),pcT=totB?Math.min(100,Math.round(sEst/totB*100)):0;
-  const leg=`<div class="bleg">${grpOf("seguro").length?`<button type="button" class="g1" data-a="bgrp" data-v="seguro" title="Marcar ou desmarcar os blocos verdes"><i></i>Recria sozinho</button>`:""}${grpOf("confira").length?`<button type="button" class="g2" data-a="bgrp" data-v="confira" title="Marcar ou desmarcar os blocos amarelos"><i></i>Veja antes de apagar</button>`:""}${grpOf("man").length?`<span class="g3"><i></i>Só você decide (toque abre a pasta)</span>`:""}</div>`;
+  const leg=`<div class="bleg">${grpOf("seguro").length?`<button type="button" class="g1" data-a="bgrp" data-v="seguro" title="Marcar ou desmarcar os itens seguros"><i></i>Recria sozinho</button>`:""}${grpOf("confira").length?`<button type="button" class="g2" data-a="bgrp" data-v="confira" title="Marcar ou desmarcar os itens para revisar"><i></i>Revisar antes</button>`:""}${grpOf("man").length?`<span class="g3"><i></i>Pastas pessoais (só abrir)</span>`:""}</div>`;
   const mkc=mk.length?`<div class="mkc">${mk.map(x=>{const c=x[0],ex=S.subex[c.key]&&S.subex[c.key].size;return `<span class="ch b-${x[1]==="seguro"?"ok":"warn"}"><button type="button" data-a="focus" data-v="${esc(c.key)}">${esc(fn(c))} · <b>${fmt(selSize(c.key))}</b>${ex?" (em parte)":""}</button><button type="button" data-a="unmark" data-v="${esc(c.key)}" aria-label="Tirar ${esc(fn(c))} da limpeza" ${S.cleaning?"disabled":""}>✕</button></span>`}).join("")}</div>`:"";
   let head,cta="";
   if(!bubs.length&&bLoad){head=`<div class="bt">Procurando o que dá para limpar…</div>`}
-  else if(!bubs.length){head=`<div class="bt">Tudo limpo por aqui! ✨</div><div class="bs">Não há nada para apagar agora.</div>`}
+  else if(!bubs.length){head=`<div class="bt">Tudo limpo por aqui</div><div class="bs">Não há arquivos temporários para apagar agora.</div>`}
   else{
-    head=sk.length?`<div class="hx"><div class="hl">Você vai liberar</div><div class="hn" id="cnt">${fmt(S.shownEst||0)}</div><div class="tank" role="img" aria-label="${pcT}% do que dá para limpar está marcado"><i style="width:${pcT}%"></i></div><div class="bs">${sk.length===1?"1 item marcado":sk.length+" itens marcados"} de ${fmt(totB)} que dá para limpar${fotos(sEst)?" · "+fotos(sEst):""} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</div></div>`:`<div class="bt">O que você quer limpar?</div><div class="bs">Toque num bloco para marcar. Quanto maior o bloco, mais espaço ele ocupa.<br>Toque em <b>ver dentro ›</b> para ver o que cada bloco guarda.</div>`;
-    if(sk.length)cta=mkc+`<button type="button" class="bundo" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar tudo</button>`;
-    else if(safeSz)cta=`<button type="button" class="bsafe" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>✨ Marcar o que é seguro · ${fmt(safeSz)}</button>`;
+    head=sk.length?`<div class="hx"><div class="hl">Você vai liberar</div><div class="hn" id="cnt">${fmt(S.shownEst||0)}</div><div class="tank" role="img" aria-label="${pcT}% do que dá para limpar está marcado"><i style="width:${pcT}%"></i></div><div class="bs">${sk.length===1?"1 item marcado":sk.length+" itens marcados"} de ${fmt(totB)} liberáveis${fotos(sEst)?" · "+fotos(sEst):""} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</div></div>`:`<div class="bt">O que você quer limpar?</div><div class="bs">Clique num cartão para marcar para limpeza ou em <b>Ver dentro ›</b> para conferir os itens antes.</div>`;
+    if(sk.length)cta=`<div class="clean-bar"><button type="button" class="bundo" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar tudo</button>${S.vlist?"":leg}</div>`+mkc;
+    else if(safeSz)cta=`<div class="clean-bar"><button type="button" class="bsafe" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>Marcar o que é seguro · ${fmt(safeSz)}</button>${S.vlist?"":leg}</div>`;
+    else if(!S.vlist)cta=`<div class="clean-bar">${leg}</div>`;
   }
   const dtl=x=>{const c=x[0],k=x[1],sz=S.sizes[c.key],sel=S.sel.has(c.key),part=sel&&S.subex[c.key]&&S.subex[c.key].size,cl=k==="seguro"?"ok":"warn",op=S.open.has(c.key),dt=S.det[c.key],st=S.status[c.key]||"",stt=st==="run"?`<span class="mut small">limpando…</span>`:st==="ok"?`<span class="ok small">✓ limpo</span>`:st.startsWith("err:")?`<span class="err small">${esc(st.slice(4))}</span>`:"";
     const rows=op?`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(y=>y.id?`<label class="subrow"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(y.id)}" ${S.sel.has(c.key)&&!(S.subex[c.key]&&S.subex[c.key].has(y.id))?"checked":""} ${S.cleaning?"disabled":""} aria-label="Incluir ${esc(y.rotulo||y.nome)} na limpeza">${appIc(y)}<span class="sn" title="${esc(y.nome)}">${esc(y.rotulo||y.nome)}${y.rotulo&&y.rotulo!==y.nome?`<em>${esc(y.nome)}</em>`:""}</span>${y.impacto?`<span class="imp imp-${esc(y.impacto)}">${esc(y.impacto_rotulo||y.impacto)}</span>`:""}<span class="ss">${fmt(y.size)}</span></label>`:`<div><span>${esc(y.nome)}</span><span>${fmt(y.size)}</span></div>`).join(""):`<div>(nada para mostrar)</div>`)}</div>`:"";
@@ -8162,13 +8175,13 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     return `<div class="bdet card b-${cl}"><div class="bdh"><span class="bdo">${svg(c.icon)}</span><div class="bdm"><div class="be">${sel?"Marcado para limpar":"Ainda não marcado"}${stt?" · ":""}${stt}</div><div class="bdt">${esc(fn(c))}<span class="bsz">${part?fmt(selSize(c.key))+" de "+fmt(sz):fmt(sz)}</span></div><div class="bdd">${esc(FRD[c.key]||c.desc||"")}</div></div></div>${k==="confira"?`<div class="bdw">Cuidado: isto pode afetar algo que você usa. Confira os itens antes.</div>`:""}${c.root?`<div class="bdw">Vai pedir a sua senha.</div>`:""}${c.lixeira?`<div class="bdw">Vai para a lixeira: dá para restaurar depois na aba Lixeira.</div>`:`<div class="bdw">Apaga de vez, sem volta: não dá para restaurar.</div>`}<div class="bda"><button type="button" class="btn${sel?" pri":""} bdb" data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}>${bt}</button><button type="button" class="bdl" data-a="details" data-v="${esc(c.key)}" aria-expanded="${op}">${op?(c.sub?"Fechar a lista de apps ▴":"Fechar os itens ▴"):(c.sub?"Ver os apps ▾":"Ver os itens ▾")}</button></div>${op&&c.sub?`<div class="bdh2">Marque só os apps que quiser limpar:</div>`:""}${rows}</div>`};
   const sheet=fc?`<div class="sheetbg" data-a="closefocus"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(fn(fc[0]))}"><div class="sgrip"></div><button type="button" class="sx" data-a="closefocus" aria-label="Fechar">✕</button>${dtl(fc)}</div>`:"";
   const sw=lst?`<div class="vsw-wrap"><span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:"";
-  const tItems=S.trashItems||[],tN=tItems.length,tB=tItems.reduce((a,x)=>a+(x.bytes||0),0);const pengTop=bubs.length&&!S.vlist?`<div class="pengtop"><span class="pengstage" id="peng" aria-hidden="true"><span id="penglottie"></span></span><span><b>O pinguim pega, amassa e joga cada bloco marcado na lixeira.</b><br><span class="mut small" id="trashcount">${tN?fmt(tB)+" limpos nesta sessão · "+tN+" "+(tN===1?"item":"itens"):"Lixeira vazia"}</span><span class="trashlevel" aria-hidden="true"><i id="trashlevel"></i></span><span class="trashitems" id="trashitems">${tItems.map(x=>`<span>${esc(x.nome)} · ${fmt(x.bytes)}</span>`).join("")}</span><br><span class="mut small">O que dá para restaurar vai para a aba Lixeira. O que é do sistema (pacotes, logs) apaga de vez — o bloco avisa.</span></span></div>`:"";document.querySelectorAll&&0;const bubH=(CD.length||bubs.length)?`<div class="bub card">${sw}<div class="bh">${head}${cta}</div>${pengTop}${S.vlist?"":(bubs.length?`<div class="mosaic">${bubs.map(bub).join("")}</div>${leg}`:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
+  const bubH=(CD.length||bubs.length)?`<div class="bub card"><div class="clean-head"><div class="bh">${head}</div>${sw}</div>${cta}${S.vlist?"":(bubs.length?`<div class="mosaic">${bubs.map(bub).join("")}</div>`:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
   const lstH="";
   h+=bubH+trashHint()+histHtml()+lstH;
   const keys=[...S.sel],est=keys.reduce((a,k)=>a+selSize(k),0);
   if(keys.length)h+=`<div class="actionbar"><div class="in"><span class="grow mut small"><span class="fw600">${fmt(est)}</span> para liberar · ${keys.length} ${keys.length===1?"escolhida":"escolhidas"} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</span><button class="btn" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar</button><button class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div></div>`;
   h+=sheet;
-  $("#app").innerHTML=h;S.pop=null;cntAnim(sk.length?sEst:0);mountPeng();
+  $("#app").innerHTML=h;S.pop=null;cntAnim(sk.length?sEst:0);
   document.querySelectorAll('input[data-ind="1"]').forEach(e=>{e.indeterminate=true});
 }
 function cntAnim(to){
@@ -9388,8 +9401,6 @@ async function doClean(){
     let r=null;const nome=(S.cats.find(c=>c.key===k)||{}).nome||k,antes=selSize(k);
     try{const only=onlyOf(k);r=await post("/api/clean",only?{key:k,only}:{key:k})}catch(e){r={ok:false,error:String(e)}}
     if(r&&r.ok){total+=r.freed||0;if(r.lixeira)foiLixeira=true;S.status[k]="ok";
-      /* 2) so depois do sucesso o pinguim pega, amassa e joga */
-      await pengThrow(k,r.freed||antes,nome);
     }else{S.status[k]="err:"+((r&&r.error)||"erro");falhas.push(k);
       errs.push(nome+": "+((r&&r.error)||"erro"));
       /* senha cancelada: para aqui, sem animacao e sem pedir senha de novo pros outros */
