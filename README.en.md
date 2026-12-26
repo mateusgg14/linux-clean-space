@@ -16,11 +16,11 @@
   <img alt="Made with AI" src="https://img.shields.io/badge/made%20with-AI-purple.svg">
 </p>
 
-<p align="center">🤖 <strong>Made with AI</strong> — developed with the help of AI (Muse), with Mateus's direction, choices, and testing.</p>
+<p align="center">🤖 <strong>Made with AI</strong> — developed with the help of artificial intelligence, with direction, choices, and testing by Mateus Bastos Santos and Rian Santos Terra Carlete.</p>
 
 <p align="center"><a href="README.md">🇧🇷 Português</a> &nbsp;|&nbsp; 🇺🇸 <strong>English</strong> &nbsp;|&nbsp; <a href="README.es.md">🇪🇸 Español</a></p>
 
-![Linux Clean Space overview](assets/screenshots/home.png)
+![Linux Clean Space overview](assets/screenshots/en/home.png)
 
 ## What it is
 
@@ -50,7 +50,7 @@ Categories separated by risk, with a file preview and confirmation before remova
 
 Categories that require review (such as orphan packages) appear separately and are never selected on their own. The `--dry-run` mode simulates the whole cleanup without deleting anything.
 
-![Cleanup confirmation](assets/screenshots/cleanup.png)
+![Cleanup confirmation](assets/screenshots/en/cleanup.png)
 
 ### Installed applications
 Lists pacman packages and Flatpak applications with name, version, size, and estimated last use. Uninstalling shows the dependencies that will be removed and blocks essential system packages (kernel, systemd, drivers, desktop environment, etc.).
@@ -65,7 +65,7 @@ Analyzes your home folder or an entire disk looking for:
 
 The result is read-only. When you pick an item, the app can move it to the trash or open its folder — always with confirmation.
 
-![Deep scan result](assets/screenshots/scan.png)
+![Deep scan result](assets/screenshots/en/scan.png)
 
 ### Trash and disk integrity
 Lists, restores, and empties the system trash and the trash of other mounted disks. The integrity area reads SMART data, runs a surface read test, and can start disk self-tests. Bad-block isolation is an advanced, destructive operation with explicit warnings.
@@ -73,17 +73,19 @@ Lists, restores, and empties the system trash and the trash of other mounted dis
 ### Settings and local data
 Sets the "unused" threshold for applications (30, 60, 90, 180, or 365 days), opens the data folder, and lets you remove the local installation made with `--instalar`.
 
-![Settings](assets/screenshots/settings.png)
+![Settings](assets/screenshots/en/settings.png)
 
 ### Interface and experience
 
 - **Dark theme** across the whole interface, with a collapsible sidebar (icons only, `Ctrl+B`) and smooth animations that respect the system's reduced-motion preference.
 - **Languages:** Portuguese (default), English, and Spanish, switchable in Settings and applied immediately.
-- **Disk selector** in cards (SSD/HDD/NVMe, model, free and total space) and disk details with a usage ring.
-- **Cleanup mosaic:** each category is a block proportional to its size; when cleaning, the marked block becomes a sheet of paper and the **Tux penguin** (embedded Lottie animation, works offline) grabs it, crumples it, and throws it in the trash — only after the deletion is successfully confirmed. Cancelling the password cancels the animation and keeps the selection.
-- **Synchronized trash:** user-file categories go to the system trash and can be **restored** in the Trash tab; system categories (pacman cache, journal, orphans, coredumps, unused Flatpak runtimes) are deleted for good and labelled as such. Emptying the trash also empties the penguin's.
-- **Uninstall preview:** before removing an app, Linux Clean Space shows which exclusive dependencies leave with it, which ones stay (and why), and lets you choose between removing only the app or the app with its exclusive dependencies.
-- **Simple and Advanced modes** in the application list, with search (including tokens such as `tamanho:>100mb` and `estado:orfao` in advanced mode) and filters tucked behind the **Filters** button.
+- **Disk selector** in cards (SSD/HDD/NVMe, model, free and total space), standardized binary units (`KiB/MiB/GiB/TiB`) with nominal capacity in parentheses, and a clickable disk-usage legend.
+- **Above-the-fold cleanup:** main action visible without scrolling, split into **Heavy files** (`≥ 100 MiB`) and **Lighter files** (`< 100 MiB`), **Mosaic / List** toggle, and a permanent banner whenever simulation mode (`--dry-run`) is active.
+- **Safer trash:** nothing pre-selected on open, search/sorting, and explicit separation between **Restore selected**, **Empty selected**, and **Empty all**. User categories move to trash; system categories delete permanently and are clearly labelled.
+- **Live disk health:** unprivileged SMART readings via **UDisks2** (SATA and NVMe) with **sysfs/hwmon** fallback, saved results per disk with a **Clear cache** button, and uptime formatted in days, months, and years.
+- **Background mode & updates:** **Keep running in background** toggle with system tray icon (`AyatanaAppIndicator3`), `GitHub ↗` shortcut, and automatic checks every 30 minutes for new repository releases.
+- **Uninstall preview:** before removing an app, Linux Clean Space shows which exclusive dependencies leave with it, which ones stay, and lets you choose the scope.
+- **Simple and Advanced modes** in the application list, with search (including tokens such as `tamanho:>100mb` and `estado:orfao`) and filters tucked behind the **Filters** button.
 
 ## Safety by default
 
@@ -97,27 +99,27 @@ Sets the "unused" threshold for applications (30, 60, 90, 180, or 365 days), ope
 
 ## Installation
 
-Choose the format that fits your distribution. The files below are the exact names published in the `v1.0.0` release.
+Choose the format that fits your distribution. The files below are the exact names published in the `v1.1.0` release.
 
 | System | File | Guide |
 |---|---|---|
-| Arch Linux / CachyOS | `linux-clean-space-1.0.0-1-any.pkg.tar.zst` or PKGBUILD | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.0.0_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
-| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.0.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Arch Linux / CachyOS | `linux-clean-space-1.1.0-1-any.pkg.tar.zst` or PKGBUILD | [Arch Linux](docs/installation/arch.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.1.0_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
+| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.1.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage or source code (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
 
 ```bash
-sudo pacman -U linux-clean-space-1.0.0-1-any.pkg.tar.zst
+sudo pacman -U linux-clean-space-1.1.0-1-any.pkg.tar.zst
 linux-clean-space
 ```
 
 To build from the published PKGBUILD:
 
 ```bash
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/linux-clean-space.install
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.1.0/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.1.0/linux-clean-space.install
 makepkg -si
 ```
 
@@ -125,7 +127,7 @@ makepkg -si
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.0.0_all.deb
+sudo apt install ./linux-clean-space_1.1.0_all.deb
 linux-clean-space
 ```
 
@@ -134,8 +136,8 @@ The package uses the distribution's `python3-webview` (Ubuntu 24.04 and Debian 1
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.0.0-x86_64.AppImage
-./Linux-Clean-Space-1.0.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.1.0-x86_64.AppImage
+./Linux-Clean-Space-1.1.0-x86_64.AppImage
 ```
 
 The AppImage includes the application code and pywebview, but uses the system's Python, PyGObject, GTK 3, and WebKitGTK 4.1. See the required packages in the [AppImage guide](docs/installation/appimage.md).
@@ -197,10 +199,10 @@ The full manual is at [docs/usage/manual.md](docs/usage/manual.md).
 
 | Environment | Status |
 |---|---|
-| CachyOS (Arch), source code + native window | **Tested** |
-| Arch package | Built; contents, shortcut, and metadata validated; installation via `pacman` not run in this environment |
-| AppImage | Built; `--versao`, local server, and `/api/health` tested; the AppImage's native window not tested |
-| `.deb` package | Built; control, payload, permissions, and `--versao` validated; installation via `apt` not run in this environment |
+| CachyOS (Arch), source code + native window | **Tested** (97 automated tests) |
+| AppImage (CachyOS / KDE Plasma / Wayland) | **Tested** (native window, Wayland icon, system tray, and live SMART) |
+| Arch package | Built and validated with `makepkg` |
+| `.deb` package | Built and inspected in CI (Ubuntu 24.04); `apt` install not run on a live machine |
 | Real Ubuntu/Debian | **Not tested** in this preparation |
 | Fedora | **Experimental / not tested** |
 
@@ -218,6 +220,7 @@ The suite covers cleanup paths, safety blocks, the HTTP API, authentication, set
 - [Architecture and security](docs/development/architecture.md)
 - [Tests and limitations](docs/development/testing.md)
 - [Packaging](packaging/README.md)
+- [Version 1.1.0 release notes](docs/release-notes/v1.1.0.md)
 - [Version 1.0.0 release notes](docs/release-notes/v1.0.0.md)
 
 ## Repository structure
@@ -254,4 +257,4 @@ Third-party dependency notices: [packaging/THIRD_PARTY_NOTICES.md](packaging/THI
 
 ---
 
-Developed by **Mateus Bastos Santos** with the help of artificial intelligence in code review, testing, and documentation.
+Developed by **Mateus Bastos Santos** and **Rian Santos Terra Carlete**, with the help of artificial intelligence in development, code review, testing, and documentation.

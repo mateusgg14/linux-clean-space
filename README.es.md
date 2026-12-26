@@ -16,11 +16,11 @@
   <img alt="Hecho con IA" src="https://img.shields.io/badge/hecho%20con-IA-purple.svg">
 </p>
 
-<p align="center">🤖 <strong>Hecho con IA</strong> — desarrollado con ayuda de IA (Muse), con la dirección, las elecciones y las pruebas de Mateus.</p>
+<p align="center">🤖 <strong>Hecho con IA</strong> — desarrollado con ayuda de inteligencia artificial, con la dirección, las elecciones y las pruebas de Mateus Bastos Santos y Rian Santos Terra Carlete.</p>
 
 <p align="center"><a href="README.md">🇧🇷 Português</a> &nbsp;|&nbsp; <a href="README.en.md">🇺🇸 English</a> &nbsp;|&nbsp; 🇪🇸 <strong>Español</strong></p>
 
-![Vista general de Linux Clean Space](assets/screenshots/home.png)
+![Vista general de Linux Clean Space](assets/screenshots/es/home.png)
 
 ## Qué es
 
@@ -50,7 +50,7 @@ Categorías separadas por riesgo, con vista previa de los archivos y confirmaci�
 
 Las categorías que exigen revisión (como los paquetes huérfanos) aparecen separadas y nunca se seleccionan solas. El modo `--dry-run` simula toda la limpieza sin borrar nada.
 
-![Confirmación de limpieza](assets/screenshots/cleanup.png)
+![Confirmación de limpieza](assets/screenshots/es/cleanup.png)
 
 ### Aplicaciones instaladas
 Lista paquetes de pacman y aplicaciones Flatpak con nombre, versión, tamaño y último uso estimado. La desinstalación muestra las dependencias que se eliminarán y bloquea paquetes esenciales del sistema (kernel, systemd, controladores, entorno gráfico, etc.).
@@ -65,7 +65,7 @@ Analiza la carpeta personal o un disco entero en busca de:
 
 El resultado es solo de lectura. Cuando eliges un elemento, la app puede moverlo a la papelera o abrir su carpeta, siempre con confirmación.
 
-![Resultado de la verificación profunda](assets/screenshots/scan.png)
+![Resultado de la verificación profunda](assets/screenshots/es/scan.png)
 
 ### Papelera e integridad del disco
 Lista, restaura y vacía la papelera del sistema y la de otros discos montados. El área de integridad lee el SMART, hace una prueba de lectura de superficie y permite iniciar autocomprobaciones del disco. El aislamiento de bloques defectuosos es una operación avanzada y destructiva, con avisos explícitos.
@@ -73,17 +73,19 @@ Lista, restaura y vacía la papelera del sistema y la de otros discos montados. 
 ### Configuración y datos locales
 Define el límite de «sin uso» para las aplicaciones (30, 60, 90, 180 o 365 días), abre la carpeta de datos y permite eliminar la instalación local hecha con `--instalar`.
 
-![Configuración](assets/screenshots/settings.png)
+![Configuración](assets/screenshots/es/settings.png)
 
 ### Interfaz y experiencia
 
 - **Tema oscuro** en toda la interfaz, con barra lateral plegable (solo iconos, `Ctrl+B`) y animaciones suaves que respetan la preferencia de movimiento reducido del sistema.
 - **Idiomas:** portugués (predeterminado), inglés y español, cambiables en la Configuración y aplicados al momento.
-- **Selector de discos** en tarjetas (SSD/HDD/NVMe, modelo, espacio libre y total) y detalles del disco con anillo de uso.
-- **Mosaico de limpieza:** cada categoría es un bloque proporcional a su tamaño; al limpiar, el bloque marcado se convierte en una hoja de papel y el **pingüino Tux** (animación Lottie integrada, funciona sin conexión) la agarra, la arruga y la tira a la papelera, solo después de que la eliminación se confirma con éxito. Cancelar la contraseña cancela la animación y mantiene la selección.
-- **Papelera sincronizada:** las categorías de archivos del usuario van a la papelera del sistema y se pueden **restaurar** en la pestaña Papelera; las categorías de sistema (caché de pacman, journal, huérfanos, coredumps, runtimes Flatpak sin uso) se borran definitivamente y están etiquetadas como tal. Vaciar la papelera vacía también la del pingüino.
-- **Desinstalación con vista previa:** antes de eliminar una app, Linux Clean Space muestra qué dependencias exclusivas salen con ella, cuáles se quedan (y por qué) y permite elegir entre eliminar solo la app o la app con sus dependencias exclusivas.
-- **Modos Simple y Avanzado** en la lista de aplicaciones, con búsqueda (incluidos tokens como `tamanho:>100mb` y `estado:orfao` en el modo avanzado) y filtros recogidos detrás del botón **Filtros**.
+- **Selector de discos** en tarjetas (SSD/HDD/NVMe, modelo, espacio libre y total), unidades binarias estandarizadas (`KiB/MiB/GiB/TiB`) con capacidad nominal entre paréntesis y leyenda interactiva en el gráfico de disco.
+- **Limpieza visible sin desplazarse:** acción principal arriba del pliegue, división en **Archivos pesados** (`≥ 100 MiB`) y **Archivos más ligeros** (`< 100 MiB`), selector **Mosaico / Lista** y aviso permanente cuando el modo simulación (`--dry-run`) está activo.
+- **Papelera más segura:** nada premarcado al abrir, búsqueda/ordenación y separación clara entre **Restaurar seleccionados**, **Vaciar seleccionados** y **Vaciar todo**. Las categorías de usuario van a la papelera; las de sistema se borran definitivamente y están etiquetadas como tal.
+- **Integridad del disco en vivo:** lectura SMART sin privilegios elevados mediante **UDisks2** (SATA y NVMe) con respaldo **sysfs/hwmon**, resultados guardados por disco con botón **Borrar caché** y tiempo de uso en días, meses y años.
+- **Segundo plano y actualizaciones:** opción **Mantener activo en segundo plano** en la bandeja del sistema (`AyatanaAppIndicator3`), botón `GitHub ↗` y comprobación automática cada 30 minutos de nuevas versiones del repositorio.
+- **Desinstalación con vista previa:** antes de eliminar una app, muestra qué dependencias exclusivas salen con ella, cuáles se quedan y permite elegir el alcance.
+- **Modos Simple y Avanzado** en la lista de aplicaciones, con búsqueda (incluidos tokens como `tamanho:>100mb` y `estado:orfao`) y filtros recogidos detrás del botón **Filtros**.
 
 ## Seguridad por defecto
 
@@ -97,27 +99,27 @@ Define el límite de «sin uso» para las aplicaciones (30, 60, 90, 180 o 365 d�
 
 ## Instalación
 
-Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.0.0`.
+Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.1.0`.
 
 | Sistema | Archivo | Guía |
 |---|---|---|
-| Arch Linux / CachyOS | `linux-clean-space-1.0.0-1-any.pkg.tar.zst` o PKGBUILD | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.0.0_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
-| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.0.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Arch Linux / CachyOS | `linux-clean-space-1.1.0-1-any.pkg.tar.zst` o PKGBUILD | [Arch Linux](docs/installation/arch.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.1.0_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
+| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.1.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage o código fuente (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
 
 ```bash
-sudo pacman -U linux-clean-space-1.0.0-1-any.pkg.tar.zst
+sudo pacman -U linux-clean-space-1.1.0-1-any.pkg.tar.zst
 linux-clean-space
 ```
 
 Para compilar desde el PKGBUILD publicado:
 
 ```bash
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/linux-clean-space.install
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.1.0/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.1.0/linux-clean-space.install
 makepkg -si
 ```
 
@@ -125,7 +127,7 @@ makepkg -si
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.0.0_all.deb
+sudo apt install ./linux-clean-space_1.1.0_all.deb
 linux-clean-space
 ```
 
@@ -134,8 +136,8 @@ El paquete usa `python3-webview` de la distribución (Ubuntu 24.04 y Debian 13 y
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.0.0-x86_64.AppImage
-./Linux-Clean-Space-1.0.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.1.0-x86_64.AppImage
+./Linux-Clean-Space-1.1.0-x86_64.AppImage
 ```
 
 El AppImage incluye el código de la aplicación y pywebview, pero usa el Python, PyGObject, GTK 3 y WebKitGTK 4.1 del sistema. Consulta los paquetes necesarios en la [guía del AppImage](docs/installation/appimage.md).
@@ -197,10 +199,10 @@ El manual completo está en [docs/usage/manual.md](docs/usage/manual.md).
 
 | Entorno | Estado |
 |---|---|
-| CachyOS (Arch), código fuente + ventana nativa | **Probado** |
-| Paquete Arch | Generado; contenido, acceso directo y metadatos validados; instalación mediante `pacman` no ejecutada en este entorno |
-| AppImage | Generado; `--versao`, servidor local y `/api/health` probados; ventana nativa del AppImage no probada |
-| Paquete `.deb` | Generado; control, payload, permisos y `--versao` validados; instalación mediante `apt` no ejecutada en este entorno |
+| CachyOS (Arch), código fuente + ventana nativa | **Probado** (97 pruebas automatizadas) |
+| AppImage (CachyOS / KDE Plasma / Wayland) | **Probado** (ventana nativa, icono Wayland, bandeja del sistema y SMART en vivo) |
+| Paquete Arch | Generado y validado con `makepkg` |
+| Paquete `.deb` | Generado e inspeccionado en CI (Ubuntu 24.04); instalación con `apt` no ejecutada en equipo real |
 | Ubuntu/Debian reales | **No probado** en esta preparación |
 | Fedora | **Experimental / no probado** |
 
@@ -218,6 +220,7 @@ La suite cubre rutas de limpieza, bloqueos de seguridad, API HTTP, autenticació
 - [Arquitectura y seguridad](docs/development/architecture.md)
 - [Pruebas y limitaciones](docs/development/testing.md)
 - [Empaquetado](packaging/README.md)
+- [Notas de la versión 1.1.0](docs/release-notes/v1.1.0.md)
 - [Notas de la versión 1.0.0](docs/release-notes/v1.0.0.md)
 
 ## Estructura del repositorio
@@ -254,4 +257,4 @@ Avisos de dependencias de terceros: [packaging/THIRD_PARTY_NOTICES.md](packaging
 
 ---
 
-Desarrollado por **Mateus Bastos Santos** con ayuda de inteligencia artificial en la revisión de código, las pruebas y la documentación.
+Desarrollado por **Mateus Bastos Santos** y **Rian Santos Terra Carlete**, con ayuda de inteligencia artificial en el desarrollo, la revisión de código, las pruebas y la documentación.
