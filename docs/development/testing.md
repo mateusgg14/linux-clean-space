@@ -7,9 +7,10 @@ Este relatório registra o que foi realmente executado na preparação da versã
 ## Atualização v1.1.0 (2026-12-26)
 
 - **Compilação (`py_compile`):** `src/main.py`, `src/armazenamento.py` e `src/helper.py` — **OK**.
-- **Suíte automatizada (`unittest`):** **92/92 testes passando** (cobrindo formatação `KiB/MiB/GiB/TiB`, prevenção de colapso de coluna nas abas de pacotes, selo permanente `--dry-run`, esvaziamento seletivo da lixeira em simulação e real em `$HOME` temporário, e resolução de ícone Wayland + todos os tamanhos de ícone `16..512`).
-- **AppImage `1.1.0`:** gerado via `packaging/appimage/build-appimage.sh` com todos os tamanhos de ícone `hicolor` e validado com `--appimage-extract-and-run --versao`.
-- **Não testado no ambiente automatizado:** instalação via `pacman -U`, instalação `.deb` via `apt` e abertura interativa da janela GTK/Wayland do AppImage (requer confirmação visual na sessão do usuário).
+- **Suíte automatizada (`unittest`):** **96/96 testes passando** (cobrindo formatação `KiB/MiB/GiB/TiB`, prevenção de colapso de coluna nas abas de pacotes, selo permanente `--dry-run`, esvaziamento seletivo da lixeira em simulação e real em `$HOME` temporário, parser UDisks2 NVMe/ATA, formatação de tempo ligado em dias/meses/anos, limpeza de cache de verificações por disco, verificação de versão/segundo plano e resolução de ícone Wayland + todos os tamanhos de ícone `16..512`).
+- **Validação de sintaxe JS (`node --check`):** todo o JavaScript embutido em `src/armazenamento.py` validado sem erros de sintaxe.
+- **Teste ponta a ponta no AppImage `1.1.0` (CachyOS / Wayland):** validado `--versao`, leitura ao vivo `/api/hd/disks`, `/api/hd/health` e `POST /api/hd/check-smart` via UDisks2 em SSD SATA e NVMe reais, além de testes visuais e interativos na sessão KDE Plasma / Wayland (incluindo pacote nativo `.pkg.tar.zst` com testes de superfície e bandeja do sistema).
+- **Não testado neste ambiente:** instalação `.deb` em Ubuntu/Debian reais e execução no Fedora.
 
 ---
 
