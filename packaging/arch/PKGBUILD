@@ -26,6 +26,7 @@ package() {
 
   install -Dm755 src/main.py "$pkgdir/usr/share/$pkgname/main.py"
   install -Dm755 src/armazenamento.py "$pkgdir/usr/share/$pkgname/armazenamento.py"
+  install -Dm644 src/celular.py "$pkgdir/usr/share/$pkgname/celular.py"
   install -Dm644 src/requirements.txt "$pkgdir/usr/share/$pkgname/requirements.txt"
   install -Dm755 src/helper.py "$pkgdir/usr/lib/$pkgname/helper"
   cat > "$pkgdir/usr/lib/$pkgname/helper-hd" <<'EOF'
