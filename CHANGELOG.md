@@ -5,6 +5,26 @@ All notable changes to Linux Clean Space are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-26
+
+Redesign incremental focado em legibilidade, confiança nos números e segurança nas ações destrutivas.
+
+### Added
+
+- Selo permanente de modo simulação (`--dry-run`) fixo no topo de todas as telas e dentro dos modais de confirmação (PT/EN/ES).
+- Padronização de unidades binárias (`B`, `KiB`, `MiB`, `GiB`, `TiB`, base 1024) em todo o backend e interface, exibindo a capacidade nominal decimal entre parênteses nos detalhes do disco (ex.: `476,9 GiB (512 GB)`).
+- Esvaziamento seletivo da Lixeira (`POST /api/trash/empty` com `ids`), barra fixa inferior com contagem/tamanho dos itens selecionados e ações distintas: *Restaurar selecionados*, *Esvaziar selecionados* e *Esvaziar tudo*.
+- Categorias clicáveis no gráfico da Visão geral com explicação clara de cada número (incluindo *Outros* e *Suas pastas*) e atalho direto para a tela correspondente.
+- Conjunto completo de ícones PNG (`16, 32, 48, 64, 128, 256, 512 px`) e registro automático de ícone Wayland (`NoDisplay=true`) para eliminar o ícone genérico "W" ao executar do código-fonte ou AppImage.
+
+### Changed
+
+- Corrigido o layout das abas **Dependências**, **Pacotes** e **Flatpak**, garantindo a célula de ícone na 1ª coluna para eliminar o truncamento de nomes e selos cortados.
+- Runtimes Flatpak agora exibem ramo/versão no título e marcação explícita de `Compartilhado`, com nota explicando que os totais das abas são recortes do mesmo conjunto e não se somam.
+- **Lixeira:** nada pré-marcado por padrão, ordenação por maior tamanho, busca, caminho completo oculto até expandir e breadcrumb unificado (`Sistema › Lixeira`).
+- **Visão geral:** ação principal (*"Dá para liberar X com segurança"*) movida para acima da dobra, card do pinguim Tux mais compacto preservando a animação e alternador *Mosaico / Lista* rotulado.
+- Suíte automatizada expandida para **92 testes** cobrindo unidades binárias, layout das abas, modo simulação, esvaziamento seletivo da lixeira e ícone Wayland.
+
 ## [1.0.0] - 2026-11-23
 
 First official release under the **Linux Clean Space** name.

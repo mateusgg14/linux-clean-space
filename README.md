@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Versão" src="https://img.shields.io/badge/versão-1.0.0-blue.svg"></a>
+  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Versão" src="https://img.shields.io/badge/versão-1.1.0-blue.svg"></a>
   <a href="LICENSE"><img alt="Licença" src="https://img.shields.io/badge/licença-MIT-green.svg"></a>
   <img alt="Plataforma" src="https://img.shields.io/badge/plataforma-Linux-orange.svg">
   <img alt="Feito com IA" src="https://img.shields.io/badge/feito%20com-IA-purple.svg">

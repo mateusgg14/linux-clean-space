@@ -1,9 +1,19 @@
-# Testes e validação — Linux Clean Space 1.0.0
+# Testes e validação — Linux Clean Space 1.1.0
 
 Este relatório registra o que foi realmente executado na preparação da versão
-1.0.0, em **23 de novembro de 2026**, e o que não foi testado. Nenhum resultado
-abaixo foi inferido: todos os comandos listados foram rodados no ambiente
-descrito.
+1.1.0 (em **26 de dezembro de 2026**) e preserva o histórico da versão 1.0.0
+(em **23 de novembro de 2026**). Nenhum resultado abaixo foi inferido.
+
+## Atualização v1.1.0 (2026-12-26)
+
+- **Compilação (`py_compile`):** `src/main.py`, `src/armazenamento.py` e `src/helper.py` — **OK**.
+- **Suíte automatizada (`unittest`):** **92/92 testes passando** (cobrindo formatação `KiB/MiB/GiB/TiB`, prevenção de colapso de coluna nas abas de pacotes, selo permanente `--dry-run`, esvaziamento seletivo da lixeira em simulação e real em `$HOME` temporário, e resolução de ícone Wayland + todos os tamanhos de ícone `16..512`).
+- **AppImage `1.1.0`:** gerado via `packaging/appimage/build-appimage.sh` com todos os tamanhos de ícone `hicolor` e validado com `--appimage-extract-and-run --versao`.
+- **Não testado no ambiente automatizado:** instalação via `pacman -U`, instalação `.deb` via `apt` e abertura interativa da janela GTK/Wayland do AppImage (requer confirmação visual na sessão do usuário).
+
+---
+
+## Histórico — Preparação da 1.0.0 (2026-11-23)
 
 ## Ambiente de preparação
 
