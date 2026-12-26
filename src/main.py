@@ -75,27 +75,42 @@ def _iniciar_bandeja(window):
             ind.set_title("Linux Clean Space")
             menu = Gtk.Menu()
 
+            def _run_bg(fn):
+                threading.Thread(target=fn, daemon=True).start()
+
             def _abrir(_item):
-                try:
-                    window.show()
-                    window.restore()
-                    window.set_focus()
-                except Exception:
-                    pass
+                def _job():
+                    try:
+                        window.show()
+                        window.restore()
+                        window.set_focus()
+                    except Exception:
+                        pass
+                _run_bg(_job)
 
             def _config(_item):
-                _abrir(_item)
-                try:
-                    window.evaluate_js("S.view='settings';render();")
-                except Exception:
-                    pass
+                def _job():
+                    try:
+                        window.show()
+                        window.restore()
+                        window.set_focus()
+                        time.sleep(0.15)
+                        window.evaluate_js("S.view='settings';render();")
+                    except Exception:
+                        pass
+                _run_bg(_job)
 
             def _check_upd(_item):
-                _abrir(_item)
-                try:
-                    window.evaluate_js("checkUpdates(true);")
-                except Exception:
-                    pass
+                def _job():
+                    try:
+                        window.show()
+                        window.restore()
+                        window.set_focus()
+                        time.sleep(0.15)
+                        window.evaluate_js("checkUpdates(true);")
+                    except Exception:
+                        pass
+                _run_bg(_job)
 
             def _sair(_item):
                 global _force_quit
@@ -104,10 +119,12 @@ def _iniciar_bandeja(window):
                     ind.set_status(ind_mod.IndicatorStatus.PASSIVE)
                 except Exception:
                     pass
-                try:
-                    window.destroy()
-                except Exception:
-                    os._exit(0)
+                def _job():
+                    try:
+                        window.destroy()
+                    except Exception:
+                        os._exit(0)
+                _run_bg(_job)
 
             for rotulo, fn in (
                 ("Abrir Linux Clean Space", _abrir),
@@ -368,7 +385,7 @@ def main():
                 try:
                     if not _force_quit and bool(backend.ler_config().get("segundo_plano")):
                         _sync_tray_status(True)
-                        window.hide()
+                        threading.Thread(target=window.hide, daemon=True).start()
                         return False
                     if hasattr(backend, "está_ocupado") and backend.está_ocupado():
                         titulo = "Operação em andamento"
