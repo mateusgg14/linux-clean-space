@@ -7,9 +7,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import unittest
 from pathlib import Path
-
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import armazenamento as a  # noqa: E402
@@ -29,13 +29,15 @@ globalThis.history={replaceState:()=>{}};
 """
 
 
-def test_script_embutido_carrega_sem_erro(tmp_path):
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node nao instalado")
-    scripts = re.findall(r"<script[^>]*>(.*?)</script>", a.HTML, re.S)
-    assert scripts, "nenhum script embutido encontrado"
-    arq = tmp_path / "lcs-load.js"
-    arq.write_text(STUB + scripts[-1])
-    r = subprocess.run([node, str(arq)], capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0, r.stdout + r.stderr
+class FrontendLoadTests(unittest.TestCase):
+    def test_script_embutido_carrega_sem_erro(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node nao instalado")
+        scripts = re.findall(r"<script[^>]*>(.*?)</script>", a.HTML, re.S)
+        self.assertTrue(scripts, "nenhum script embutido encontrado")
+        with tempfile.TemporaryDirectory() as td:
+            arq = Path(td) / "lcs-load.js"
+            arq.write_text(STUB + scripts[-1])
+            r = subprocess.run([node, str(arq)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

@@ -12,9 +12,9 @@ conteudo de cada tela apareca, nos modos simples e avancado.
 import re
 import shutil
 import subprocess
+import tempfile
+import unittest
 from pathlib import Path
-
-import pytest
 
 # Nao importar armazenamento aqui: este arquivo coleta antes de
 # test_backend.py, que redireciona HOME antes de importar o backend.
@@ -111,7 +111,7 @@ HARNESS = r"""
   check('apps avancado renderiza',h.includes('apps-stats')&&h.includes('szbar'));
   S.modo='simples';
   for(const [v,marca] of [['home','Visão geral'],['trash','Lixeira'],['hd','Integridade do disco'],
-                          ['settings','Configurações'],['apps','Aplicativos instalados'],
+                          ['phone','Celular (Android)'],['settings','Configurações'],['apps','Aplicativos instalados'],
                           ['scan','Verificação profunda'],['apps','Aplicativos instalados']]){
     h=await click(v);
     check('navega para '+v,S.view===v&&h.includes(marca));
@@ -123,14 +123,16 @@ HARNESS = r"""
 """
 
 
-def test_navegacao_sidebar_abre_todas_as_abas(tmp_path):
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node nao instalado")
-    scripts = re.findall(r"<script[^>]*>(.*?)</script>", SRC.read_text(), re.S)
-    assert scripts, "nenhum script embutido encontrado"
-    arq = tmp_path / "lcs-nav.js"
-    arq.write_text(STUB + scripts[-1] + HARNESS)
-    r = subprocess.run([node, str(arq)], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "NAVEGACAO OK" in r.stdout
+class AppsNavegacaoTests(unittest.TestCase):
+    def test_navegacao_sidebar_abre_todas_as_abas(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node nao instalado")
+        scripts = re.findall(r"<script[^>]*>(.*?)</script>", SRC.read_text(), re.S)
+        self.assertTrue(scripts, "nenhum script embutido encontrado")
+        with tempfile.TemporaryDirectory() as td:
+            arq = Path(td) / "lcs-nav.js"
+            arq.write_text(STUB + scripts[-1] + HARNESS)
+            r = subprocess.run([node, str(arq)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("NAVEGACAO OK", r.stdout)
