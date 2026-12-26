@@ -1346,6 +1346,42 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn(".hd-setup summary svg{width:16px;height:16px", html)
         self.assertIn(".aic.has-img,.un-ic.has-img{background:transparent", html)
         self.assertIn("danger-zone", html)
+        # Configurações: savebar oculta até haver alteração + 3 botões rápidos de limpeza
+        self.assertIn('id="savebar" hidden', html)
+        self.assertIn(".savebar[hidden]{display:none!important}", html)
+        self.assertIn("Apagar cache do sistema", html)
+        self.assertIn("Apagar temporários do sistema", html)
+        self.assertIn("Apagar cache e temporários", html)
+        # Cache de verificações de disco e traduções EN/ES completas
+        self.assertIn("/api/hd/clear-cache", html)
+        self.assertIn("Clear system cache", html)
+        self.assertIn("Borrar caché del sistema", html)
+
+    def test_fmt_tempo_disco_days_months_years(self):
+        self.assertEqual(backend._fmt_tempo_disco(12), "12 h")
+        self.assertEqual(backend._fmt_tempo_disco(590), "590 h (~24 dias)")
+        self.assertEqual(backend._fmt_tempo_disco(30 * 24), "720 h (~1 mês)")
+        self.assertEqual(backend._fmt_tempo_disco(75 * 24), "1.800 h (~2 meses e 15 dias)")
+        self.assertEqual(backend._fmt_tempo_disco(18405), "18.405 h (~2 anos e 1 mês)")
+
+    def test_hd_clear_cache_per_disk_preserves_other_disks(self):
+        d1 = {"dev": "/dev/sda", "nome": "sda", "tipo": "SSD", "size": 256, "modelo": "SSD1", "serial": "S1", "wwn": ""}
+        d2 = {"dev": "/dev/nvme0n1", "nome": "nvme0n1", "tipo": "NVMe", "size": 512, "modelo": "NV1", "serial": "N1", "wwn": ""}
+        old_dry = backend.DRY
+        try:
+            backend.DRY = False
+            with mock.patch.object(backend, "hd_listar", return_value=[d1, d2]):
+                backend.hd_salvar_resultado({"state": "done", "dev": "/dev/sda", "nome": "sda", "tipo": "SSD", "modelo": "SSD1", "id": "S1", "mode": "basic", "bad": 0, "slow": 0, "t": 5})
+                backend.hd_salvar_resultado({"state": "done", "dev": "/dev/nvme0n1", "nome": "nvme0n1", "tipo": "NVMe", "modelo": "NV1", "id": "N1", "mode": "basic", "bad": 0, "slow": 0, "t": 3})
+                self.assertIsNotNone(backend.hd_resultado_salvo("/dev/sda"))
+                self.assertIsNotNone(backend.hd_resultado_salvo("/dev/nvme0n1"))
+                r = backend.hd_limpar_cache("/dev/sda")
+                self.assertTrue(r["ok"])
+                self.assertIsNone(backend.hd_resultado_salvo("/dev/sda"))
+                self.assertIsNotNone(backend.hd_resultado_salvo("/dev/nvme0n1"))
+        finally:
+            backend.DRY = old_dry
+            backend.hd_limpar_cache("")
 
     def test_unprivileged_smart_parser_nvme_and_ata(self):
         nvme_txt = (
