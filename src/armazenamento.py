@@ -10827,20 +10827,29 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 .deps-core b{font-size:21px;display:flex;align-items:baseline;gap:1px;line-height:1;margin-top:5px;letter-spacing:-.5px}.deps-core>b span{font-size:21px;color:var(--fg);text-transform:none;letter-spacing:-.5px;margin:0}.deps-core>span{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.8px;margin-top:3px}
 .deps-core:after{content:"";position:absolute;inset:-17px;border-radius:50%;border:1px solid rgba(76,180,255,.20);animation:depsHalo 2.4s ease-out both}
 @keyframes depsHalo{from{transform:scale(.82);opacity:.9}to{transform:scale(1.18);opacity:0}}
-.deps-node{position:absolute;z-index:4;width:58px;min-width:58px;max-width:58px;height:58px;min-height:58px;padding:0;box-sizing:border-box;transform:translate(-50%,-50%);border-radius:19px;border:1px solid var(--line2);background:linear-gradient(180deg,rgba(38,40,48,.96),rgba(17,18,23,.96));color:#c9d4e6;display:grid;place-items:center;cursor:pointer;box-shadow:0 10px 24px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.08);transition:transform .22s cubic-bezier(.2,1.4,.3,1),border-color .2s,color .2s,box-shadow .2s;animation:depsNode .55s cubic-bezier(.2,1.35,.3,1) both;animation-delay:var(--d)}
-.deps-node svg{width:29px;height:29px;overflow:visible}
+.deps-node{position:absolute;z-index:4;width:58px;min-width:58px;max-width:58px;height:58px;min-height:58px;padding:0;box-sizing:border-box;transform:translate(-50%,-50%);border-radius:50%;border:1px solid var(--line2);background:radial-gradient(circle at 32% 28%,rgba(140,190,255,.16),transparent 52%),linear-gradient(180deg,rgba(38,40,48,.96),rgba(17,18,23,.96));color:#c9d4e6;display:grid;place-items:center;cursor:pointer;box-shadow:0 10px 24px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.10);transition:transform .22s cubic-bezier(.2,1.4,.3,1),border-color .2s,color .2s,box-shadow .2s;animation:depsNode .55s cubic-bezier(.2,1.35,.3,1) both;animation-delay:var(--d)}
+.deps-node svg{width:28px;height:28px;overflow:visible}
 .deps-node small{position:absolute;left:50%;top:calc(100% + 5px);transform:translateX(-50%);white-space:nowrap;font-size:10px;color:var(--mut);letter-spacing:.1px;text-shadow:0 2px 6px #000}
 .deps-node:hover,.deps-node:focus-visible{transform:translate(-50%,-50%) scale(1.13);border-color:rgba(140,190,255,.65);color:#fff;outline:none;z-index:6}
 .deps-node.sel{border-color:var(--acc);color:#fff;box-shadow:0 0 0 4px rgba(10,132,255,.18),0 12px 28px rgba(0,0,0,.45)}
-.deps-node.ok{color:#b9f4c7}.deps-node.miss{color:#ffb4ae;border-color:rgba(255,90,80,.55);background:linear-gradient(180deg,rgba(74,27,27,.96),rgba(28,15,17,.96))}
-.deps-node i{position:absolute;right:-3px;top:-3px;width:13px;height:13px;border-radius:50%;border:3px solid #0b0c0f;background:var(--ok);box-shadow:0 0 12px rgba(48,209,88,.8)}
+.deps-node.ok{color:#b9f4c7}.deps-node.miss{color:#ffb4ae;border-color:rgba(255,90,80,.55);background:radial-gradient(circle at 32% 28%,rgba(255,120,110,.20),transparent 52%),linear-gradient(180deg,rgba(74,27,27,.96),rgba(28,15,17,.96))}
+.deps-node i{position:absolute;right:1px;top:1px;width:12px;height:12px;border-radius:50%;border:2.5px solid #0b0c0f;background:var(--ok);box-shadow:0 0 12px rgba(48,209,88,.8)}
 .deps-node.miss i{background:var(--err);box-shadow:0 0 12px rgba(255,69,58,.85);animation:depsBlink 1.5s ease-in-out infinite}
+.deps-ring{position:absolute;left:50%;top:48%;width:0;height:0;z-index:4;pointer-events:none}
+.deps-ring .deps-node{pointer-events:auto}
+.deps-ring-in{animation:depsOrbCW 70s linear infinite}
+.deps-ring-out{animation:depsOrbCCW 105s linear infinite}
+.deps-ring-in .deps-node-spin{display:grid;place-items:center;width:100%;height:100%;animation:depsOrbCCW 70s linear infinite}
+.deps-ring-out .deps-node-spin{display:grid;place-items:center;width:100%;height:100%;animation:depsOrbCW 105s linear infinite}
+.deps-stage:hover .deps-ring,.deps-stage:hover .deps-node-spin{animation-play-state:paused}
+@keyframes depsOrbCW{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes depsOrbCCW{from{transform:rotate(0deg)}to{transform:rotate(-360deg)}}
 @keyframes depsBlink{50%{transform:scale(1.28)}}
 @keyframes depsNode{from{opacity:0;transform:translate(-50%,-50%) scale(.35) rotate(-12deg);filter:grayscale(1)}60%{filter:none}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 .deps-legend{position:absolute;left:16px;bottom:13px;z-index:5;color:var(--faint);font-size:11px;display:flex;gap:14px}.deps-legend b{color:var(--mut);font-weight:550}
 .deps-panel{border:1px solid var(--line2);border-radius:22px;padding:20px;background:linear-gradient(180deg,var(--card2),var(--card3));display:flex;flex-direction:column;min-height:470px;box-shadow:var(--sh)}
 .deps-panel-k{font-size:10.5px;letter-spacing:1px;text-transform:uppercase;color:var(--faint)}
-.deps-panel-sym{width:76px;height:76px;border-radius:24px;display:grid;place-items:center;margin:18px 0 16px;color:#d8e7ff;background:radial-gradient(circle at 30% 20%,rgba(120,190,255,.28),transparent 55%),#171a21;border:1px solid rgba(140,190,255,.30);box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 14px 30px rgba(0,0,0,.32)}
+.deps-panel-sym{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;margin:18px 0 16px;color:#d8e7ff;background:radial-gradient(circle at 30% 20%,rgba(120,190,255,.28),transparent 55%),#171a21;border:1px solid rgba(140,190,255,.30);box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 14px 30px rgba(0,0,0,.32)}
 .deps-panel-sym svg{width:43px;height:43px;overflow:visible}.deps-panel.miss .deps-panel-sym{color:#ffc1bb;border-color:rgba(255,90,80,.4)}
 .deps-panel h5{font-size:19px;line-height:1.25;margin:0;letter-spacing:-.3px}.deps-panel p{color:var(--mut);font-size:13px;line-height:1.55;margin:8px 0 0}
 .deps-panel-status{margin-top:auto;padding-top:18px}.deps-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--oks);color:var(--okfg);border:1px solid var(--okb)}
@@ -10851,8 +10860,8 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 .deps-actions{display:flex;gap:9px;align-items:center;margin-top:16px;flex-wrap:wrap}.deps-actions .sp{flex:1}.deps-actions .btn svg{width:15px;height:15px;vertical-align:-2px;margin-right:6px}
 .deps-note{display:flex;gap:8px;align-items:center;color:var(--faint);font-size:12px;margin-top:12px}.deps-note svg{width:14px;height:14px}
 .deps-wrap .setic svg{width:17px;height:17px;color:var(--acc)}
-@media(max-width:760px){.deps-scene{grid-template-columns:1fr}.deps-stage{min-height:430px}.deps-panel{min-height:0}.deps-node{width:50px;height:50px;border-radius:16px}.deps-node svg{width:25px;height:25px}.deps-node small{display:none}}
-@media (prefers-reduced-motion:reduce){.deps-wrap,.deps-node,.deps-link,.deps-sweep,.deps-core:after,.deps-node.miss i,.deps-state{animation:none}.deps-sweep{display:none}}
+@media(max-width:760px){.deps-scene{grid-template-columns:1fr}.deps-stage{min-height:430px}.deps-panel{min-height:0}.deps-node{width:50px;min-width:50px;max-width:50px;height:50px;min-height:50px;border-radius:50%}.deps-node svg{width:24px;height:24px}.deps-node small{display:none}}
+@media (prefers-reduced-motion:reduce){.deps-wrap,.deps-node,.deps-link,.deps-sweep,.deps-core:after,.deps-node.miss i,.deps-state,.deps-ring,.deps-node-spin{animation:none}.deps-sweep{display:none}}
 </style></head><body>
 <div id="splash" aria-hidden="true">
   <div class="splash-inner">
@@ -13491,16 +13500,19 @@ function depsSceneHtml(d0){
   const d=depsView(d0);
   if(!d||!d.itens)return `<div class="mut" style="margin-top:16px">Não foi possível verificar agora.</div>`;
   const ess=d.itens.filter(i=>!i.opcional),opc=d.itens.filter(i=>i.opcional),sel=depsSelected(d);
-  const pos=(arr,r,off)=>arr.map((i,x)=>{const a=(off+x*360/Math.max(arr.length,1))*Math.PI/180;return{i,x:50+r*Math.cos(a),y:48+r*.82*Math.sin(a),a}});
-  const nodes=pos(ess,31,-90).concat(pos(opc,43,-67.5));
-  const links=nodes.map((n,x)=>`<line class="deps-link ${n.i.ok?"":"miss"}" x1="50" y1="48" x2="${n.x}" y2="${n.y}" style="--d:${250+x*130}ms"/>`).join("");
-  const btns=nodes.map((n,x)=>`<button type="button" class="deps-node ${n.i.ok?"ok":"miss"} ${sel&&sel.id===n.i.id?"sel":""}" data-depsnode="${esc(n.i.id)}" title="${esc(n.i.titulo)}" aria-label="${esc(n.i.titulo)}: ${n.i.ok?"Pronto":"Falta"}" style="left:${n.x}%;top:${n.y}%;--d:${250+x*130}ms">${depsSymbol(n.i.id)}<i></i></button>`).join("");
+  const mkBtns=(arr,rPx,off,baseIdx)=>arr.map((i,x)=>{
+    const a=(off+x*360/Math.max(arr.length,1))*Math.PI/180;
+    const dx=Math.round(rPx*Math.cos(a)),dy=Math.round(rPx*Math.sin(a));
+    return `<button type="button" class="deps-node ${i.ok?"ok":"miss"} ${sel&&sel.id===i.id?"sel":""}" data-depsnode="${esc(i.id)}" title="${esc(i.titulo)}" aria-label="${esc(i.titulo)}: ${i.ok?"Pronto":"Falta"}" style="left:${dx}px;top:${dy}px;--d:${250+(baseIdx+x)*110}ms"><span class="deps-node-spin">${depsSymbol(i.id)}<i></i></span></button>`;
+  }).join("");
   const prontos=d.itens.filter(i=>i.ok).length;
   return `<div class="deps-scene"><div class="deps-stage" role="group" aria-label="Verificando as peças do sistema">
-    <svg class="deps-map" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><ellipse class="deps-orbit" cx="50" cy="48" rx="31" ry="25.4"/><ellipse class="deps-orbit outer" cx="50" cy="48" rx="43" ry="35.3"/>${links}</svg>
+    <svg class="deps-map" viewBox="-250 -250 500 500" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><circle class="deps-orbit" cx="0" cy="-10" r="126"/><circle class="deps-orbit outer" cx="0" cy="-10" r="186"/></svg>
     <div class="deps-sweep"></div>
     <div class="deps-core"><img src="/logo.svg" alt=""><b><span data-depscount>${prontos}</span>/${d.itens.length}</b><span>prontos</span></div>
-    ${btns}<div class="deps-legend"><span><b>Anel interno</b> Essencial</span><span><b>anel externo</b> Opcional</span></div></div>
+    <div class="deps-ring deps-ring-in">${mkBtns(ess,126,-90,0)}</div>
+    <div class="deps-ring deps-ring-out">${mkBtns(opc,186,-67.5,ess.length)}</div>
+    <div class="deps-legend"><span><b>Anel interno</b> Essencial</span><span><b>anel externo</b> Opcional</span></div></div>
     <aside class="deps-panel ${sel&&!sel.ok?"miss":""}" data-depspanel>${sel?depsPanelHtml(sel):""}</aside></div>`;
 }
 function depsAnimate(root){
