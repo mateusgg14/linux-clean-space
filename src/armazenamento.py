@@ -2648,8 +2648,20 @@ def _incomplete_group_files(raiz: Path, prefixo: str):
     return arqs
 
 
+_STEAM_CORE_APPIDS = {"0", "228980", "1070560", "1391110", "1493710", "1628350", "1887720", "2180100", "2348590", "2805730"}
+
+
+def _steam_compatdata_roots():
+    roots = []
+    for lib in steam_bibliotecas():
+        cd = Path(lib) / "steamapps" / "compatdata"
+        if cd.is_dir():
+            roots.append(cd)
+    return roots
+
+
 def _gamerunner_permitido(caminho: str):
-    """Confirma que o caminho é uma subpasta direta ou download incompleto em pasta conhecida de runners."""
+    """Confirma que o caminho é uma subpasta direta ou download incompleto em pasta conhecida de runners ou compatdata órfão."""
     if str(caminho).startswith("incomplete::"):
         partes = str(caminho).split("::", 2)
         if len(partes) != 3 or not partes[2] or "/" in partes[2]:
@@ -2681,6 +2693,13 @@ def _gamerunner_permitido(caminho: str):
             continue
         if alvo.parent == r_real:
             return (alvo, label, None, alvo.name)
+    for cd in _steam_compatdata_roots():
+        try:
+            cd_real = cd.resolve()
+        except OSError:
+            continue
+        if alvo.parent == cd_real and alvo.name.isdigit() and alvo.name not in _STEAM_CORE_APPIDS:
+            return (alvo, "Steam · Prefixo órfão", None, f"Prefixo Steam #{alvo.name}")
     return None
 
 
@@ -2821,6 +2840,56 @@ def parse_game_runners():
                     if v < max_v:
                         r["older"] = True
         itens.extend(root_runners)
+
+    # 3. Prefixos Steam compatdata órfãos (jogos já desinstalados)
+    instalados_steam = set(_steam_app_names().keys())
+    for cd in _steam_compatdata_roots():
+        try:
+            cd_real = cd.resolve()
+        except OSError:
+            continue
+        if str(cd_real) in vistos:
+            continue
+        vistos.add(str(cd_real))
+        try:
+            ents = list(cd_real.iterdir())
+        except OSError:
+            continue
+        for ent in ents:
+            if not ent.is_dir() or ent.is_symlink() or not ent.name.isdigit():
+                continue
+            if ent.name in _STEAM_CORE_APPIDS or ent.name in instalados_steam:
+                continue
+            try:
+                p_real = str(ent.resolve())
+                st = ent.stat()
+                dt = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d")
+            except OSError:
+                continue
+            if p_real in vistos:
+                continue
+            sz = tamanho_dir(ent)
+            if sz < (1 << 20):
+                continue
+            vistos.add(p_real)
+            prot = _app_protegido("gamerunner", p_real)
+            itens.append({
+                "id": p_real,
+                "name": f"Prefixo Steam #{ent.name}",
+                "source": "Steam · Prefixo órfão",
+                "launcher": "steam",
+                "path": p_real,
+                "size": sz,
+                "date": dt,
+                "protected": prot,
+                "protect_why": "voce" if prot else "",
+                "used_by": [],
+                "used_label": "Jogo desinstalado",
+                "used_cls": "warn",
+                "older": False,
+                "duplicate": False,
+                "incomplete": False,
+            })
 
     itens.sort(key=lambda x: x["size"], reverse=True)
     return itens
@@ -9582,8 +9651,8 @@ label.chk input{margin:0}
 .trow .s{color:var(--faint);font-size:12px}
 .hdopts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
 .hdwrap{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap;margin-top:10px}
-.hdgrid{display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:2px;flex:1;min-width:280px}
-.hdgrid i{display:block;height:11px;border-radius:2px;background:var(--track)}
+.hdgrid{display:grid;grid-template-columns:repeat(auto-fill,13px);gap:3px;align-content:start;flex:1;min-width:260px}
+.hdgrid i{display:block;width:13px;height:13px;aspect-ratio:1;border-radius:3px;background:var(--track)}
 .hdgrid i.c1,.hdleg i.c1{background:#3fb950}.hdgrid i.c2,.hdleg i.c2{background:#f0b429}.hdgrid i.c3,.hdleg i.c3{background:#f85149}
 .hdgrid i.cur{outline:2px solid var(--fg);outline-offset:-1px}
 .hdside{width:210px;flex:none}
@@ -9780,6 +9849,22 @@ body{font-variant-numeric:tabular-nums}
   --err:#ff453a;--errs:rgba(255,69,58,.13);--errsfg:#ffb4ae;--errb:rgba(255,69,58,.25);
   --sh:0 1px 2px rgba(0,0,0,.16);--sw:248px;--r:12px;--rsm:8px;--pad:16px 18px;
 }
+html.lcs-light{
+  color-scheme:light;
+  --bg:#f4f6fa;--side:rgba(255,255,255,.92);--card:#ffffff;--card2:#f0f3f8;--card3:#e8edf5;
+  --hover:#e9eef7;--hover2:#dfe7f5;
+  --fg:#111827;--mut:#4b5563;--faint:#6b7280;--line:#dbe2ee;--line2:#c5d0e3;--track:#dfe5f0;
+  --acc:#0a66e6;--accfg:#fff;--accs:rgba(10,102,230,.12);--accsfg:#0a58ca;--accb:rgba(10,102,230,.32);
+  --ok:#15803d;--oks:rgba(21,128,61,.12);--okfg:#166534;--okb:rgba(21,128,61,.28);
+  --warn:#b45309;--warns:rgba(180,83,9,.12);--warnb:rgba(180,83,9,.28);
+  --err:#dc2626;--errs:rgba(220,38,38,.10);--errsfg:#b91c1c;--errb:rgba(220,38,38,.28);
+  --sh:0 2px 6px rgba(15,23,42,.06);
+}
+.qk-list{margin-top:10px;max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.qk-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:9px 12px;border-radius:9px;border:1px solid transparent;background:var(--card2);color:var(--fg);text-align:left;cursor:pointer;font:inherit}
+.qk-item:hover,.qk-item:focus-visible{border-color:var(--accb);background:var(--hover);outline:none}
+.qk-item b{font-size:13.5px;font-weight:600}
+.qk-item small{display:block;font-size:11.5px;color:var(--mut)}
 html,body{background:var(--bg)}
 body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 #side{background:var(--side);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-right:1px solid color-mix(in srgb,var(--line) 70%,transparent);padding:14px 10px}
@@ -9886,7 +9971,7 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .lst .card{padding:12px 14px 12px 24px}
 .hdopts{gap:8px}
 .hdopts .card{padding:16px 18px}
-.hdgrid i{height:10px;border-radius:2px}
+.hdgrid i{width:13px;height:13px;border-radius:3px}
 .hdside{width:200px}
 .hdstat{gap:5px 10px}
 .hdkv div{padding:5px 0}
@@ -10812,7 +10897,11 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 .deps-head{display:flex;gap:12px;align-items:center}.deps-head img{width:34px;height:34px;border-radius:9px}
 .deps-head h4{font-size:20px;margin:0;letter-spacing:-.4px}.deps-head .mut{margin-top:2px;font-size:13px}
 .deps-scene{display:grid;grid-template-columns:minmax(0,1fr) 248px;gap:18px;margin-top:16px;align-items:stretch}
-.deps-stage{position:relative;min-height:470px;border:1px solid var(--line2);border-radius:22px;overflow:hidden;background:radial-gradient(55% 55% at 50% 48%,rgba(10,132,255,.16),transparent 68%),radial-gradient(35% 35% at 50% 48%,rgba(48,209,88,.10),transparent 70%),linear-gradient(180deg,#101116,#08090b);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),var(--sh)}
+.deps-stage{position:relative;min-height:510px;border:1px solid var(--line2);border-radius:22px;overflow:hidden;background:radial-gradient(55% 55% at 50% 48%,rgba(10,132,255,.16),transparent 68%),radial-gradient(35% 35% at 50% 48%,rgba(48,209,88,.10),transparent 70%),linear-gradient(180deg,#101116,#08090b);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),var(--sh);perspective:960px}
+.deps-3d{position:absolute;left:50%;top:48%;width:0;height:0;transform-style:preserve-3d;transform:rotateX(56deg)}
+.deps-ring-track{position:absolute;left:50%;top:50%;border-radius:50%;transform:translate(-50%,-50%);border:1.5px dashed rgba(160,190,230,.28);pointer-events:none}
+.deps-ring-track.in{width:296px;height:296px}
+.deps-ring-track.out{width:464px;height:464px;border-color:rgba(45,212,191,.24)}
 .deps-stage:before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.20) .7px,transparent .8px),radial-gradient(rgba(140,190,255,.16) .6px,transparent .7px);background-size:83px 71px,127px 109px;background-position:12px 20px,44px 8px;opacity:.5}
 .deps-map{position:absolute;inset:0;width:100%;height:100%}
 .deps-orbit{fill:none;stroke:rgba(160,190,230,.22);stroke-width:1;stroke-dasharray:2 6;vector-effect:non-scaling-stroke}
@@ -10822,7 +10911,7 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 @keyframes depsLink{from{opacity:0}to{opacity:1}}
 .deps-sweep{position:absolute;left:50%;top:48%;width:78%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:conic-gradient(from 0deg,rgba(76,180,255,.20),rgba(76,180,255,.05) 42deg,transparent 78deg);filter:blur(.2px);animation:depsSweep 2.8s cubic-bezier(.3,.7,.3,1) both;pointer-events:none}
 @keyframes depsSweep{from{transform:translate(-50%,-50%) rotate(-95deg);opacity:0}18%{opacity:1}to{transform:translate(-50%,-50%) rotate(265deg);opacity:0}}
-.deps-core{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);width:132px;height:132px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(circle at 35% 25%,rgba(255,255,255,.13),transparent 42%),linear-gradient(180deg,#1b1d24,#0d0e12);border:1px solid rgba(140,190,255,.35);box-shadow:0 0 0 10px rgba(10,132,255,.06),0 0 44px rgba(10,132,255,.28),inset 0 1px 0 rgba(255,255,255,.12);z-index:3}
+.deps-core{position:absolute;left:0;top:0;transform:translate(-50%,-50%) rotateX(-56deg);width:128px;height:128px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(circle at 35% 25%,rgba(255,255,255,.15),transparent 42%),linear-gradient(180deg,#1b1d24,#0d0e12);border:1px solid rgba(140,190,255,.38);box-shadow:0 0 0 10px rgba(10,132,255,.06),0 0 44px rgba(10,132,255,.32),inset 0 1px 0 rgba(255,255,255,.14);transform-style:preserve-3d}
 .deps-core img{width:46px;height:46px;border-radius:12px;filter:drop-shadow(0 5px 10px rgba(0,0,0,.45))}
 .deps-core b{font-size:21px;display:flex;align-items:baseline;gap:1px;line-height:1;margin-top:5px;letter-spacing:-.5px}.deps-core>b span{font-size:21px;color:var(--fg);text-transform:none;letter-spacing:-.5px;margin:0}.deps-core>span{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.8px;margin-top:3px}
 .deps-core:after{content:"";position:absolute;inset:-17px;border-radius:50%;border:1px solid rgba(76,180,255,.20);animation:depsHalo 2.4s ease-out both}
@@ -10835,15 +10924,17 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 .deps-node.ok{color:#b9f4c7}.deps-node.miss{color:#ffb4ae;border-color:rgba(255,90,80,.55);background:radial-gradient(circle at 32% 28%,rgba(255,120,110,.20),transparent 52%),linear-gradient(180deg,rgba(74,27,27,.96),rgba(28,15,17,.96))}
 .deps-node i{position:absolute;right:1px;top:1px;width:12px;height:12px;border-radius:50%;border:2.5px solid #0b0c0f;background:var(--ok);box-shadow:0 0 12px rgba(48,209,88,.8)}
 .deps-node.miss i{background:var(--err);box-shadow:0 0 12px rgba(255,69,58,.85);animation:depsBlink 1.5s ease-in-out infinite}
-.deps-ring{position:absolute;left:50%;top:48%;width:0;height:0;z-index:4;pointer-events:none}
-.deps-ring .deps-node{pointer-events:auto}
-.deps-ring-in{animation:depsOrbCW 70s linear infinite}
-.deps-ring-out{animation:depsOrbCCW 105s linear infinite}
-.deps-ring-in .deps-node-spin{display:grid;place-items:center;width:100%;height:100%;animation:depsOrbCCW 70s linear infinite}
-.deps-ring-out .deps-node-spin{display:grid;place-items:center;width:100%;height:100%;animation:depsOrbCW 105s linear infinite}
+.deps-ring{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d;pointer-events:none}
+.deps-ring .deps-node{pointer-events:auto;transform-style:preserve-3d;animation:none}
+.deps-ring-in{animation:depsOrbCW 72s linear infinite}
+.deps-ring-out{animation:depsOrbCCW 108s linear infinite}
+.deps-ring-in .deps-node-spin{display:grid;place-items:center;width:100%;height:100%;transform-style:preserve-3d;animation:depsNodeIn 72s linear infinite}
+.deps-ring-out .deps-node-spin{display:grid;place-items:center;width:100%;height:100%;transform-style:preserve-3d;animation:depsNodeOut 108s linear infinite}
 .deps-stage:hover .deps-ring,.deps-stage:hover .deps-node-spin{animation-play-state:paused}
-@keyframes depsOrbCW{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-@keyframes depsOrbCCW{from{transform:rotate(0deg)}to{transform:rotate(-360deg)}}
+@keyframes depsOrbCW{from{transform:rotateZ(0deg)}to{transform:rotateZ(360deg)}}
+@keyframes depsOrbCCW{from{transform:rotateZ(0deg)}to{transform:rotateZ(-360deg)}}
+@keyframes depsNodeIn{from{transform:rotateZ(0deg) rotateX(-56deg)}to{transform:rotateZ(-360deg) rotateX(-56deg)}}
+@keyframes depsNodeOut{from{transform:rotateZ(0deg) rotateX(-56deg)}to{transform:rotateZ(360deg) rotateX(-56deg)}}
 @keyframes depsBlink{50%{transform:scale(1.28)}}
 @keyframes depsNode{from{opacity:0;transform:translate(-50%,-50%) scale(.35) rotate(-12deg);filter:grayscale(1)}60%{filter:none}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 .deps-legend{position:absolute;left:16px;bottom:13px;z-index:5;color:var(--faint);font-size:11px;display:flex;gap:14px}.deps-legend b{color:var(--mut);font-weight:550}
@@ -11481,13 +11572,16 @@ function sideHtml(){
     :(S.update&&S.update.disponivel
       ?`<button type="button" class="nav nav-upd" data-a="updmodal" title="Nova versão v${esc(S.update.ultima)} disponível">${svg("download")}<span class="nt">Atualizar aplicativo<small>v${esc(S.update.ultima)} disponível</small></span></button>`
       :"");
+  const qkBtn=`<button type="button" class="nav nav-gh" data-a="openqk" title="Busca rápida global · Ctrl+K">${svg("search")}<span class="nt">Buscar <small>Ctrl+K</small></span></button>`;
   const updCheckBtn=`<button type="button" class="nav nav-gh" data-a="sideupdcheck" title="Verificar se há nova versão disponível">${svg("refresh")}<span class="nt">Verificar atualizações</span></button>`;
   const ghBtn=`<button type="button" class="nav nav-gh" data-a="opengithub" title="Abrir repositório no GitHub">${svg("github")}<span class="nt">GitHub ↗</span></button>`;
   const phReady=(S.phone&&S.phone.devices||[]).some(d=>d.ready);
   const phCnt=(S.phone&&S.phone.trash&&S.phone.trash.count)?S.phone.trash.count:0;
   const phBadge=phReady?`<span class="okd" title="Celular conectado e pronto"></span>${phCnt?`<span class="nb">${phCnt}</span>`:""}`:"";
   const phBtn=`<button class="nav${S.view==="phone"?" on":""}" data-a="view" data-v="phone" title="Celular (Android via ADB)" aria-label="Celular"${S.view==="phone"?' aria-current="page"':""}>${svg("phone")}<span class="nt">Celular<small>${phReady?"Conectado via ADB":"USB ou Wi-Fi (ADB)"}</small></span>${phBadge}</button>`;
-  return `<div class="brandrow"><div class="brand"><img src="/logo.svg" alt="" width="30" height="30"><span>Linux Clean Space</span></div>${toggle}</div>${updBtn}<div class="nsec">Espaço</div>${b(NAV[0])}${b(NAV[1])}<div class="nsec">Análise</div>${b(NAV[2])}${b(NAV[3])}${b(NAV[4])}<div class="nsec">Dispositivos</div>${phBtn}<div class="grow"></div>${updCheckBtn}${ghBtn}${b(["settings","Configurações","gear"])}`;
+  const essMiss=S.deps&&Array.isArray(S.deps.itens)&&S.deps.itens.some(i=>!i.opcional&&!i.ok);
+  const setBtn=`<button class="nav${S.view==="settings"?" on":""}" data-a="view" data-v="settings" title="Configurações" aria-label="Configurações"${S.view==="settings"?' aria-current="page"':""}>${svg("gear")}<span class="nt">Configurações</span>${essMiss?`<span class="okd w" title="Falta item essencial em Deixar tudo funcionando"></span>`:""}</button>`;
+  return `<div class="brandrow"><div class="brand"><img src="/logo.svg" alt="" width="30" height="30"><span>Linux Clean Space</span></div>${toggle}</div>${updBtn}${qkBtn}<div class="nsec">Espaço</div>${b(NAV[0])}${b(NAV[1])}<div class="nsec">Análise</div>${b(NAV[2])}${b(NAV[3])}${b(NAV[4])}<div class="nsec">Dispositivos</div>${phBtn}<div class="grow"></div>${updCheckBtn}${ghBtn}${setBtn}`;
 }
 function applySide(){document.documentElement.dataset.side=S.sideMini?"mini":"full"}
 function toggleSide(){S.sideMini=!S.sideMini;try{localStorage.setItem("lcs-side-mini",S.sideMini?"1":"0")}catch(e){}applySide();syncSide();announce(S.sideMini?"Menu recolhido, só ícones":"Menu completo")}
@@ -12834,7 +12928,8 @@ function dupSelect(keepOldest){
 
 function renderSettings(){syncSide();
   let h=`<div class="crumb"><span>Sistema</span><i>›</i>Configurações</div>`;
-  h+=`<h3>Idioma</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🌐</span><span class="nm" style="font-size:14.5px;font-weight:600">Idioma</span></span><div class="segctl" role="group" aria-label="Idioma">${[["pt","🇧🇷 PT"],["en","🇺🇸 EN"],["es","🇪🇸 ES"]].map(x=>`<button type="button" data-a="langset" data-v="${x[0]}" class="${langPref()===x[0]?"on":""}" aria-pressed="${langPref()===x[0]}" style="font-size:15px;padding:7px 16px">${x[1]}</button>`).join("")}</div></div><div class="desc" style="margin-top:6px">Português é o padrão. English e Español traduzem a interface na hora e a escolha fica salva para a próxima abertura.</div></div>`;
+  const thPref=themePref();
+  h+=`<h3>Aparência e idioma</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🌐</span><span class="nm" style="font-size:14.5px;font-weight:600">Idioma</span></span><div class="segctl" role="group" aria-label="Idioma">${[["pt","🇧🇷 PT"],["en","🇺🇸 EN"],["es","🇪🇸 ES"]].map(x=>`<button type="button" data-a="langset" data-v="${x[0]}" class="${langPref()===x[0]?"on":""}" aria-pressed="${langPref()===x[0]}" style="font-size:15px;padding:7px 16px">${x[1]}</button>`).join("")}</div></div><div class="desc" style="margin-top:6px">Português é o padrão. English e Español traduzem a interface na hora e a escolha fica salva para a próxima abertura.</div><div class="top" style="align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><span class="sethead"><span class="setic">🎨</span><span class="nm" style="font-size:14.5px;font-weight:600">Tema da interface</span></span><div class="segctl" role="group" aria-label="Tema da interface">${[["dark","Escuro"],["light","Claro"],["system","Sistema"]].map(x=>`<button type="button" data-a="themeset" data-v="${x[0]}" class="${thPref===x[0]?"on":""}" aria-pressed="${thPref===x[0]}">${x[1]}</button>`).join("")}</div></div><div class="desc" style="margin-top:6px">Escuro é o padrão. Você pode alternar para Claro ou seguir automaticamente o tema do sistema.</div></div>`;
   const bgOn=!!S.cfg.segundo_plano;
   const bgScanOn=S.cfg.analise_segundo_plano!==false;
   const bgNotifOn=S.cfg.notificacoes!==false;
@@ -13037,7 +13132,53 @@ document.addEventListener("pointerdown",e=>{
   sp.style.left=(e.clientX-r.left)+"px";sp.style.top=(e.clientY-r.top)+"px";
   b.appendChild(sp);setTimeout(()=>sp.remove(),580);
 });
+function themePref(){try{return localStorage.getItem("lcs-ui-theme")||"dark"}catch(e){return "dark"}}
+function applyTheme(p){
+  const pref=(p==="light"||p==="dark"||p==="system")?p:themePref();
+  const isLight=pref==="light"||(pref==="system"&&window.matchMedia&&matchMedia("(prefers-color-scheme:light)").matches);
+  document.documentElement.classList.toggle("lcs-light",isLight);
+  document.documentElement.style.colorScheme=isLight?"light":"dark";
+}
+applyTheme();
+if(window.matchMedia){try{matchMedia("(prefers-color-scheme:light)").addEventListener("change",()=>{if(themePref()==="system")applyTheme("system")})}catch(e){}}
+function qkItems(q){
+  const ql=(q||"").trim().toLowerCase();
+  const list=[
+    {t:"Visão geral",s:"Espaço, discos e limpeza rápida",b:"Tela",go:()=>{S.view="home";render()}},
+    {t:"Aplicativos instalados",s:"Pacotes, Flatpaks e manuais",b:"Tela",go:()=>{S.view="apps";S.tab="apps";render();if(!S.apps)loadApps();loadUse()}},
+    {t:"Dependências de jogos",s:"Proton-GE, runners, Vulkan, lib32 e prefixos órfãos",b:"Tela",go:()=>{S.view="apps";S.tab="gamedeps";render();if(!S.apps)loadApps();loadUse()}},
+    {t:"Verificação profunda",s:"Arquivos grandes, duplicados e lixo provável",b:"Tela",go:()=>{S.view="scan";render()}},
+    {t:"Lixeira",s:"Restaurar ou esvaziar itens do PC",b:"Tela",go:()=>{S.view="trash";render();loadTrash()}},
+    {t:"Integridade do disco",s:"SMART, temperatura e teste de superfície",b:"Tela",go:()=>{S.view="hd";render();hdInit()}},
+    {t:"Celular (Android via ADB)",s:"Armazenamento, apps e lixeira do celular",b:"Tela",go:()=>{S.view="phone";render();phoneInit()}},
+    {t:"Configurações",s:"Tema, idioma, proteções, segundo plano e órbita",b:"Tela",go:()=>{S.view="settings";render()}},
+    {t:"Itens protegidos",s:"Ver e remover pastas, caches e apps protegidos",b:"Ação",go:()=>{protectedModal()}},
+    {t:"Verificar atualizações",s:"Consultar nova release no GitHub",b:"Ação",go:()=>{document.querySelector('[data-a="sideupdcheck"]')?.click()}},
+  ];
+  (S.cats||[]).forEach(c=>list.push({t:c.nome,s:c.desc||"Categoria de limpeza",b:S.sizes[c.key]!=null?fmt(S.sizes[c.key]):"Limpeza",go:()=>{S.view="home";S.focus=c.key;renderHome();loadDet(c.key)}}));
+  if(S.apps){
+    (S.apps.game_runners||[]).forEach(g=>list.push({t:g.name,s:g.source+" · "+(g.used_label||""),b:fmt(g.size),go:()=>{S.view="apps";S.tab="gamedeps";S.q=g.name;renderApps()}}));
+    (S.apps.pacman||[]).filter(p=>p.app).slice(0,120).forEach(p=>list.push({t:p.display||p.name,s:p.name+" · pacman",b:fmt(p.size),go:()=>{S.view="apps";S.tab="apps";S.q=p.display||p.name;renderApps()}}));
+    (S.apps.flatpak||[]).filter(f=>f.kind==="app").forEach(f=>list.push({t:f.name,s:f.id+" · Flatpak",b:fmt(f.size),go:()=>{S.view="apps";S.tab="flatpak";S.q=f.name;renderApps()}}));
+  }
+  return (ql?list.filter(x=>(x.t+" "+x.s).toLowerCase().includes(ql)):list).slice(0,18);
+}
+function openQuickSearch(){
+  S._qkItems=qkItems("");
+  modal(`<h4>Busca rápida <span class="badge" style="margin-left:6px">Ctrl+K</span></h4><input type="text" id="qkinput" placeholder="Buscar tela, aplicativo, Proton, categoria de limpeza..." autocomplete="off"><div class="qk-list" id="qklist">${S._qkItems.map((x,i)=>`<button type="button" class="qk-item" data-a="qkgo" data-v="${i}"><span><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><span class="badge">${esc(x.b)}</span></button>`).join("")}</div>`);
+  const inp=document.getElementById("qkinput");
+  if(inp){
+    inp.focus();
+    inp.addEventListener("input",()=>{
+      S._qkItems=qkItems(inp.value);
+      const box=document.getElementById("qklist");
+      if(box)box.innerHTML=S._qkItems.length?S._qkItems.map((x,i)=>`<button type="button" class="qk-item" data-a="qkgo" data-v="${i}"><span><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><span class="badge">${esc(x.b)}</span></button>`).join(""):`<div class="empty" style="padding:18px">Nada encontrado.</div>`;
+    });
+    inp.addEventListener("keydown",ev=>{if(ev.key==="Enter"&&S._qkItems&&S._qkItems.length){ev.preventDefault();const fn=S._qkItems[0].go;modal("");fn()}});
+  }
+}
 document.addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();openQuickSearch();return}
   if((e.key==="Enter"||e.key===" ")&&e.target.classList&&e.target.classList.contains("tg")){e.preventDefault();e.target.click();return}
   if(e.key==="Escape"&&S.focus&&S.view==="home"&&!document.querySelector("#modal .modal")){S.focus=null;renderHome();return}
   if(e.key==="Escape"&&document.querySelector("#modal .modal")){
@@ -13080,6 +13221,25 @@ async function phoneInit(){
     phoneScanPoll();
   }
   renderPhone();
+}
+async function phoneSyncStatusBeforeAction(){
+  try{
+    await phonePollDevices(true);
+    if(S.phone.serial){
+      const ov=await api("/api/phone/overview?serial="+encodeURIComponent(S.phone.serial));
+      if(ov&&ov.ok){S.phone.overview=ov;if(S.view==="phone")renderPhone()}
+    }
+  }catch(e){}
+}
+function phonePruneMovedPaths(paths){
+  const rm=new Set(paths||[]),res=S.phone.scanRes;
+  if(!res||!rm.size)return;
+  if(Array.isArray(res.lixo))res.lixo=res.lixo.filter(x=>!rm.has(x.path));
+  if(Array.isArray(res.grandes))res.grandes=res.grandes.filter(x=>!rm.has(x.path));
+  if(res.duplicados&&Array.isArray(res.duplicados.grupos)){
+    res.duplicados.grupos=res.duplicados.grupos.map(g=>Object.assign({},g,{files:(g.files||[]).filter(f=>!rm.has(f.path))})).filter(g=>g.files.length>1);
+    res.duplicados.total_grupos=res.duplicados.grupos.length;
+  }
 }
 async function phoneLoadOverview(){
   if(!S.phone.serial)return;
@@ -13202,12 +13362,27 @@ function renderPhone(keepFocus){
       h+=`<div class="card"><div class="err">${esc(ov.error||"Erro ao ler celular.")}</div><div class="mt10"><button class="btn pri" data-a="phrefresh">Tentar novamente</button></div></div>`;
     }else{
       const st=ov.storage||{total:0,used:0,free:0,pct:0},bt=ov.battery||{};
-      const circ=2*Math.PI*42,dash=(Math.min(100,st.pct||0)/100)*circ;
-      h+=`<div class="card"><div class="card-head sm"><div><div class="card-title">${esc(ov.model||dev.model)}</div><div class="card-sub">Android ${esc(ov.android||"—")} · Conectado via ${ov.connection==="wifi"?"Wi-Fi":"USB"}</div></div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-a="phtab" data-v="scan">Verificação profunda</button><button class="btn sm" data-a="phtab" data-v="apps">Aplicativos</button>${ov.trash_count?`<button class="btn sm" data-a="phtab" data-v="trash">Lixeira (${ov.trash_count})</button>`:""}${ov.connection==="wifi"?`<button class="btn sm" data-a="phdisconnect">Desconectar Wi-Fi</button>`:""}</div></div>`;
+      const usedPct=Math.max(0,Math.min(100,st.pct||0)),freePct=Math.max(0,100-usedPct);
+      const usedCor=usedPct>=90?"var(--err)":usedPct>=75?"var(--warn)":"var(--acc)";
+      const folders=ov.folders||[],totB=Math.max(1,st.total||1);
+      const pCols=["#4c8dff","#a855f7","#22c55e","#f59e0b","#ec4899","#14b8a6"];
+      const topSegs=folders.slice(0,4).filter(f=>f.size>0).map((f,idx)=>({n:f.name,v:f.size,c:pCols[idx%pCols.length]}));
+      const topSum=topSegs.reduce((a,s)=>a+s.v,0);
+      const sysRest=Math.max(0,(st.used||0)-topSum);
+      if(sysRest>0)topSegs.push({n:"Sistema/Outros",v:sysRest,c:"#64748b"});
+      const circ=2*Math.PI*42;let off=0;
+      const arcs=topSegs.length?topSegs.map(s=>{const L=Math.max(0,(s.v/totB)*circ);const out=`<circle cx="55" cy="55" r="42" fill="none" stroke="${s.c}" stroke-width="11" stroke-dasharray="${Math.max(0,L-2).toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}" transform="rotate(-90 55 55)"/>`;off+=L;return out}).join(""):`<circle cx="55" cy="55" r="42" fill="none" stroke="var(--acc)" stroke-width="11" stroke-dasharray="${((usedPct/100)*circ).toFixed(1)} ${circ.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 55 55)"/>`;
+      const capSegs=topSegs.map(s=>`<i style="width:${Math.max(1,(s.v/totB)*100).toFixed(1)}%;background:${s.c}" title="${esc(s.n)}: ${fmt(s.v)}"></i>`).join("");
       const btLvl=bt.level!=null?Math.max(0,Math.min(100,Number(bt.level))):null;
       const btCor=btLvl==null?"var(--acc)":btLvl<=20?"var(--err)":btLvl<=40?"var(--warn)":"var(--ok)";
       const btBar=btLvl!=null?`<div class="g-bar" style="margin-top:6px"><div class="g-fill" style="width:${btLvl}%;background:${btCor}"></div></div>`:"";
-      h+=`<div class="row" style="gap:24px;align-items:center;flex-wrap:wrap;margin-top:14px"><svg width="110" height="110" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="42" fill="none" stroke="var(--track)" stroke-width="11"/><circle cx="55" cy="55" r="42" fill="none" stroke="var(--acc)" stroke-width="11" stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 55 55)"/><text x="55" y="53" text-anchor="middle" fill="var(--fg)" font-size="20" font-weight="750">${st.pct||0}%</text><text x="55" y="69" text-anchor="middle" fill="var(--mut)" font-size="10.5">em uso</text></svg><div class="ph-hero" style="flex:1;margin-top:0"><div class="ph-stat"><span>Usado</span><b>${fmt(st.used)}</b></div><div class="ph-stat"><span>Disponível</span><b>${fmt(st.free)}</b></div><div class="ph-stat"><span>Capacidade</span><b>${fmt(st.total)}</b></div><div class="ph-stat"><span>Bateria</span><b>${btLvl!=null?btLvl+"%":"—"}</b>${btBar}<small class="mut" style="font-size:11px;display:block;margin-top:4px">${esc(bt.status||"")}${bt.temp_c!=null?" · "+bt.temp_c+" °C":""}</small></div></div></div></div>`;
+      const btTempBar=bt.temp_c!=null?(()=>{const tc=Number(bt.temp_c),tp=Math.max(4,Math.min(96,Math.round((tc-20)/35*100))),tl=tc>=43?"Quente":tc>=38?"Morno":"Normal",tcor=tc>=43?"var(--err)":tc>=38?"var(--warn)":"var(--ok)";return `<div class="g-temp" style="margin-top:6px" title="Temperatura da bateria: ${tc} °C (${tl})"><span class="g-pin" style="left:${tp}%"></span></div><div class="g-lbl"><span style="color:${tcor}">${tc} °C · ${tl}</span><span class="mut" style="font-weight:400">${esc(bt.status||"")}</span></div>`})():`<small class="mut" style="font-size:11px;display:block;margin-top:4px">${esc(bt.status||"")}</small>`;
+      h+=`<div class="card"><div class="card-head sm"><div><div class="card-title">${esc(ov.model||dev.model)}</div><div class="card-sub">Android ${esc(ov.android||"—")} · Conectado via ${ov.connection==="wifi"?"Wi-Fi":"USB"}</div></div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-a="phtab" data-v="scan">Verificação profunda</button><button class="btn sm" data-a="phtab" data-v="apps">Aplicativos</button>${ov.trash_count?`<button class="btn sm" data-a="phtab" data-v="trash">Lixeira (${ov.trash_count})</button>`:""}${ov.connection==="wifi"?`<button class="btn sm" data-a="phdisconnect">Desconectar Wi-Fi</button>`:""}</div></div>`;
+      h+=`<div class="row" style="gap:24px;align-items:center;flex-wrap:wrap;margin-top:14px"><svg width="110" height="110" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="42" fill="none" stroke="var(--track)" stroke-width="11"/>${arcs}<text x="55" y="53" text-anchor="middle" fill="var(--fg)" font-size="20" font-weight="750">${usedPct}%</text><text x="55" y="69" text-anchor="middle" fill="var(--mut)" font-size="10.5">em uso</text></svg><div class="ph-hero" style="flex:1;margin-top:0">`
+        +`<div class="ph-stat"><span>Usado</span><b>${fmt(st.used)}</b><div class="g-bar"><div class="g-fill" style="width:${usedPct}%;background:${usedCor}"></div></div><div class="g-lbl"><span style="color:${usedCor}">${usedPct}% usado</span></div></div>`
+        +`<div class="ph-stat"><span>Disponível</span><b>${fmt(st.free)}</b><div class="g-bar"><div class="g-fill" style="width:${freePct}%;background:var(--ok)"></div></div><div class="g-lbl"><span style="color:var(--ok)">${freePct}% livre</span></div></div>`
+        +`<div class="ph-stat"><span>Capacidade</span><b>${fmt(st.total)}</b><div class="g-bar" style="display:flex;gap:1px">${capSegs}</div><div class="g-lbl"><span class="mut" style="font-weight:400">${topSegs.slice(0,2).map(s=>esc(s.n)).join(" · ")||"Interno"}</span></div></div>`
+        +`<div class="ph-stat"><span>Bateria</span><b>${btLvl!=null?btLvl+"%":"—"}</b>${btBar}${btTempBar}</div></div></div></div>`;
       if(ov.thumbs_bytes>=1024){
         h+=`<div class="card"><div class="row between" style="gap:12px;flex-wrap:wrap"><div><div class="card-title">Limpeza rápida: Miniaturas da galeria</div><div class="card-sub">Cache recriável automaticamente pelo celular (${fmt(ov.thumbs_bytes)}). Nenhuma foto ou vídeo original é apagado.</div></div><button class="btn pri" data-a="phthumbs">Limpar miniaturas · ${fmt(ov.thumbs_bytes)}</button></div></div>`;
       }
@@ -13491,10 +13666,12 @@ function depsView(d){
 }
 function depsSimBanner(){return S.depsSim?`<div class="deps-state run" role="status"><div><b>Modo de teste: simulação</b><div class="mut">Nada foi apagado nem instalado de verdade. É só para testar a tela.</div></div></div>`:""}
 function depsPanelHtml(i){
+  const dest={adb:["phone","Abrir Celular ›"],smartctl:["hd","Abrir Integridade do disco ›"],udisksctl:["hd","Abrir Integridade do disco ›"],badblocks:["hd","Abrir Integridade do disco ›"],flatpak:["apps","Abrir Aplicativos ›"],paccache:["home","Abrir Visão geral ›"],journalctl:["home","Abrir Visão geral ›"]}[i.id];
+  const goBtn=(i.ok&&dest)?`<button type="button" class="btn sm mt10" data-a="view" data-v="${dest[0]}">${dest[1]}</button>`:"";
   return `<div class="deps-panel-k">${i.opcional?"Opcional":"Essencial"} · ${i.ok?"Pronto":"Falta instalar"}</div>
-  <div class="deps-panel-sym">${depsSymbol(i.id)}</div><h5>${esc(i.titulo)}</h5><p>${esc(i.desc)}</p>
+  <div class="deps-panel-sym">${depsSymbol(i.id)}</div><h5>${esc(i.titulo)}</h5><p>${esc(i.desc)}</p>${goBtn}
   <div class="deps-panel-status"><span class="deps-pill ${i.ok?"":"miss"}"><i></i>${i.ok?"Pronto":"Falta"}</span>
-  <div class="deps-panel-hint">Toque em um ponto para ver o detalhe.</div></div>`;
+  <div class="deps-panel-hint">Passe o mouse para pausar a órbita e toque em um planeta para ver o detalhe.</div></div>`;
 }
 function depsSceneHtml(d0){
   const d=depsView(d0);
@@ -13507,11 +13684,14 @@ function depsSceneHtml(d0){
   }).join("");
   const prontos=d.itens.filter(i=>i.ok).length;
   return `<div class="deps-scene"><div class="deps-stage" role="group" aria-label="Verificando as peças do sistema">
-    <svg class="deps-map" viewBox="-250 -250 500 500" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><circle class="deps-orbit" cx="0" cy="-10" r="126"/><circle class="deps-orbit outer" cx="0" cy="-10" r="186"/></svg>
     <div class="deps-sweep"></div>
-    <div class="deps-core"><img src="/logo.svg" alt=""><b><span data-depscount>${prontos}</span>/${d.itens.length}</b><span>prontos</span></div>
-    <div class="deps-ring deps-ring-in">${mkBtns(ess,126,-90,0)}</div>
-    <div class="deps-ring deps-ring-out">${mkBtns(opc,186,-67.5,ess.length)}</div>
+    <div class="deps-3d">
+      <div class="deps-ring-track in" aria-hidden="true"></div>
+      <div class="deps-ring-track out" aria-hidden="true"></div>
+      <div class="deps-core"><img src="/logo.svg" alt=""><b><span data-depscount>${prontos}</span>/${d.itens.length}</b><span>prontos</span></div>
+      <div class="deps-ring deps-ring-in">${mkBtns(ess,148,-90,0)}</div>
+      <div class="deps-ring deps-ring-out">${mkBtns(opc,232,-67.5,ess.length)}</div>
+    </div>
     <div class="deps-legend"><span><b>Anel interno</b> Essencial</span><span><b>anel externo</b> Opcional</span></div></div>
     <aside class="deps-panel ${sel&&!sel.ok?"miss":""}" data-depspanel>${sel?depsPanelHtml(sel):""}</aside></div>`;
 }
@@ -13775,11 +13955,11 @@ document.addEventListener("click",async ev=>{
   else if(a==="phpair"){const pa=(document.getElementById("phpairaddr")||{}).value||S.phone.pairAddr,pc=(document.getElementById("phpaircode")||{}).value||S.phone.pairCode;S.phone.pairAddr=pa;S.phone.pairCode=pc;S.phone.busy=true;S.phone.msg="Pareando...";S.phone.msgOk=true;renderPhone();const r=await post("/api/phone/pair",{addr:pa,code:pc});S.phone.busy=false;S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.message||"Pareado! Agora informe o IP:porta principal e clique em Conectar Wi-Fi."):(r.error||"Falha no pareamento.");renderPhone()}
   else if(a==="phdisconnect"){const r=await post("/api/phone/disconnect",{serial:S.phone.serial});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?"Wi-Fi desconectado.":"Não foi possível desconectar.";S.phone.overview=null;S.phone.apps=null;S.phone.trash=null;await phonePollDevices(false)}
   else if(a==="phthumbs"){const sz=(S.phone.overview&&S.phone.overview.thumbs_bytes)||0;modal(`<h4>Limpar miniaturas da galeria?</h4><div class="mut">Isto remove <b>${fmt(sz)}</b> de miniaturas recriáveis em <code>DCIM/.thumbnails</code> e <code>Pictures/.thumbnails</code>. Suas fotos e vídeos originais não serão tocados.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn pri" data-a="phconfirmthumbs">Limpar miniaturas</button></div>`)}
-  else if(a==="phconfirmthumbs"){modal("");const r=await post("/api/phone/thumbs/clean",{serial:S.phone.serial});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Miniaturas limpas · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao limpar.");phoneLoadOverview()}
+  else if(a==="phconfirmthumbs"){modal("");await phoneSyncStatusBeforeAction();const r=await post("/api/phone/thumbs/clean",{serial:S.phone.serial});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Miniaturas limpas · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao limpar.");await phoneLoadOverview();renderPhone()}
   else if(a==="phappf"){S.phone.appFilter=v;renderPhone()}
   else if(a==="phuninst"){const nm=el.dataset.n||v;modal(`<h4>Desinstalar aplicativo do celular?</h4><div class="mut">Deseja desinstalar <b>${esc(nm)}</b> (<code>${esc(v)}</code>) do celular? Esta ação não pode ser desfeita pelo app.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="phconfirmuninst" data-v="${esc(v)}">Desinstalar</button></div>`)}
-  else if(a==="phconfirmuninst"){modal("");const r=await post("/api/phone/apps/uninstall",{serial:S.phone.serial,package:v});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: ${v} não foi desinstalado.`:`Aplicativo ${v} desinstalado.`):(r.error||"Erro ao desinstalar.");phoneLoadApps()}
-  else if(a==="phscanstart"){const cb=document.getElementById("phscandups");if(cb)S.phone.scanDups=!!cb.checked;S.phone.scanSel.clear();S.phone.scanSz={};S.phone.scanRes=null;const r=await post("/api/phone/scan/start",{serial:S.phone.serial,dups:S.phone.scanDups});if(!r.ok){S.phone.msgOk=false;S.phone.msg=r.error||"Erro ao iniciar."}phoneScanPoll();renderPhone()}
+  else if(a==="phconfirmuninst"){modal("");await phoneSyncStatusBeforeAction();const r=await post("/api/phone/apps/uninstall",{serial:S.phone.serial,package:v});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: ${v} não foi desinstalado.`:`Aplicativo ${v} desinstalado.`):(r.error||"Erro ao desinstalar.");await phoneLoadApps();await phoneLoadOverview();renderPhone()}
+  else if(a==="phscanstart"){const cb=document.getElementById("phscandups");if(cb)S.phone.scanDups=!!cb.checked;await phoneSyncStatusBeforeAction();S.phone.scanSel.clear();S.phone.scanSz={};S.phone.scanRes=null;const r=await post("/api/phone/scan/start",{serial:S.phone.serial,dups:S.phone.scanDups});if(!r.ok){S.phone.msgOk=false;S.phone.msg=r.error||"Erro ao iniciar."}phoneScanPoll();renderPhone()}
   else if(a==="phscancancel"){await post("/api/phone/scan/cancel",{});phoneScanPoll()}
   else if(a==="phscantab"){S.phone.scanTab=v;renderPhone()}
   else if(a==="phscanpick"){if(S.phone.scanSel.has(v))S.phone.scanSel.delete(v);else{S.phone.scanSel.add(v);S.phone.scanSz[v]=+el.dataset.s||0}renderPhone()}
@@ -13788,15 +13968,15 @@ document.addEventListener("click",async ev=>{
   else if(a==="phdupnew"){phoneDupSelect(false)}
   else if(a==="phjunkall"){const lj=(S.phone.scanRes&&S.phone.scanRes.lixo)||[];const on=lj.length>0&&lj.every(x=>S.phone.scanSel.has(x.path));lj.forEach(x=>{if(on)S.phone.scanSel.delete(x.path);else{S.phone.scanSel.add(x.path);S.phone.scanSz[x.path]=x.size}});renderPhone()}
   else if(a==="phmovetrash"){const n=S.phone.scanSel.size;const tot=[...S.phone.scanSel].reduce((a,p)=>a+(S.phone.scanSz[p]||0),0);modal(`<h4>Mover para a lixeira do celular?</h4><div class="mut"><b>${n}</b> arquivo(s) (${fmt(tot)}) serão movidos para a lixeira restaurável do celular. Você poderá restaurá-los depois na aba <b>Lixeira do celular</b>.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn pri" data-a="phconfirmmove">Mover para lixeira</button></div>`)}
-  else if(a==="phconfirmmove"){modal("");const paths=[...S.phone.scanSel];const r=await post("/api/phone/trash/move",{serial:S.phone.serial,paths});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: ${r.moved} arquivo(s) iriam para a lixeira.`:`${r.moved} arquivo(s) movidos para a lixeira do celular.`):(r.error||"Erro ao mover.");S.phone.scanSel.clear();phoneLoadTrash();phoneLoadOverview();renderPhone()}
+  else if(a==="phconfirmmove"){modal("");await phoneSyncStatusBeforeAction();const paths=[...S.phone.scanSel];const r=await post("/api/phone/trash/move",{serial:S.phone.serial,paths});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: ${r.moved} arquivo(s) iriam para a lixeira.`:`${r.moved} arquivo(s) movidos para a lixeira do celular.`):(r.error||"Erro ao mover.");if(r.ok&&!r.dry)phonePruneMovedPaths(paths);S.phone.scanSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
   else if(a==="phtrashpick"){if(S.phone.trashSel.has(v))S.phone.trashSel.delete(v);else S.phone.trashSel.add(v);renderPhone()}
   else if(a==="phtrashall"){const its=(S.phone.trash&&S.phone.trash.items)||[];const on=its.length>0&&its.every(i=>S.phone.trashSel.has(i.id));its.forEach(i=>{if(on)S.phone.trashSel.delete(i.id);else S.phone.trashSel.add(i.id)});renderPhone()}
   else if(a==="phtrashrestore"){const ids=[...S.phone.trashSel];modal(`<h4>Restaurar itens da lixeira?</h4><div class="mut"><b>${ids.length}</b> item(ns) serão devolvidos às pastas originais no celular.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn pri" data-a="phconfirmrestore">Restaurar</button></div>`)}
-  else if(a==="phconfirmrestore"){modal("");const r=await post("/api/phone/trash/restore",{serial:S.phone.serial,ids:[...S.phone.trashSel]});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: ${r.restored} item(ns) seriam restaurados.`:`${r.restored} item(ns) restaurados.`):(r.error||"Erro ao restaurar.");S.phone.trashSel.clear();phoneLoadTrash()}
+  else if(a==="phconfirmrestore"){modal("");await phoneSyncStatusBeforeAction();const r=await post("/api/phone/trash/restore",{serial:S.phone.serial,ids:[...S.phone.trashSel]});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: ${r.restored} item(ns) seriam restaurados.`:`${r.restored} item(ns) restaurados.`):(r.error||"Erro ao restaurar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
   else if(a==="phtrashemptysel"){const ids=[...S.phone.trashSel];modal(`<h4>Apagar selecionados de vez?</h4><div class="mut"><b>${ids.length}</b> item(ns) da lixeira do celular serão apagados permanentemente, sem volta.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="phconfirmemptysel">Esvaziar selecionados</button></div>`)}
-  else if(a==="phconfirmemptysel"){modal("");const r=await post("/api/phone/trash/empty",{serial:S.phone.serial,ids:[...S.phone.trashSel]});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Esvaziado · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao esvaziar.");S.phone.trashSel.clear();phoneLoadTrash()}
+  else if(a==="phconfirmemptysel"){modal("");await phoneSyncStatusBeforeAction();const r=await post("/api/phone/trash/empty",{serial:S.phone.serial,ids:[...S.phone.trashSel]});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Esvaziado · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao esvaziar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
   else if(a==="phtrashemptyall"){const tr=S.phone.trash||{count:0,total:0};modal(`<h4>Esvaziar toda a lixeira do celular?</h4><div class="mut">Todos os <b>${tr.count||0}</b> item(ns) (${fmt(tr.total||0)}) serão apagados permanentemente, sem volta.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="phconfirmemptyall">Esvaziar tudo</button></div>`)}
-  else if(a==="phconfirmemptyall"){modal("");const r=await post("/api/phone/trash/empty",{serial:S.phone.serial});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Lixeira do celular esvaziada · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao esvaziar.");S.phone.trashSel.clear();phoneLoadTrash()}
+  else if(a==="phconfirmemptyall"){modal("");await phoneSyncStatusBeforeAction();const r=await post("/api/phone/trash/empty",{serial:S.phone.serial});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Lixeira do celular esvaziada · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao esvaziar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
   else if(a==="hdsel"){S.hd.dev=v;S.hd.follow=false;S.hd.err="";S.hd.savedMode="";S.hd.smartHist=null;S.hd.smartMsg="";S.hd.moreOpen=false;S.hd.st={state:"idle"};renderHd();hdPoll();hdLoadHealth(v,false);smartHist(true)}
   else if(a==="hddetails"){S.hd.showDetails=!S.hd.showDetails;renderHd()}
   else if(a==="hdmore"){S.hd.moreOpen=!S.hd.moreOpen;renderHd()}
@@ -13927,6 +14107,9 @@ document.addEventListener("click",async ev=>{
   
   
   else if(a==="sidetoggle"){toggleSide()}
+  else if(a==="openqk"){openQuickSearch()}
+  else if(a==="qkgo"){const it=S._qkItems&&S._qkItems[+v];modal("");if(it&&it.go)it.go()}
+  else if(a==="themeset"){try{localStorage.setItem("lcs-ui-theme",v)}catch(e){}applyTheme(v);if(S.view==="settings")renderSettings()}
   else if(a==="langset"){applyLang(v);saveCfg();render();announce(v==="en"?"Language: English":v==="es"?"Idioma: Español":"Idioma: Português")}
   else if(a==="savecfg"){saveCfg()}
   else if(a==="cfgundo"){const b=S._cfgBase||{};const d=document.getElementById("dayscfg"),pe=document.getElementById("protcfg"),ex=document.getElementById("exclcfg");if(d&&b.days!=null){d.value=b.days;d.dispatchEvent(new Event("change",{bubbles:true}))}if(pe&&b.prot!=null){pe.value=b.prot;pe.dispatchEvent(new Event("input",{bubbles:true}))}if(ex&&b.excl!=null){ex.value=b.excl;ex.dispatchEvent(new Event("input",{bubbles:true}))}}
