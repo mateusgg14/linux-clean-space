@@ -1908,6 +1908,63 @@ def _pasta_propria(real):
     return None
 
 
+def _montagem_e_tipo(path):
+    alvo=os.path.realpath(str(path)); melhor=("/", "")
+    try:
+        linhas=open("/proc/mounts",encoding="utf-8",errors="replace").read().splitlines()
+    except OSError:
+        linhas=[]
+    for ln in linhas:
+        q=ln.split()
+        if len(q)<3: continue
+        m=q[1].replace("\\040"," ")
+        if (alvo==m or alvo.startswith(m.rstrip("/")+"/")) and len(m)>len(melhor[0]):
+            melhor=(m,q[2])
+    return melhor
+
+def _disco_do_usuario(path):
+    """Disco montado do usuário fora da home: /mnt, /media ou /run/media/<user>,
+    sistema de arquivos real, alvo dele (UID), não compartilhado p/ escrita."""
+    real=os.path.realpath(str(path))
+    if _dentro_da_home(real): return False
+    if any(real==x or real.startswith(x+"/") for x in ("/usr","/etc","/var","/opt","/boot","/bin","/sbin","/lib","/lib64","/proc","/sys","/dev","/srv","/root")):
+        return False
+    partes=Path(real).parts
+    if len(partes)>=3 and partes[1]=="home" and real!=str(HOME) and not real.startswith(str(HOME)+"/"):
+        return False
+    mnt,tipo=_montagem_e_tipo(real)
+    if mnt=="/" or real==mnt: return False
+    if tipo not in {"ext4","ext3","ext2","btrfs","xfs","f2fs","ntfs","ntfs3","fuseblk","vfat","exfat","zfs","jfs"}:
+        return False
+    if not (mnt.startswith(("/mnt/","/media/")) or mnt.startswith("/run/media/")):
+        return False
+    try:
+        st=os.lstat(real); pai=os.stat(os.path.dirname(real))
+    except OSError:
+        return False
+    if st.st_uid!=UID or pai.st_uid!=UID: return False
+    if st.st_mode & 0o022: return False
+    return os.access(os.path.dirname(real),os.W_OK|os.X_OK)
+
+def _local_manual_permitido(path):
+    return bool(path) and (_dentro_da_home(path) or _disco_do_usuario(path))
+
+def _norm_nome(x):
+    return re.sub(r"[^a-z0-9]","",str(x).lower())
+
+def _pasta_propria_externa(real,app,ident):
+    if _dentro_da_home(real) or not _disco_do_usuario(real): return None
+    pasta=os.path.dirname(real); mnt,_=_montagem_e_tipo(real)
+    if pasta==mnt or not _disco_do_usuario(pasta): return None
+    nomes={_norm_nome(app.get("bin")),_norm_nome(app.get("name")),_norm_nome(ident[:-8] if ident.endswith(".desktop") else ident)}
+    if _norm_nome(os.path.basename(pasta)) in nomes: return pasta
+    marcadores=("pyproject.toml","package.json","Cargo.toml","go.mod","requirements.txt","venv",".git","src")
+    generico=os.path.basename(real).lower() in {"run.sh","start.sh","launch.sh","main.py","app.py","run","start"}
+    if generico and sum(os.path.lexists(os.path.join(pasta,m)) for m in marcadores)>=2:
+        return pasta
+    return None
+
+
 def _eh_script(caminho):
     try:
         with open(caminho, "rb") as f:
@@ -1932,8 +1989,8 @@ def pre_remover_manual(ident):
     if not alvo and app["shortcut"]:
         return {"ok": False, "error": "Não encontrei o programa deste atalho. Confira o atalho antes de apagar.",
                 "pasta": os.path.dirname(app["shortcut"])}
-    if not _dentro_da_home(alvo) or not _dentro_da_home(real):
-        return {"ok": False, "error": "O programa fica fora da sua pasta pessoal. Remova manualmente.",
+    if not _local_manual_permitido(alvo) or not _local_manual_permitido(real):
+        return {"ok": False, "error": "Este programa fica em local do sistema, de outro usuário ou compartilhado. Remova manualmente.",
                 "pasta": os.path.dirname(alvo)}
     if not os.path.lexists(alvo):
         return {"ok": False, "error": "Não encontrei o programa deste atalho. Confira o atalho antes de apagar.",
@@ -1945,7 +2002,7 @@ def pre_remover_manual(ident):
 
     def add(caminho, papel, marcado=True):
         caminho = os.path.abspath(caminho)
-        if caminho in vistos or not os.path.lexists(caminho) or not _dentro_da_home(caminho):
+        if caminho in vistos or not os.path.lexists(caminho) or not _local_manual_permitido(caminho):
             return
         if any(caminho.startswith(i["path"] + os.sep) for i in itens):
             return
@@ -1960,7 +2017,7 @@ def pre_remover_manual(ident):
             else os.lstat(caminho).st_blocks * 512
         itens.append({"path": caminho, "name": os.path.basename(caminho), "papel": papel, "size": tam, "marcado": marcado, "opcional": not marcado})
 
-    pasta = None if eh_script else _pasta_propria(real)
+    pasta = _pasta_propria_externa(real, app, ident) or (None if eh_script else _pasta_propria(real))
     raiz = pasta or real
     atalhos = []
     for origem, papel in ((".local/share/applications", "Atalho do menu"),
@@ -1983,7 +2040,11 @@ def pre_remover_manual(ident):
                              "Remova esse atalho primeiro ou remova manualmente, "
                              "para não quebrar o outro programa.",
                     "pasta": os.path.dirname(alvo)}
-    if eh_script and eh_link:
+    if pasta and not _dentro_da_home(pasta):
+        add(pasta, "Pasta do programa (fora da pasta pessoal)")
+        if not eh_link:
+            add(alvo, "Comando")
+    elif eh_script and eh_link:
         add(alvo, "Link do programa")
     elif eh_script:
         add(real, "Script do programa")
@@ -2008,10 +2069,14 @@ def pre_remover_manual(ident):
             if len(n) >= 4 and n.lower() in base_nomes and n not in ("applications", "autostart", "icons"):
                 add(HOME / base / n, rotulo, marcado=False)
     avisos = []
+    fora_home = any(not _dentro_da_home(i["path"]) for i in itens)
+    if fora_home:
+        avisos.append(f"Atenção: este programa fica fora da sua pasta pessoal, em {raiz}. "
+                      "Confira o caminho acima. Ele vai para a Lixeira do mesmo disco e dá para restaurar.")
     if eh_script and eh_link:
         avisos.append("O comando é um link para um script: só o link e o atalho acima vão para a "
                       "Lixeira; o script apontado por ele fica onde está.")
-    elif eh_script:
+    elif eh_script and not (pasta and not _dentro_da_home(pasta)):
         avisos.append("Este programa é um script: só o script e o atalho acima vão para a Lixeira. "
                       "Outros arquivos dele podem ficar no computador.")
         try:
@@ -2026,6 +2091,8 @@ def pre_remover_manual(ident):
         return {"ok": False, "aberto": True, "processos": _info_processos(pids),
                 "error": "O programa está aberto."}
     return {"ok": True, "items": itens, "avisos": avisos, "script": eh_script,
+            "fora_home": fora_home, "caminho_fora_home": raiz if fora_home else "",
+            "confirmacao_forte": fora_home,
             "size": sum(i["size"] for i in itens if i["marcado"])}
 
 
@@ -2069,9 +2136,9 @@ def fechar_manual(ident, forcar=False, espera=5.0):
         return {"ok": False, "error": "O Linux Clean Space não fecha a si mesmo."}
     alvo = app["path"]
     real = os.path.realpath(alvo) if alvo else ""
-    if not alvo or not _dentro_da_home(alvo) or not _dentro_da_home(real):
-        return {"ok": False, "error": "O programa fica fora da sua pasta pessoal."}
-    raiz = real if _eh_script(real) else (_pasta_propria(real) or real)
+    if not alvo or not _local_manual_permitido(alvo) or not _local_manual_permitido(real):
+        return {"ok": False, "error": "Este programa fica em local do sistema, de outro usuário ou compartilhado."}
+    raiz = _pasta_propria_externa(real, app, ident) or (real if _eh_script(real) else (_pasta_propria(real) or real))
     pids = []
     for pid in _processos_do_programa([raiz, alvo]):
         if pid <= 1 or pid in (os.getpid(), os.getppid()):
@@ -2199,11 +2266,13 @@ def abrir_app(kind, ident, inst=""):
         return _lancar_programa(cmd)
     return {"ok": False, "error": "Aplicativo desconhecido."}
 
-def remover_manual(ident, extras=()):
+def remover_manual(ident, extras=(), confirmou_fora_home=False):
     """Manda para a lixeira o que a prévia listou; opcionais só se pedidos."""
     pre = pre_remover_manual(ident)
     if not pre["ok"]:
         raise RuntimeError(pre["error"])
+    if pre.get("confirmacao_forte") and not confirmou_fora_home:
+        raise RuntimeError("Confirme que entendeu que o programa fica fora da sua pasta pessoal: " + pre.get("caminho_fora_home", ""))
     escolhidos = [i for i in pre["items"] if i["marcado"] or i["path"] in set(extras or ())]
     if DRY:
         return sum(i["size"] for i in escolhidos)
@@ -3266,7 +3335,7 @@ def desinstalar_app(corpo):
                 raise RuntimeError(msg + (" (" + ", ".join(deps[:8]) + ")" if deps else ""))
         liberado = pre["size"]
     elif tipo == "manual":
-        liberado = remover_manual(ident, corpo.get("extras"))
+        liberado = remover_manual(ident, corpo.get("extras"), bool(corpo.get("confirmou_fora_home")))
     elif tipo == "gamerunner":
         liberado = remover_gamerunner(ident)
     elif tipo == "flatpak":
@@ -7577,7 +7646,39 @@ def _distro_info():
         formato = "debian"
     else:
         formato = "outro"
-    return {"id": info.get("ID", ""), "nome": info.get("PRETTY_NAME", "Linux"), "formato": formato}
+    return {"id": info.get("ID", ""), "nome": info.get("PRETTY_NAME", "Linux"), "formato": formato, "logo": info.get("LOGO", "")}
+
+
+def _logo_sistema_path():
+    nome = (_distro_info().get("logo") or "").strip()
+    if not nome or "/" in nome or ".." in nome:
+        return None
+    for base in ("/usr/share/icons", "/usr/share/pixmaps",
+                 "/usr/share/icons/hicolor/scalable/apps",
+                 "/usr/share/icons/hicolor/256x256/apps",
+                 "/usr/share/icons/hicolor/128x128/apps"):
+        for ext in (".svg", ".png"):
+            cand = os.path.join(base, nome + ext)
+            if os.path.isfile(cand):
+                return cand
+    return None
+
+
+def sistema_info():
+    """Dados reais do sistema para o topo das Configurações."""
+    import platform
+    distro = _distro_info()
+    ambiente = (os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("DESKTOP_SESSION") or "").strip()
+    sessao = (os.environ.get("XDG_SESSION_TYPE") or "").strip()
+    if os.environ.get("APPIMAGE"):
+        formato = "AppImage"
+    elif os.path.realpath(__file__).startswith("/usr/"):
+        formato = "Pacote nativo"
+    else:
+        formato = "Código-fonte"
+    return {"ok": True, "distro": distro.get("nome") or "Linux",
+            "kernel": platform.release(), "ambiente": ambiente,
+            "sessao": sessao, "formato": formato, "versao": VERSAO, "logo": bool(_logo_sistema_path())}
 
 
 def dependencias_status():
@@ -7835,6 +7936,17 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/logo.svg":
             return self._send(200, LOGO_SVG.encode("utf-8"), "image/svg+xml",
                               extra={"Content-Security-Policy": "sandbox"})
+        if u.path == "/api/sistema/logo":
+            p = _logo_sistema_path()
+            if not p:
+                return self._send(404, {"error": "sem logo"})
+            try:
+                dados = open(p, "rb").read()
+            except OSError:
+                return self._send(404, {"error": "sem logo"})
+            ctype = "image/svg+xml" if p.endswith(".svg") else "image/png"
+            return self._send(200, dados, ctype,
+                              extra={"Content-Security-Policy": "sandbox"})
         if u.path == "/icon":
             p = caminho_icone(q.get("n", [""])[0])
             if not p:
@@ -7943,6 +8055,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, hd_smart_rapido(q.get("dev", [""])[0]))
             if u.path == "/api/deps/status":
                 return self._send(200, dependencias_status())
+            if u.path == "/api/sistema":
+                return self._send(200, sistema_info())
             if u.path == "/api/update/check":
                 return self._send(200, verificar_atualizacao(q.get("force", ["0"])[0] == "1"))
             if u.path == "/api/hd/parts":
@@ -9927,6 +10041,50 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .flab{font-size:10.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
 .fsum{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:12.5px;color:var(--mut);white-space:nowrap}
 .segctl .cnt{opacity:.55;margin-left:6px;font-size:10.5px;font-weight:500}
+.sysbar{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch;margin:2px 0 4px}
+.syscard{flex:1 1 420px;display:flex;gap:14px;align-items:center;background:radial-gradient(420px 160px at 8% 0%,color-mix(in srgb,var(--acc) 16%,transparent),transparent),var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 16px;box-shadow:var(--sh);animation:setin .45s ease both}
+.sysmeta{min-width:0;flex:1}.sysmeta .t{font-weight:700;font-size:15px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sysmeta .d{color:var(--mut);font-size:12.5px;margin-top:2px;line-height:1.45}
+.sysdot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 55%,transparent);animation:syspulse 2.2s infinite}
+.sysdot.warn{background:var(--mut)}
+.syslogo{width:58px;height:58px;flex:none;display:grid;place-items:center;border-radius:16px;background:radial-gradient(90% 90% at 30% 20%,color-mix(in srgb,#2dd4bf 18%,transparent),transparent),var(--card2);border:1px solid color-mix(in srgb,#2dd4bf 32%,var(--line));animation:syslogo-in .6s cubic-bezier(.2,1.4,.4,1) both}
+.syslogo img{width:42px;height:42px;object-fit:contain;filter:drop-shadow(0 4px 10px rgba(45,212,191,.35))}
+.syslogo svg{width:40px;height:40px;color:#2dd4bf}
+@keyframes syslogo-in{from{opacity:0;transform:scale(.8) rotate(-8deg)}to{opacity:1;transform:none}}
+.sysbars{display:grid;gap:7px;margin-top:9px;min-width:230px}
+.sysbar-row{display:grid;grid-template-columns:136px 1fr 92px;white-space:nowrap;gap:9px;align-items:center;font-size:12px;color:var(--mut)}
+.sysbar-row b{color:var(--fg);font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums}
+.sysbar-row small{color:var(--faint);font-weight:500}
+.systrack{height:7px;border-radius:99px;background:var(--card2);border:1px solid var(--line);overflow:hidden}
+.systrack i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#2dd4bf,var(--acc));animation:sysfill 1s .15s cubic-bezier(.2,.8,.2,1) forwards}
+.systrack i.risk{background:linear-gradient(90deg,#94a3b8,#cbd5e1)}
+@keyframes sysfill{to{width:var(--w)}}
+.sysdiscos{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.sysdisco{font-size:11px;font-weight:600;padding:2px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mut);background:var(--card2)}
+.sysdisco.risk{color:#fda4af;border-color:color-mix(in srgb,var(--err) 45%,var(--line));background:color-mix(in srgb,var(--err) 12%,var(--card))}
+.sysdisco.ok{color:#5eead4;border-color:color-mix(in srgb,#2dd4bf 40%,var(--line))}
+.setrail{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 2px;padding:10px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(120deg,color-mix(in srgb,var(--acc) 7%,transparent),transparent 55%),var(--card);box-shadow:var(--sh)}
+.setrail button{flex:1 1 118px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:11px 6px 9px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--mut);font:inherit;font-size:12px;font-weight:600;cursor:pointer;position:relative;animation:setin .4s ease both;transition:background .18s,color .18s,border-color .18s,transform .18s}
+.setrail button svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:transform .3s cubic-bezier(.2,1.4,.4,1)}
+.setrail button:hover{color:var(--fg);background:var(--hover);transform:translateY(-2px)}
+.setrail button:hover svg{transform:rotate(-7deg) scale(1.12)}
+.setrail button.on{color:var(--fg);background:color-mix(in srgb,var(--acc) 13%,var(--card));border-color:color-mix(in srgb,var(--acc) 42%,var(--line))}
+.setrail button.on::after{content:"";position:absolute;bottom:5px;width:5px;height:5px;border-radius:50%;background:#2dd4bf;box-shadow:0 0 8px #2dd4bf}
+.setrail button.on svg{color:#2dd4bf}
+.setic svg{width:17px;height:17px;fill:none;stroke:var(--acc);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:640px){.sysbar-row{grid-template-columns:96px 1fr 64px}.setrail button{flex-basis:30%}}
+@keyframes syspulse{70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes setin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.langslim{align-self:center;flex:0 1 300px;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;box-shadow:var(--sh);animation:setin .45s .05s ease both}
+.langslim .segctl button{padding:4px 10px;font-size:12.5px}
+.setsearch{width:100%;box-sizing:border-box;margin:10px 0 2px;padding:9px 12px;border-radius:10px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:inherit;font-size:13.5px}
+h3.setfold-h{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+h3.setfold-h button{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;flex:1}
+h3.setfold-h .chev{transition:transform .25s ease;font-size:11px;color:var(--mut)}
+h3.setfold-h.closed .chev{transform:rotate(-90deg)}
+.setfold-body{animation:setin .3s ease both}
+.setfold-body.closed{display:none}
+@media(prefers-reduced-motion:reduce){.syscard,.langslim,.setfold-body{animation:none}.sysdot{animation:none}h3.setfold-h .chev{transition:none}}
 .segpair{display:inline-flex;align-items:center;border-radius:7px}
 .segpair.on{background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.12)}
 .segpair>button{padding-right:3px}
@@ -11260,6 +11418,8 @@ Object.assign(I18N_ES,{
 "Analise o local escolhido para encontrar pastas grandes, arquivos antigos, tipos de arquivo, duplicados e lixo esquecido. Nada é apagado nesta etapa.":"Analiza el lugar elegido para encontrar carpetas grandes, archivos antiguos, tipos de archivo, duplicados y basura olvidada. Nada se borra en este paso.",
 "Minha pasta pessoal":"Mi carpeta personal","(mais demorado)":"(tarda más)","Última verificação:":"Último análisis:","hoje":"hoy","arquivos":"archivos","Estimativa desta vez:":"Estimación esta vez:","alguns segundos":"unos segundos","~alguns segundos":"~unos segundos"
 });
+Object.assign(I18N,{"Pasta do programa (fora da pasta pessoal)":"Program folder (outside your home folder)","Entendi: o programa fica fora da minha pasta pessoal, em":"I understand: the program is outside my home folder, at",", e vai para a Lixeira do mesmo disco.":", and it goes to the Trash on the same disk."});
+Object.assign(I18N_ES,{"Pasta do programa (fora da pasta pessoal)":"Carpeta del programa (fuera de tu carpeta personal)","Entendi: o programa fica fora da minha pasta pessoal, em":"Entendido: el programa está fuera de mi carpeta personal, en",", e vai para a Lixeira do mesmo disco.":", y va a la Papelera del mismo disco."});
 Object.assign(I18N,{"aplicativos":"apps","no total":"in total","Sistema/deps/runtimes":"System/deps/runtimes","Aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.":"Main applications (pacman + Flatpak + manually installed). Tab totals are views of the same set and do not add up.","Aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"Flatpak apps and runtimes. Shared runtimes are listed once.","Bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"pacman libraries and dependencies (also included in Packages).","Todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"All pacman packages (apps + dependencies; does not add to Apps)."});
 Object.assign(I18N_ES,{"aplicativos":"aplicaciones","no total":"en total","Sistema/deps/runtimes":"Sistema/deps/runtimes","Aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.":"Aplicaciones principales (pacman + Flatpak + instaladas manualmente). Los totales de las pestañas son vistas del mismo conjunto y no se suman.","Aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"Aplicaciones y runtimes Flatpak. Los runtimes compartidos se listan una vez.","Bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"Bibliotecas y dependencias de pacman (incluidas también en Paquetes).","Todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"Todos los paquetes de pacman (aplicaciones + dependencias; no se suma con Aplicaciones)."});
 Object.assign(I18N,{"Buscar aplicativo...":"Search app...","sem uso":"unused","Manuais":"Manual","Agrupar por origem":"Group by origin","Nenhum aplicativo encontrado":"No apps found","Tente outro termo ou limpe os filtros para ver tudo de novo.":"Try another term or clear the filters to see everything again.","Filtros de texto na busca: tamanho:>100mb · origem:sistema · usado-por:nome · estado:orfao":"Text filters in search: tamanho:>100mb · origem:sistema · usado-por:name · estado:orfao","apps sem registro de uso. Não prova que sejam inúteis.":"apps with no use recorded. That does not prove they are useless."});
@@ -11462,8 +11622,8 @@ Object.assign(I18N,{"Kernels antigos":"Old kernels","Mantém o kernel em uso e u
 Object.assign(I18N_ES,{"Kernels antigos":"Kernels antiguos","Mantém o kernel em uso e um reserva; só oferece os extras além de 2":"Mantiene el kernel en uso y uno de reserva; solo ofrece los extras más allá de 2","Snapshots antigos do sistema":"Snapshots antiguos del sistema","Pontos de restauração do Snapper; mantém os 2 mais recentes":"Puntos de restauración de Snapper; mantiene los 2 más recientes","Cache do Bun":"Caché de Bun","Pacotes baixados; o Bun baixa de novo se precisar":"Paquetes descargados; Bun los descarga de nuevo si hace falta"});
 I18N_RE.push([/^Imagens paradas \((.+)\)$/,(m,a)=>"Unused images ("+a+")"]);
 I18N_RE_ES.push([/^Imagens paradas \((.+)\)$/,(m,a)=>"Imágenes sin uso ("+a+")"]);
-Object.assign(I18N,{"Desfazer esta limpeza":"Undo this cleanup","Desfazer":"Undo","Esta limpeza já foi desfeita":"This cleanup was already undone","Restaurar os itens desta limpeza?":"Restore the items from this cleanup?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"They return from the trash to their original place. If something is already there, that item stays in the trash.","Itens restaurados":"Items restored","Segure para esvaziar tudo":"Hold to empty everything","Digite ESVAZIAR para liberar o botão":"Type ESVAZIAR to enable the button","Maiores itens":"Largest items","Mais recentes":"Most recent","Parecem perfil de app":"Look like app profiles","Confira: pode ter login, extensões ou dados do app.":"Check: may contain logins, extensions or app data.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"I backed up what matters on this partition (or there is nothing important on it)","Prévia da partição":"Partition preview","Rótulo":"Label","Sem rótulo":"No label","Montagem":"Mount point","Não montada":"Not mounted","Pastas principais":"Main folders","Nenhuma pasta visível (ou partição não montada)":"No visible folders (or partition not mounted)","Espaço livre":"Free space","Tamanho":"Size","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"I understand: there is an app profile in this cleanup and only real cache will be cleaned; the profile stays.","Aguardando a prévia para conferir perfil...":"Waiting for the preview to check for profiles...","Cópia que fica":"Copy that stays","Vai para a lixeira":"Goes to the trash","Apagar esta cópia":"Delete this copy","Pasta":"Folder","Caminho completo":"Full path","Comparar cópias lado a lado":"Compare copies side by side","modificado":"modified","Dependências de jogos":"Gaming deps","Protegidos":"Protected","Ver protegidos":"View protected","Itens protegidos":"Protected items","Caches e pastas protegidas":"Protected caches & folders","Aplicativos protegidos":"Protected apps","Pacotes protegidos":"Protected packages","Downloads incompletos":"Incomplete downloads","Download incompleto":"Incomplete download","Protons e runners":"Protons & runners","Bibliotecas e sistema":"Libraries & system","Incluir dados, caches e runners do aplicativo":"Include app data, caches & runners","Verificar atualizações":"Check for updates","Ver histórico ▾":"View history ▾","Recolher ▴":"Collapse ▴","Ver lista ▾":"Show list ▾","Ocultar lista ▴":"Hide list ▴","Exportar auditoria (.md)":"Export audit log (.md)","Desfazer lote":"Undo batch","Versão mais antiga":"Older version","Duplicado":"Duplicate","Nenhuma garrafa criada":"No bottles created","Nenhuma garrafa usa":"No bottle uses it","Nenhum jogo configurado":"No games configured","Nenhum jogo usa":"No game uses it","Padrão da Steam":"Steam default","Histórico e auditoria local":"Local history & audit","Atualizar":"Refresh","Simular":"Simulate","Selecionar sem uso":"Select unused","Remover selecionados":"Remove selected","Vão para a Lixeira (restauráveis)":"Moving to Trash (restorable)","Desinstalar pelo sistema":"System uninstall","Recolher cópias ▴":"Collapse copies ▴","Normal":"Normal","Morno":"Warm","Quente":"Hot","Uso leve":"Light use","Uso moderado":"Moderate use","Uso prolongado":"Extended use","Sem falhas":"No failures"});
-Object.assign(I18N_ES,{"Desfazer esta limpeza":"Deshacer esta limpieza","Desfazer":"Deshacer","Esta limpeza já foi desfeita":"Esta limpieza ya fue deshecha","Restaurar os itens desta limpeza?":"¿Restaurar los elementos de esta limpieza?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"Vuelven de la papelera a su lugar original. Si ya hay algo allí, ese elemento se queda en la papelera.","Itens restaurados":"Elementos restaurados","Segure para esvaziar tudo":"Mantén presionado para vaciar todo","Digite ESVAZIAR para liberar o botão":"Escribe ESVAZIAR para habilitar el botón","Maiores itens":"Elementos más grandes","Mais recentes":"Más recientes","Parecem perfil de app":"Parecen perfiles de app","Confira: pode ter login, extensões ou dados do app.":"Revisa: puede tener inicios de sesión, extensiones o datos de la app.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"Ya hice copia de lo importante en esta partición (o no hay nada importante en ella)","Prévia da partição":"Vista previa de la partición","Rótulo":"Etiqueta","Sem rótulo":"Sin etiqueta","Montagem":"Punto de montaje","Não montada":"No montada","Pastas principais":"Carpetas principales","Nenhuma pasta visível (ou partição não montada)":"Ninguna carpeta visible (o partición no montada)","Espaço livre":"Espacio libre","Tamanho":"Tamaño","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"Entendido: hay un perfil de app en esta limpieza y solo se limpiará la caché real; el perfil se queda.","Aguardando a prévia para conferir perfil...":"Esperando la vista previa para revisar perfiles...","Cópia que fica":"Copia que se queda","Vai para a lixeira":"Va a la papelera","Apagar esta cópia":"Borrar esta copia","Pasta":"Carpeta","Caminho completo":"Ruta completa","Comparar cópias lado a lado":"Comparar copias lado a lado","modificado":"modificado","Dependências de jogos":"Deps. de juegos","Protegidos":"Protegidos","Ver protegidos":"Ver protegidos","Itens protegidos":"Elementos protegidos","Caches e pastas protegidas":"Cachés y carpetas protegidas","Aplicativos protegidos":"Aplicaciones protegidas","Pacotes protegidos":"Paquetes protegidos","Downloads incompletos":"Descargas incompletas","Download incompleto":"Descarga incompleta","Protons e runners":"Protons y runners","Bibliotecas e sistema":"Bibliotecas y sistema","Incluir dados, caches e runners do aplicativo":"Incluir datos, cachés y runners de la app","Verificar atualizações":"Buscar actualizaciones","Ver histórico ▾":"Ver historial ▾","Recolher ▴":"Contraer ▴","Ver lista ▾":"Ver lista ▾","Ocultar lista ▴":"Ocultar lista ▴","Exportar auditoria (.md)":"Exportar auditoría (.md)","Desfazer lote":"Deshacer lote","Versão mais antiga":"Versión más antigua","Duplicado":"Duplicado","Nenhuma garrafa criada":"Sin botellas creadas","Nenhuma garrafa usa":"Ninguna botella lo usa","Nenhum jogo configurado":"Sin juegos configurados","Nenhum jogo usa":"Ningún juego lo usa","Padrão da Steam":"Predeterminado de Steam","Histórico e auditoria local":"Historial y auditoría local","Atualizar":"Actualizar","Simular":"Simular","Selecionar sem uso":"Seleccionar sin uso","Remover selecionados":"Eliminar seleccionados","Vão para a Lixeira (restauráveis)":"Van a la Papelera (restaurables)","Desinstalar pelo sistema":"Desinstalar por el sistema","Recolher cópias ▴":"Contraer copias ▴","Normal":"Normal","Morno":"Tibio","Quente":"Caliente","Uso leve":"Uso ligero","Uso moderado":"Uso moderado","Uso prolongado":"Uso prolongado","Sem falhas":"Sin fallos"});
+Object.assign(I18N,{"Desfazer esta limpeza":"Undo this cleanup","Desfazer":"Undo","Esta limpeza já foi desfeita":"This cleanup was already undone","Restaurar os itens desta limpeza?":"Restore the items from this cleanup?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"They return from the trash to their original place. If something is already there, that item stays in the trash.","Itens restaurados":"Items restored","Segure para esvaziar tudo":"Hold to empty everything","Digite ESVAZIAR para liberar o botão":"Type ESVAZIAR to enable the button","Maiores itens":"Largest items","Mais recentes":"Most recent","Parecem perfil de app":"Look like app profiles","Confira: pode ter login, extensões ou dados do app.":"Check: may contain logins, extensions or app data.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"I backed up what matters on this partition (or there is nothing important on it)","Prévia da partição":"Partition preview","Rótulo":"Label","Sem rótulo":"No label","Montagem":"Mount point","Não montada":"Not mounted","Pastas principais":"Main folders","Nenhuma pasta visível (ou partição não montada)":"No visible folders (or partition not mounted)","Espaço livre":"Free space","Tamanho":"Size","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"I understand: there is an app profile in this cleanup and only real cache will be cleaned; the profile stays.","Aguardando a prévia para conferir perfil...":"Waiting for the preview to check for profiles...","Cópia que fica":"Copy that stays","Vai para a lixeira":"Goes to the trash","Apagar esta cópia":"Delete this copy","Pasta":"Folder","Caminho completo":"Full path","Comparar cópias lado a lado":"Compare copies side by side","modificado":"modified","Dependências de jogos":"Gaming deps","Protegidos":"Protected","Ver protegidos":"View protected","Itens protegidos":"Protected items","Caches e pastas protegidas":"Protected caches & folders","Aplicativos protegidos":"Protected apps","Pacotes protegidos":"Protected packages","Downloads incompletos":"Incomplete downloads","Download incompleto":"Incomplete download","Protons e runners":"Protons & runners","Bibliotecas e sistema":"Libraries & system","Incluir dados, caches e runners do aplicativo":"Include app data, caches & runners","Verificar atualizações":"Check for updates","Ver histórico ▾":"View history ▾","Recolher ▴":"Collapse ▴","Ver lista ▾":"Show list ▾","Ocultar lista ▴":"Hide list ▴","Exportar auditoria (.md)":"Export audit log (.md)","Desfazer lote":"Undo batch","Versão mais antiga":"Older version","Duplicado":"Duplicate","Nenhuma garrafa criada":"No bottles created","Nenhuma garrafa usa":"No bottle uses it","Nenhum jogo configurado":"No games configured","Nenhum jogo usa":"No game uses it","Padrão da Steam":"Steam default","Histórico e auditoria local":"Local history & audit","Atualizar":"Refresh","Simular":"Simulate","Selecionar sem uso":"Select unused","Remover selecionados":"Remove selected","Vão para a Lixeira (restauráveis)":"Moving to Trash (restorable)","Desinstalar pelo sistema":"System uninstall","Recolher cópias ▴":"Collapse copies ▴","Normal":"Normal","Morno":"Warm","Quente":"Hot","Uso leve":"Light use","Uso moderado":"Moderate use","Uso prolongado":"Extended use","Sem falhas":"No failures","Passe o mouse para pausar a órbita e toque em um planeta para ver o detalhe.":"Hover to pause the orbit and click a planet to view details.","Buscar nas configurações…":"Search settings…","Buscar nas configurações":"Search settings","Tema":"Theme","Tema da interface":"Interface theme","Escuro":"Dark","Claro":"Light","Busca rápida":"Quick search","Buscar tela, aplicativo, Proton, categoria de limpeza...":"Search screen, app, Proton, cleanup category...","Nada encontrado.":"Nothing found.","Abrir Celular ›":"Open Phone ›","Abrir Integridade do disco ›":"Open Disk Health ›","Abrir Aplicativos ›":"Open Apps ›","Abrir Visão geral ›":"Open Overview ›","Ir para o final":"Scroll to bottom","Movendo para a lixeira…":"Moving to trash…","Restaurando itens…":"Restoring items…","Esvaziando selecionados…":"Emptying selected…","Esvaziando toda a lixeira…":"Emptying entire trash…","Jogo desinstalado":"Uninstalled game","Steam · Prefixo órfão":"Steam · Orphan prefix","Incluir dados, caches e runners dos aplicativos":"Include app data, caches & runners","Protons e runners removidos vão para a Lixeira.":"Removed Protons and runners go to Trash.","Buscar":"Search","Tela":"Screen","Ação":"Action","Limpeza":"Cleanup","Aplicativo":"App","Discos":"Disks","funcionando":"working","com defeito":"faulty","Falta instalar":"Not installed","usado":"used","livre":"free","Interno":"Internal","Sistema/Outros":"System/Other"});
+Object.assign(I18N_ES,{"Desfazer esta limpeza":"Deshacer esta limpieza","Desfazer":"Deshacer","Esta limpeza já foi desfeita":"Esta limpieza ya fue deshecha","Restaurar os itens desta limpeza?":"¿Restaurar los elementos de esta limpieza?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"Vuelven de la papelera a su lugar original. Si ya hay algo allí, ese elemento se queda en la papelera.","Itens restaurados":"Elementos restaurados","Segure para esvaziar tudo":"Mantén presionado para vaciar todo","Digite ESVAZIAR para liberar o botão":"Escribe ESVAZIAR para habilitar el botón","Maiores itens":"Elementos más grandes","Mais recentes":"Más recientes","Parecem perfil de app":"Parecen perfiles de app","Confira: pode ter login, extensões ou dados do app.":"Revisa: puede tener inicios de sesión, extensiones o datos de la app.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"Ya hice copia de lo importante en esta partición (o no hay nada importante en ella)","Prévia da partição":"Vista previa de la partición","Rótulo":"Etiqueta","Sem rótulo":"Sin etiqueta","Montagem":"Punto de montaje","Não montada":"No montada","Pastas principais":"Carpetas principales","Nenhuma pasta visível (ou partição não montada)":"Ninguna carpeta visible (o partición no montada)","Espaço livre":"Espacio libre","Tamanho":"Tamaño","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"Entendido: hay un perfil de app en esta limpieza y solo se limpiará la caché real; el perfil se queda.","Aguardando a prévia para conferir perfil...":"Esperando la vista previa para revisar perfiles...","Cópia que fica":"Copia que se queda","Vai para a lixeira":"Va a la papelera","Apagar esta cópia":"Borrar esta copia","Pasta":"Carpeta","Caminho completo":"Ruta completa","Comparar cópias lado a lado":"Comparar copias lado a lado","modificado":"modificado","Dependências de jogos":"Deps. de juegos","Protegidos":"Protegidos","Ver protegidos":"Ver protegidos","Itens protegidos":"Elementos protegidos","Caches e pastas protegidas":"Cachés y carpetas protegidas","Aplicativos protegidos":"Aplicaciones protegidas","Pacotes protegidos":"Paquetes protegidos","Downloads incompletos":"Descargas incompletas","Download incompleto":"Descarga incompleta","Protons e runners":"Protons y runners","Bibliotecas e sistema":"Bibliotecas y sistema","Incluir dados, caches e runners do aplicativo":"Incluir datos, cachés y runners de la app","Verificar atualizações":"Buscar actualizaciones","Ver histórico ▾":"Ver historial ▾","Recolher ▴":"Contraer ▴","Ver lista ▾":"Ver lista ▾","Ocultar lista ▴":"Ocultar lista ▴","Exportar auditoria (.md)":"Exportar auditoría (.md)","Desfazer lote":"Deshacer lote","Versão mais antiga":"Versión más antigua","Duplicado":"Duplicado","Nenhuma garrafa criada":"Sin botellas creadas","Nenhuma garrafa usa":"Ninguna botella lo usa","Nenhum jogo configurado":"Sin juegos configurados","Nenhum jogo usa":"Ningún juego lo usa","Padrão da Steam":"Predeterminado de Steam","Histórico e auditoria local":"Historial y auditoría local","Atualizar":"Actualizar","Simular":"Simular","Selecionar sem uso":"Seleccionar sin uso","Remover selecionados":"Eliminar seleccionados","Vão para a Lixeira (restauráveis)":"Van a la Papelera (restaurables)","Desinstalar pelo sistema":"Desinstalar por el sistema","Recolher cópias ▴":"Contraer copias ▴","Normal":"Normal","Morno":"Tibio","Quente":"Caliente","Uso leve":"Uso ligero","Uso moderado":"Uso moderado","Uso prolongado":"Uso prolongado","Sem falhas":"Sin fallos","Passe o mouse para pausar a órbita e toque em um planeta para ver o detalhe.":"Pasa el ratón para pausar la órbita y toca un planeta para ver el detalle.","Buscar nas configurações…":"Buscar en la configuración…","Buscar nas configurações":"Buscar en la configuración","Tema":"Tema","Tema da interface":"Tema de la interfaz","Escuro":"Oscuro","Claro":"Claro","Busca rápida":"Búsqueda rápida","Buscar tela, aplicativo, Proton, categoria de limpeza...":"Buscar pantalla, app, Proton, categoría de limpieza...","Nada encontrado.":"No se encontró nada.","Abrir Celular ›":"Abrir Teléfono ›","Abrir Integridade do disco ›":"Abrir Salud del disco ›","Abrir Aplicativos ›":"Abrir Aplicaciones ›","Abrir Visão geral ›":"Abrir Vista general ›","Ir para o final":"Ir al final","Movendo para a lixeira…":"Moviendo a la papelera…","Restaurando itens…":"Restaurando elementos…","Esvaziando selecionados…":"Vaciando seleccionados…","Esvaziando toda a lixeira…":"Vaciando toda la papelera…","Jogo desinstalado":"Juego desinstalado","Steam · Prefixo órfão":"Steam · Prefijo huérfano","Incluir dados, caches e runners dos aplicativos":"Incluir datos, cachés y runners de las apps","Protons e runners removidos vão para a Lixeira.":"Los Protons y runners eliminados van a la Papelera.","Buscar":"Buscar","Tela":"Pantalla","Ação":"Acción","Limpeza":"Limpieza","Aplicativo":"Aplicación","Discos":"Discos","funcionando":"funcionando","com defeito":"con fallo","Falta instalar":"Falta instalar","usado":"usado","livre":"libre","Interno":"Interno","Sistema/Outros":"Sistema/Otros"});
 I18N_RE.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" item(s) still in the trash"]);
 I18N_RE_ES.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" elemento(s) aún en la papelera"]);
 
@@ -12073,7 +12233,7 @@ function unModal(){
   }
   else if(u.state==="ready"&&r.kind==="manual"){
     const sel=u.extras||[],tot=u.items.reduce((a,i)=>a+(i.marcado||sel.includes(i.path)?i.size:0),0);
-    h=`<div class="un-wrap">${unHead(r,u.script?"Script · Vai para a Lixeira":"Vai para a Lixeira")}<ul class="un-list">${u.items.map((i,j)=>`<li><label class="chk"><input type="checkbox" data-a="unextra" data-v="${j}" ${i.marcado||sel.includes(i.path)?"checked":""} ${i.opcional?"":"disabled"}> <span><span class="nm">${esc(i.papel)}</span><small style="word-break:break-all">${esc(i.path)}</small></span></label><em>${fmt(i.size)}</em></li>`).join("")}</ul>${(u.avisos||[]).map(a=>`<div class="warnbox mt10">${esc(a)}</div>`).join("")}<div class="tip mt10">Confira a lista. Dá para restaurar na Lixeira; o espaço só é liberado quando ela for esvaziada.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmuninstall">Mover ${fmt(tot)} para a Lixeira</button></div></div>`;
+    h=`<div class="un-wrap">${unHead(r,u.script?"Script · Vai para a Lixeira":"Vai para a Lixeira")}<ul class="un-list">${u.items.map((i,j)=>`<li><label class="chk"><input type="checkbox" data-a="unextra" data-v="${j}" ${i.marcado||sel.includes(i.path)?"checked":""} ${i.opcional?"":"disabled"}> <span><span class="nm">${esc(i.papel)}</span><small style="word-break:break-all">${esc(i.path)}</small></span></label><em>${fmt(i.size)}</em></li>`).join("")}</ul>${(u.avisos||[]).map(a=>`<div class="warnbox mt10">${esc(a)}</div>`).join("")}${u.fora_home?`<label class="chk mt10"><input type="checkbox" data-a="unfora" ${u.confirmouFora?"checked":""}> <span>Entendi: o programa fica fora da minha pasta pessoal, em <code style="word-break:break-all">${esc(u.caminho_fora_home||"")}</code>, e vai para a Lixeira do mesmo disco.</span></label>`:""}<div class="tip mt10">Confira a lista. Dá para restaurar na Lixeira; o espaço só é liberado quando ela for esvaziada.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmuninstall" ${u.fora_home&&!u.confirmouFora?"disabled":""}>Mover ${fmt(tot)} para a Lixeira</button></div></div>`;
   }
   else if(u.state==="ready"&&(r.kind==="orfaos"||r.kind==="opcionais")){
     const titulo=r.kind==="orfaos"?`Remover ${u.pkgs.length} dependências órfãs?`:`Remover ${u.pkgs.length} ${u.pkgs.length===1?"pacote opcional":"pacotes opcionais"}?`;
@@ -12161,7 +12321,7 @@ async function runUninstall(){
   const u=S.un;if(!u||u.state!=="ready")return;const r=u.r;
   if(r.kind==="pacman"&&!(await pedirSenha())){unModal();return}
   S.un=Object.assign({},u,{state:"running"});unModal();
-  try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",extras:u.extras||[],com_deps:(u.choice||"com")==="com",remove_data:!!u.removeData});
+  try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",extras:u.extras||[],confirmou_fora_home:!!u.confirmouFora,com_deps:(u.choice||"com")==="com",remove_data:!!u.removeData});
     S.un=x.ok?Object.assign({},u,{state:"done",freed:x.freed}):Object.assign({},u,{state:"error",error:x.error});
   }catch(e){S.un=Object.assign({},u,{state:"error",error:String(e)})}
   unModal();
@@ -12912,10 +13072,84 @@ function dupSelect(keepOldest){
   renderScan();
 }
 
+function sistemaHtml(){
+  const si=S.sistema,dp=S.deps;
+  const logoFallback=`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true"><path d="M38 14a16 16 0 1 0 0 20"/><path d="M31 24h9" stroke-width="4"/></svg>`;
+  if(!si)return `<div class="syscard"><div class="syslogo">${logoFallback}</div><div class="sysmeta"><div class="t">Sistema</div><div class="d">Verificando o sistema e a integridade…</div></div></div>`;
+  const itens=(dp&&dp.itens)||[],okN=itens.filter(i=>i.ok).length,tot=itens.length;
+  const ess=itens.filter(i=>!i.opcional),essOk=ess.filter(i=>i.ok).length;
+  const soPct=ess.length?Math.round(essOk/ess.length*100):0;
+  const appPct=tot?Math.round(okN/tot*100):0;
+  const discos=S._sysDiscos||[];
+  let risco=0,atencao=0,verificados=0;const problemas=[];
+  discos.forEach(d=>{const cs=Object.values(d.ultima||{}).filter(Boolean);if(cs.length)verificados++;
+    const bad=Math.max(0,...cs.map(c=>c.bad||0));
+    if(cs.some(c=>c.nivel==="risco")||bad>0){risco++;problemas.push({d,bad})}
+    else if(cs.some(c=>c.nivel==="atencao"))atencao++});
+  const falta=dp?dp.faltam:0;
+  const atencaoGeral=!!(falta||risco||atencao);
+  const discoTxt=!discos.length?"verificando…":risco?`${risco} com defeito`:atencao?`atenção em ${atencao}`:verificados?`sem alerta · ${verificados}/${discos.length} verificados`:`${discos.length} · sem verificação recente`;
+  const discoPct=discos.length?Math.round((discos.length-risco-atencao)/discos.length*100):0;
+  return `<div class="syscard"><div class="syslogo">${si.logo?`<img src="/api/sistema/logo" alt="">`:logoFallback}</div>
+  <div class="sysmeta"><div class="t"><span class="sysdot${atencaoGeral?" warn":""}"></span>${esc(si.distro)} <span class="badge">v${esc(si.versao)}</span></div>
+  <div class="d">Kernel ${esc(si.kernel)}${si.ambiente?" · "+esc(si.ambiente):""}${si.sessao?" ("+esc(si.sessao)+")":""} · ${esc(si.formato)}</div>
+  <div class="sysbars">
+    <div class="sysbar-row"><span>${esc(si.distro)} funcionando</span><span class="systrack"><i style="--w:${soPct}%"></i></span><b>${soPct}%</b></div>
+    <div class="sysbar-row"><span>Aplicativo</span><span class="systrack"><i style="--w:${appPct}%"></i></span><b>${appPct}% <small>${tot?okN+"/"+tot:"—"}</small></b></div>
+    <div class="sysbar-row"><span>Discos</span><span class="systrack"><i class="${risco?"risk":""}" style="--w:${discoPct}%"></i></span><b>${esc(discoTxt)}</b></div>
+  </div>
+  ${problemas.map(x=>`<div class="d" style="margin-top:8px">O ${esc(x.d.tipo||"disco")} ${esc(x.d.modelo||x.d.nome||"")} (${esc(x.d.nome||"")}) tem ${num(x.bad)} pedacinhos defeituosos e o autodiagnóstico dele reprovou. Não é o disco do sistema. Se tiver algo importante nele, vale copiar para outro lugar, com calma.</div>`).join("")}
+  <div class="sysdiscos"><span class="sysdisco ${atencaoGeral?"":"ok"}">${atencaoGeral?"Vale ficar de olho":"Funcionando corretamente"}</span>${falta?`<span class="sysdisco">Falta${falta>1?"m":""} ${falta} peça${falta>1?"s":""} do sistema</span>`:""}</div></div></div>`;
+}
+async function loadSistema(){
+  if(S._sistemaLoading)return;S._sistemaLoading=true;
+  try{const [si,dp,hd]=await Promise.all([api("/api/sistema"),api("/api/deps/status"),api("/api/hd/disks").catch(()=>({disks:[]}))]);
+    S.sistema=si;S.deps=dp;S._sysDiscos=hd.disks||[];
+  }catch(e){S.sistema={distro:"Linux",kernel:"—",ambiente:"",sessao:"",formato:"—",versao:VERSAO}}
+  S._sistemaLoading=false;
+  if(S.view==="settings")renderSettings();
+}
+function settingsFold(){
+  const app=$("#app");if(!app)return;
+  if(!S.setSec)S.setSec="Aplicativos";
+  const q=(S.setQ||"").trim().toLowerCase();
+  [...app.querySelectorAll("h3")].forEach(h=>{
+    const nome=h.textContent.trim();
+    if(nome==="Segundo plano, análises e atualizações")return;
+    const body=document.createElement("div");body.className="setfold-body";body.dataset.fold=nome;
+    let n=h.nextSibling;const nodes=[];
+    while(n&&!(n.nodeType===1&&n.tagName==="H3")){nodes.push(n);n=n.nextSibling}
+    if(!nodes.length)return;
+    h.after(body);nodes.forEach(x=>body.appendChild(x));
+    let show=q?true:nome===S.setSec;
+    if(q){const hit=(nome+" "+body.textContent).toLowerCase().includes(q);show=hit}
+    h.classList.add("setfold-h");
+    if(!show){h.style.display="none";body.classList.add("closed")}
+    h.innerHTML=`<button type="button" data-a="setsec" data-v="${esc(nome)}" aria-expanded="${show}"><span class="chev">▾</span>${esc(nome)}</button>`;
+    h.dataset.fold=nome;
+  });
+}
+const SET_SYMBOLS={
+  sino:'<path d="M12 4a6 6 0 0 1 6 6c0 4 1.5 5.5 2.5 6.5h-17C4.5 15.5 6 14 6 10a6 6 0 0 1 6-6Z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/><circle cx="18.5" cy="5.5" r="1.6"/>',
+  relogio:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/><path d="M5 3.5 3.5 5M19 3.5 20.5 5"/>',
+  grade:'<circle cx="7" cy="7" r="2.6"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.6"/><path d="M4.5 15.5h6v6h-6z"/><circle cx="16.5" cy="16.5" r="3"/>',
+  escudo:'<path d="M12 3.5 19 6v6c0 4.5-3 7-7 8.5C8 19 5 16.5 5 12V6Z"/><path d="m9 11.5 2.2 2.2L15.5 9.5"/>',
+  orbita:'<circle cx="12" cy="12" r="3.2"/><ellipse cx="12" cy="12" rx="9" ry="4.2" transform="rotate(-24 12 12)"/><circle cx="19.5" cy="7.5" r="1.5"/>',
+  arquivo:'<path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h4l2 2.5h5A2.5 2.5 0 0 1 20 11v6.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5Z"/><path d="M4 12c2.7 1.4 5.3-1.4 8 0s5.3 1.4 8 0"/>',
+  saida:'<path d="M5 6.5h14M7 6.5l1 13h8l1-13"/><path d="M10 6.5V4h4v2.5M10.5 11v5M13.5 11v5"/>',
+  info:'<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/>'};
+function setSymbol(id){return `<svg viewBox="0 0 24 24" aria-hidden="true">${SET_SYMBOLS[id]||SET_SYMBOLS.info}</svg>`}
+const SET_SECOES=[["Aplicativos","grade"],["Proteções pessoais","escudo"],["Deixar tudo funcionando","orbita"],["Dados","arquivo"],["Desinstalar","saida"],["Sobre","info"]];
+function setRailHtml(){
+  const atual=S.setSec||"Aplicativos";
+  return `<nav class="setrail" aria-label="Seções das configurações">${SET_SECOES.map((x,i)=>`<button type="button" data-a="setsec" data-v="${esc(x[0])}" class="${atual===x[0]?"on":""}" aria-pressed="${atual===x[0]}" style="animation-delay:${i*45}ms">${setSymbol(x[1])}<span>${esc(x[0])}</span></button>`).join("")}</nav>`;
+}
 function renderSettings(){syncSide();
   let h=`<div class="crumb"><span>Sistema</span><i>›</i>Configurações</div>`;
+  if(!S.sistema)loadSistema();
   const thPref=themePref();
-  h+=`<h3>Aparência e idioma</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🌐</span><span class="nm" style="font-size:14.5px;font-weight:600">Idioma</span></span><div class="segctl" role="group" aria-label="Idioma">${[["pt","🇧🇷 PT"],["en","🇺🇸 EN"],["es","🇪🇸 ES"]].map(x=>`<button type="button" data-a="langset" data-v="${x[0]}" class="${langPref()===x[0]?"on":""}" aria-pressed="${langPref()===x[0]}" style="font-size:15px;padding:7px 16px">${x[1]}</button>`).join("")}</div></div><div class="desc" style="margin-top:6px">Português é o padrão. English e Español traduzem a interface na hora e a escolha fica salva para a próxima abertura.</div><div class="top" style="align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><span class="sethead"><span class="setic">🎨</span><span class="nm" style="font-size:14.5px;font-weight:600">Tema da interface</span></span><div class="segctl" role="group" aria-label="Tema da interface">${[["dark","Escuro"],["light","Claro"],["system","Sistema"]].map(x=>`<button type="button" data-a="themeset" data-v="${x[0]}" class="${thPref===x[0]?"on":""}" aria-pressed="${thPref===x[0]}">${x[1]}</button>`).join("")}</div></div><div class="desc" style="margin-top:6px">Escuro é o padrão. Você pode alternar para Claro ou seguir automaticamente o tema do sistema.</div></div>`;
+  h+=`<div class="sysbar">${sistemaHtml()}<div class="langslim"><span class="nm" style="font-size:13.5px;font-weight:600">Idioma</span><div class="segctl" role="group" aria-label="Idioma">${[["pt","🇧🇷 PT"],["en","🇺🇸 EN"],["es","🇪🇸 ES"]].map(x=>`<button type="button" data-a="langset" data-v="${x[0]}" class="${langPref()===x[0]?"on":""}" aria-pressed="${langPref()===x[0]}">${x[1]}</button>`).join("")}</div><span class="nm" style="font-size:13.5px;font-weight:600;margin-left:10px">Tema</span><div class="segctl" role="group" aria-label="Tema da interface">${[["dark","Escuro"],["light","Claro"],["system","Sistema"]].map(x=>`<button type="button" data-a="themeset" data-v="${x[0]}" class="${thPref===x[0]?"on":""}" aria-pressed="${thPref===x[0]}">${x[1]}</button>`).join("")}</div></div></div>`;
+  h+=`<input class="setsearch" id="setsearch" type="search" placeholder="Buscar nas configurações…" value="${esc(S.setQ||"")}" aria-label="Buscar nas configurações">`;
   const bgOn=!!S.cfg.segundo_plano;
   const bgScanOn=S.cfg.analise_segundo_plano!==false;
   const bgNotifOn=S.cfg.notificacoes!==false;
@@ -12931,8 +13165,9 @@ function renderSettings(){syncSide();
       <label class="row" style="gap:8px;font-size:13px"><span>Frequência</span><select class="sel" id="bgintcfg">${[[1,"A cada 1 hora"],[6,"A cada 6 horas"],[12,"A cada 12 horas"],[24,"1 vez por dia"]].map(x=>`<option value="${x[0]}"${x[0]===bgInt?" selected":""}>${x[1]}</option>`).join("")}</select></label>
     </div>
   </div>`:"";
-  h+=`<h3>Segundo plano, análises e atualizações</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🔔</span><span class="nm" style="font-size:14.5px;font-weight:600">Manter ativo em segundo plano</span></span><span style="display:inline-flex;align-items:center;gap:10px"><span class="small ${bgOn?"ok":"mut"}" style="font-weight:600">${bgOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgOn?" on":""}" data-a="togglebg" role="switch" aria-checked="${bgOn}" aria-label="Manter ativo em segundo plano"><i></i></button></span></div><div class="desc" style="margin-top:6px">Interruptor principal: mantém o ícone na bandeja do sistema, checa atualizações a cada 30 min e habilita análises leves com recomendações.</div>${bgSub}<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn" data-a="bgscannow">Analisar agora</button><button type="button" class="btn" data-a="updchecknow">Verificar atualizações agora</button>${S.bgMsg?`<span class="mut small" role="status">${esc(S.bgMsg)}</span>`:""}${S.updStatus?`<span class="mut small" role="status">${esc(S.updStatus)}</span>`:""}</div></div>`;
-  h+=`<h3>Aplicativos</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🕐</span><span class="nm" style="font-size:14.5px;font-weight:600">Considerar aplicativo sem uso após</span></span><select class="sel" id="dayscfg">${DIAS.map(n=>`<option value="${n}"${n===S.cfg.dias_sem_uso?" selected":""}>${n} dia${n>1?"s":""}</option>`).join("")}</select></div><div class="desc" style="margin-top:6px">Define o filtro “Não usado há N dias” na aba Aplicativos.</div><div class="tip" style="margin-top:10px">O último uso é estimado a partir de processos em execução, atalhos, histórico do terminal e arquivos na pasta pessoal. Dependências herdam o uso dos aplicativos que precisam delas.</div></div>`;
+  h+=`<h3>Segundo plano, análises e atualizações</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("sino")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Manter ativo em segundo plano</span></span><span style="display:inline-flex;align-items:center;gap:10px"><span class="small ${bgOn?"ok":"mut"}" style="font-weight:600">${bgOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgOn?" on":""}" data-a="togglebg" role="switch" aria-checked="${bgOn}" aria-label="Manter ativo em segundo plano"><i></i></button></span></div><div class="desc" style="margin-top:6px">Interruptor principal: mantém o ícone na bandeja do sistema, checa atualizações a cada 30 min e habilita análises leves com recomendações.</div>${bgSub}<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn" data-a="bgscannow">Analisar agora</button><button type="button" class="btn" data-a="updchecknow">Verificar atualizações agora</button>${S.bgMsg?`<span class="mut small" role="status">${esc(S.bgMsg)}</span>`:""}${S.updStatus?`<span class="mut small" role="status">${esc(S.updStatus)}</span>`:""}</div></div>`;
+  h+=setRailHtml();
+  h+=`<h3>Aplicativos</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("relogio")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Considerar aplicativo sem uso após</span></span><select class="sel" id="dayscfg">${DIAS.map(n=>`<option value="${n}"${n===S.cfg.dias_sem_uso?" selected":""}>${n} dia${n>1?"s":""}</option>`).join("")}</select></div><div class="desc" style="margin-top:6px">Define o filtro “Não usado há N dias” na aba Aplicativos.</div><div class="tip" style="margin-top:10px">O último uso é estimado a partir de processos em execução, atalhos, histórico do terminal e arquivos na pasta pessoal. Dependências herdam o uso dos aplicativos que precisam delas.</div></div>`;
   const _protList=(S.cfg.protegidos_extra||[]).map(x=>x.trim()).filter(Boolean);
   const _exclList=(S.cfg.exclusoes||[]).map(x=>x.trim()).filter(Boolean);
   const _pr=S.cfgPresets||{packages:[],folders:[]};
@@ -12941,9 +13176,9 @@ function renderSettings(){syncSide();
   const _protN=protectedCount();
   h+=`<h3>Proteções pessoais</h3><div class="card"><div class="row between" style="gap:8px;flex-wrap:wrap;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)"><div><div class="nm" style="font-size:14.5px;font-weight:600">Itens protegidos (${_protN})</div><div class="desc">Veja tudo o que você marcou como protegido (caches, pastas, aplicativos e pacotes) e remova a proteção quando quiser.</div></div><button type="button" class="btn sm pri" data-a="openprot">Ver protegidos${_protN?` (${_protN})`:""}</button></div><div class="row between" style="gap:8px;flex-wrap:wrap"><label class="nm" for="protcfg" style="font-size:14.5px;font-weight:600">Pacotes protegidos (um por linha ou separados por vírgula)</label><button type="button" class="btn sm" data-a="cfgpresetpkg" aria-expanded="${!!S.cfgShowPkg}">${S.cfgShowPkg?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_pkgChips}<textarea id="protcfg" rows="3" placeholder="ex: neovim, docker, postgresql" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_protList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Pacotes listados aqui não podem ser removidos nem como dependência de outro pacote.</div><div class="row between" style="gap:8px;flex-wrap:wrap;margin-top:14px"><label class="nm" for="exclcfg" style="font-size:14.5px;font-weight:600">Pastas ignoradas na verificação profunda (uma por linha)</label><button type="button" class="btn sm" data-a="cfgpresetdir" aria-expanded="${!!S.cfgShowDir}">${S.cfgShowDir?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_dirChips}<textarea id="exclcfg" rows="3" placeholder="ex: ~/Work&#10;~/Projetos" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_exclList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Essas pastas não entram na varredura nem nas sugestões de limpeza. Caminhos relativos ou de sistema são ignorados.</div></div>`;
   h+=depsSettingsHtml();
-  h+=`<h3>Dados</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🗂️</span><span class="nm" style="font-size:14.5px;font-weight:600">Configurações e históricos</span></span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="opendata">Abrir pasta</button><button class="btn" data-a="showwelcome">Guia de boas-vindas</button><button class="btn" data-a="cfgreset" title="Limpar proteções e pastas ignoradas e voltar aos valores padrão">Voltar ao padrão</button></div></div><div class="desc" style="margin-top:6px">Armazenados em <code>~/.local/share/linux-clean-space</code> (somente seu usuário). Remover essa pasta restaura o padrão.</div>${S.cfgMsg?`<div class="sn-res" role="status" style="margin-top:8px">${esc(S.cfgMsg)}</div>`:""}</div>`;
+  h+=`<h3>Dados</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("arquivo")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Configurações e históricos</span></span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="opendata">Abrir pasta</button><button class="btn" data-a="showwelcome">Guia de boas-vindas</button><button class="btn" data-a="cfgreset" title="Limpar proteções e pastas ignoradas e voltar aos valores padrão">Voltar ao padrão</button></div></div><div class="desc" style="margin-top:6px">Armazenados em <code>~/.local/share/linux-clean-space</code> (somente seu usuário). Remover essa pasta restaura o padrão.</div>${S.cfgMsg?`<div class="sn-res" role="status" style="margin-top:8px">${esc(S.cfgMsg)}</div>`:""}</div>`;
   h+=`<div class="savebar" id="savebar" hidden><button class="btn pri" id="savecfgbtn" data-a="savecfg" disabled>Salvar configurações</button><button class="btn" data-a="cfgundo">Desfazer</button><span class="mut small" id="cfgstate" role="status">Alterações não salvas</span></div>`;
-  h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic danger">🗑️</span><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar Linux Clean Space</span></span><button class="btn danger" data-a="selfuninstall">Desinstalar…</button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div><div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><div class="nm" style="font-size:13.5px;font-weight:600;margin-bottom:6px">Limpeza rápida do sistema</div><div class="desc" style="margin-bottom:10px">Remove apenas caches e arquivos temporários recriáveis do sistema, sempre com confirmação antes de apagar.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="sysquickclean" data-v="cache">Apagar cache do sistema</button><button class="btn" data-a="sysquickclean" data-v="temp">Apagar temporários do sistema</button><button class="btn pri" data-a="sysquickclean" data-v="both">Apagar cache e temporários</button></div></div></div>`;
+  h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic danger">${setSymbol("saida")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar Linux Clean Space</span></span><button class="btn danger" data-a="selfuninstall">Desinstalar…</button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div><div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><div class="nm" style="font-size:13.5px;font-weight:600;margin-bottom:6px">Limpeza rápida do sistema</div><div class="desc" style="margin-bottom:10px">Remove apenas caches e arquivos temporários recriáveis do sistema, sempre com confirmação antes de apagar.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="sysquickclean" data-v="cache">Apagar cache do sistema</button><button class="btn" data-a="sysquickclean" data-v="temp">Apagar temporários do sistema</button><button class="btn pri" data-a="sysquickclean" data-v="both">Apagar cache e temporários</button></div></div></div>`;
   h+=`<h3>Sobre</h3><div class="card about">
   <div class="about-hero">
     <div class="about-mark">${svg("disk")}</div>
@@ -12969,6 +13204,9 @@ function renderSettings(){syncSide();
   <div class="about-foot"><span>Dados do app: <code>~/.local/share/linux-clean-space</code></span><span>Histórico de limpezas mantido por 30 dias.</span></div>
 </div>`;
   $("#app").innerHTML=h;
+  settingsFold();
+  const sq=document.getElementById("setsearch");
+  if(sq)sq.addEventListener("input",()=>{S.setQ=sq.value;const pos=sq.selectionStart;renderSettings();const n=document.getElementById("setsearch");if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}});
   const snap=()=>["dayscfg","protcfg","exclcfg"].map(id=>{const e=document.getElementById(id);return e?e.value:""}).join("\u0001");
   const base=snap(),bar=document.getElementById("savebar"),btn=document.getElementById("savecfgbtn"),st=document.getElementById("cfgstate");
   S._cfgBase={days:String(S.cfg.dias_sem_uso||30),prot:(S.cfg.protegidos_extra||[]).join("\n"),excl:(S.cfg.exclusoes||[]).join("\n")};
@@ -13622,6 +13860,12 @@ function protectedModal(){
   modal(`<h4>Itens protegidos (${total})</h4><div class="mut">Estes caches, pastas e aplicativos são ignorados nas limpezas e protegidos contra remoção acidental.</div>${body}<div class="btns" style="margin-top:16px"><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
 }
 
+Object.assign(I18N,{"Sistema":"System","Verificando o sistema e a integridade…":"Checking the system and integrity…","Funcionando corretamente":"Working correctly","Peças do sistema":"System pieces","Buscar nas configurações…":"Search settings…","Atenção à integridade":"Integrity needs attention","Código-fonte":"Source code","Pacote nativo":"Native package"});
+Object.assign(I18N_ES,{"Sistema":"Sistema","Verificando o sistema e a integridade…":"Comprobando el sistema y la integridad…","Funcionando corretamente":"Funcionando correctamente","Peças do sistema":"Piezas del sistema","Buscar nas configurações…":"Buscar en la configuración…","Atenção à integridade":"Atención a la integridad","Código-fonte":"Código fuente","Pacote nativo":"Paquete nativo"});
+Object.assign(I18N,{"Vale ficar de olho":"Worth keeping an eye on","com defeito":"with defects","pedacinhos defeituosos e o autodiagnóstico dele reprovou. Não é o disco do sistema. Se tiver algo importante nele, vale copiar para outro lugar, com calma.":"bad spots and its self-test failed. It is not the system disk. If it holds anything important, copy it elsewhere, no rush."});
+Object.assign(I18N,{"funcionando":"working","Aplicativo":"App","Discos":"Disks","Seções das configurações":"Settings sections","risco de falha em":"failure risk on","sem alerta":"no alerts","verificados":"checked","sem verificação recente":"no recent check","verificando…":"checking…"});
+Object.assign(I18N_ES,{"Vale ficar de olho":"Conviene vigilarlo","com defeito":"con defectos","pedacinhos defeituosos e o autodiagnóstico dele reprovou. Não é o disco do sistema. Se tiver algo importante nele, vale copiar para outro lugar, com calma.":"puntos defectuosos y su autodiagnóstico falló. No es el disco del sistema. Si guarda algo importante, cópialo a otro lugar, sin prisa."});
+Object.assign(I18N_ES,{"funcionando":"funcionando","Aplicativo":"Aplicación","Discos":"Discos","Seções das configurações":"Secciones de configuración","risco de falha em":"riesgo de fallo en","sem alerta":"sin alertas","verificados":"comprobados","sem verificação recente":"sin comprobación reciente","verificando…":"comprobando…"});
 Object.assign(I18N,{"Pronto":"Ready","Falta":"Missing","Essencial":"Essential","prontos":"ready","Falta 1 item essencial para ficar completo.":"1 essential item is missing to be complete.","Tudo funcionando neste computador.":"Everything is working on this computer.","Não deu certo desta vez":"It did not work this time","Nada foi apagado. Você pode tentar de novo ou fechar e instalar depois nas Configurações.":"Nothing was deleted. You can try again or close and install later in Settings.","Entendi, começar":"Got it, start","Verificando as peças do sistema":"Checking the system pieces","Anel interno":"Inner ring","anel externo":"outer ring","Toque em um ponto para ver o detalhe.":"Tap a point to see its detail.","Não foi possível verificar agora.":"Could not check right now."});
 Object.assign(I18N_ES,{"Pronto":"Listo","Falta":"Falta","Essencial":"Esencial","prontos":"listos","Falta 1 item essencial para ficar completo.":"Falta 1 elemento esencial para estar completo.","Tudo funcionando neste computador.":"Todo funciona en este equipo.","Não deu certo desta vez":"No salió bien esta vez","Nada foi apagado. Você pode tentar de novo ou fechar e instalar depois nas Configurações.":"No se borró nada. Puedes intentarlo de nuevo o cerrar e instalar después en Configuración.","Entendi, começar":"Entendido, empezar","Verificando as peças do sistema":"Comprobando las piezas del sistema","Anel interno":"Anillo interno","anel externo":"anillo externo","Toque em um ponto para ver o detalhe.":"Toca un punto para ver el detalle.","Não foi possível verificar agora.":"No se pudo comprobar ahora."});
 Object.assign(I18N,{"Simular falta":"Simulate missing","Sair da simulação":"Exit simulation","Modo de teste: simulação":"Test mode: simulation","Nada foi apagado nem instalado de verdade. É só para testar a tela.":"Nothing was really deleted or installed. This is only to test the screen.","Instalar o que falta (simulação)":"Install what's missing (simulation)","Simulação concluída: nada foi instalado de verdade.":"Simulation complete: nothing was really installed.","Procurando o pacote certo (simulação)...":"Finding the right package (simulation)...","Conferindo o SHA-256 (simulação)...":"Checking SHA-256 (simulation)...","Instalando o auxiliar (simulação, sem senha)...":"Installing the helper (simulation, no password)..."});
@@ -14105,6 +14349,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="clearfilters"){S.q="";S.uf="all";S.sf="all";S.fk="all";S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
   else if(a==="appsrefresh"){S.apps=null;S.appsLimit=100;S.use={state:"loading",data:{}};renderApps();announce("Atualizando aplicativos e uso...");await loadApps(true);loadUse(true)}
   else if(a==="uninstall"){const r=S.rows[+v];if(!r||r.lock)return;startUninstall(r)}
+  else if(a==="unfora"){if(S.un&&S.un.state==="ready"){S.un.confirmouFora=!S.un.confirmouFora;unModal()}}
   else if(a==="unextra"){const u=S.un,i=u&&u.items&&u.items[+v];if(!i||!i.opcional)return;const x=new Set(u.extras||[]);x.has(i.path)?x.delete(i.path):x.add(i.path);u.extras=[...x];unModal()}
   else if(a==="unchoice"){if(S.un&&S.un.state==="ready"){S.un.choice=v==="so"?"so":"com";unModal()}}
   else if(a==="unremdata"){if(S.un&&S.un.state==="ready"){S.un.removeData=!S.un.removeData;unModal()}}
@@ -14134,6 +14379,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="openqk"){openQuickSearch()}
   else if(a==="qkgo"){const it=S._qkItems&&S._qkItems[+v];modal("");if(it&&it.go)it.go()}
   else if(a==="themeset"){try{localStorage.setItem("lcs-ui-theme",v)}catch(e){}applyTheme(v);if(S.view==="settings")renderSettings()}
+  else if(a==="setsec"||a==="setfold"){S.setSec=v;renderSettings();if(v==="Deixar tudo funcionando"&&typeof depsAnimate==="function")depsAnimate(document)}
+  else if(a==="scrolldeps"){S.setSec="Deixar tudo funcionando";renderSettings();if(typeof depsAnimate==="function")depsAnimate(document);const t=document.querySelector('#app h3[data-fold="Deixar tudo funcionando"]');if(t)t.scrollIntoView({behavior:"smooth",block:"start"})}
   else if(a==="langset"){applyLang(v);saveCfg();render();announce(v==="en"?"Language: English":v==="es"?"Idioma: Español":"Idioma: Português")}
   else if(a==="savecfg"){saveCfg()}
   else if(a==="cfgundo"){const b=S._cfgBase||{};const d=document.getElementById("dayscfg"),pe=document.getElementById("protcfg"),ex=document.getElementById("exclcfg");if(d&&b.days!=null){d.value=b.days;d.dispatchEvent(new Event("change",{bubbles:true}))}if(pe&&b.prot!=null){pe.value=b.prot;pe.dispatchEvent(new Event("input",{bubbles:true}))}if(ex&&b.excl!=null){ex.value=b.excl;ex.dispatchEvent(new Event("input",{bubbles:true}))}}

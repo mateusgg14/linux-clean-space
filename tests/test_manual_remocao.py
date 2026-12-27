@@ -109,3 +109,40 @@ def test_appimage_sem_atalho_aparece_e_sai(tmp_path, monkeypatch):
     assert ident in {m["id"] for m in a.parse_manual()}
     a.remover_manual(ident)
     assert not solto.exists()
+
+
+def test_manual_fora_da_home_em_disco_do_usuario(tmp_path, monkeypatch):
+    home = tmp_path / "home"; disco = tmp_path / "mnt" / "hd2"
+    appdir = disco / "documentos" / "meu-app"; appdir.mkdir(parents=True)
+    (appdir / "pyproject.toml").write_text("[project]\nname='meu-app'\n")
+    (appdir / "src").mkdir(); (appdir / "src" / "main.py").write_text("print(1)\n")
+    run = appdir / "run.sh"; run.write_text("#!/bin/sh\necho oi\n"); run.chmod(0o755)
+    atalhos = home / ".local/share/applications"; atalhos.mkdir(parents=True)
+    (atalhos / "meu-app.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName=Meu App\nExec={run}\n")
+    monkeypatch.setattr(a, "HOME", home)
+    monkeypatch.setattr(a, "DATA_DIR", home / ".local/share/linux-clean-space")
+    monkeypatch.setattr(a, "DRY", False)
+    monkeypatch.setattr(a, "_montagem_e_tipo", lambda path: ("/mnt/hd2", "btrfs"))
+    pre = a.pre_remover_manual("meu-app.desktop")
+    assert pre["ok"] and pre["fora_home"] and pre["confirmacao_forte"], pre
+    assert str(appdir) in {i["path"] for i in pre["items"]}
+    assert any("fora da sua pasta pessoal" in x for x in pre["avisos"])
+    try:
+        a.remover_manual("meu-app.desktop")
+        raise AssertionError("sem confirmação forte não pode remover")
+    except RuntimeError as e:
+        assert "fora da sua pasta pessoal" in str(e)
+    assert appdir.exists()
+    a.remover_manual("meu-app.desktop", confirmou_fora_home=True)
+    assert not appdir.exists()
+    assert not (atalhos / "meu-app.desktop").exists()
+
+
+def test_fora_da_home_sistema_e_compartilhado_bloqueia(tmp_path, monkeypatch):
+    assert not a._disco_do_usuario("/usr/bin/python3")
+    assert not a._disco_do_usuario("/home/outro/app/run.sh")
+    pasta = tmp_path / "mnt" / "hd2" / "app"; pasta.mkdir(parents=True)
+    run = pasta / "run.sh"; run.write_text("#!/bin/sh\n"); run.chmod(0o777); pasta.chmod(0o777)
+    monkeypatch.setattr(a, "_montagem_e_tipo", lambda path: ("/mnt/hd2", "btrfs"))
+    assert not a._disco_do_usuario(str(run))
