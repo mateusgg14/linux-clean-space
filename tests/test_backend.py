@@ -381,7 +381,7 @@ class IsolationFlowTests(unittest.TestCase):
     def test_accepts_mechanical_disk(self):
         backend.DRY = True
         self._disco("HD")
-        self.assertTrue(backend.iso_iniciar("/dev/sdx1", "sdx1")["ok"])
+        self.assertTrue(backend.iso_iniciar("/dev/sdx1", "sdx1", backup_ok=True)["ok"])
 
     def test_success_is_recorded_and_verified(self):
         s = self._roda_worker(["T x\n", "P 100.0 5:00 10\n", "B 10\n", "D\n"])

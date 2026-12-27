@@ -440,6 +440,117 @@ def _impacto_cache(nome):
     return ("revisar", "Revisar")
 
 
+_CACHE_REAL_NOMES = {
+    "cache", "code cache", "gpucache", "shadercache", "grshadercache",
+    "graphitedawncache", "cache_data", "cache2", "dawncache", "webcache",
+    "mediacache", "httpcache", "startupcache",
+}
+_PERFIL_NOMES = {
+    "default", "local storage", "indexeddb", "users", "cookies", "login data",
+    "session storage", "webstorage", "localstorage", "profile", "profiles",
+}
+
+def _detectar_perfil(pasta, max_depth=3):
+    """True se a pasta parece perfil de app (login/extensões), não cache descartável."""
+    fila = [(str(pasta), 0)]
+    vistos = 0
+    while fila and vistos < 4000:
+        atual, prof = fila.pop()
+        try:
+            with os.scandir(atual) as it:
+                entradas = list(it)
+        except OSError:
+            continue
+        for e in entradas:
+            vistos += 1
+            if e.name.lower() in _PERFIL_NOMES:
+                return True
+            if prof < max_depth:
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        fila.append((e.path, prof + 1))
+                except OSError:
+                    pass
+    return False
+
+def _subpastas_cache_real(pasta, max_depth=4):
+    """Subpastas que são cache de verdade dentro de um perfil (Cache, GPUCache...)."""
+    achadas, fila = [], [(str(pasta), 0)]
+    while fila:
+        atual, prof = fila.pop()
+        try:
+            with os.scandir(atual) as it:
+                entradas = list(it)
+        except OSError:
+            continue
+        for e in entradas:
+            try:
+                if not e.is_dir(follow_symlinks=False):
+                    continue
+            except OSError:
+                continue
+            if e.name.lower() in _CACHE_REAL_NOMES:
+                achadas.append(e.path)
+            elif prof < max_depth:
+                fila.append((e.path, prof + 1))
+    return sorted(achadas)
+
+def _config_lista(chave):
+    try:
+        v = ler_config().get(chave, [])
+    except Exception:  # noqa: BLE001 - config ainda nao definida em import parcial
+        return []
+    return v if isinstance(v, list) else []
+
+def _exclusoes():
+    return [str(x) for x in _config_lista("exclusoes")]
+
+def _apps_protegidos():
+    return {str(x) for x in _config_lista("apps_protegidos")}
+
+def _app_protegido(kind, ident):
+    if f"{kind}:{ident}" in _apps_protegidos():
+        return True
+    return kind == "pacman" and ident in {str(x) for x in _config_lista("protegidos_extra")}
+
+def _caminho_excluido(caminho, excl=None):
+    p = os.path.normpath(str(caminho))
+    for ex in (_exclusoes() if excl is None else excl):
+        exn = os.path.normpath(str(ex))
+        if p == exn or p.startswith(exn + os.sep):
+            return True
+    return False
+
+def _processos_texto(termos):
+    termos = [t.lower() for t in termos if t and len(str(t)) >= 4]
+    if not termos:
+        return []
+    pids = []
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit() or int(proc.name) == os.getpid():
+            continue
+        texto = ""
+        try:
+            texto = (proc / "comm").read_text(errors="ignore").lower()
+            texto += " " + (proc / "cmdline").read_bytes().decode("utf-8", "replace").lower()
+        except OSError:
+            pass
+        if any(t in texto for t in termos):
+            pids.append(int(proc.name))
+    return pids
+
+def _app_aberto(kind, ident, nome=""):
+    if kind == "flatpak":
+        return bool(_processos_texto([str(ident).lower()]))
+    base = str(nome or ident).lower().replace("software", "").strip()
+    termos = {base, str(ident).lower().split(".")[-1]}
+    apelidos = {"brave": "brave", "google-chrome": "chrome", "chromium": "chromium",
+                "mozilla": "firefox", "microsoft-edge": "msedge", "code": "code"}
+    for k, v in apelidos.items():
+        if k in base or k in str(ident).lower():
+            termos.add(v)
+    return bool(_processos_texto(sorted(termos)))
+
 def _estimar_limpeza(cat, only=None):
     """Calcula o espaço estimado de limpeza sem apagar arquivos nem alterar DRY."""
     if only is not None and isinstance(cat, ArquivosCat):
@@ -505,8 +616,9 @@ class Cat:
     root = False
     restauravel = False  # True = a limpeza vai para a lixeira do sistema (dá para restaurar)
     icon = "folder"
-    risco = "seguro"  # "seguro" = o PC recria sozinho; "confira" = revisar antes
+    risco = "seguro"  # "seguro" recria sozinho; "confira" revisar; item pode ser "perfil"
     sub_sel = False   # True = os detalhes têm itens que podem ser marcados um a um
+    ultimos_itens_lixeira = ()  # itens movidos na última limpeza (para "Desfazer esta limpeza")
 
     def referencia(self):
         # caminho usado para descobrir em qual disco esta categoria mora
@@ -534,9 +646,13 @@ class Cat:
 
 class ArquivosCat(Cat):
     restauravel = True  # arquivos do usuário: vão para a lixeira, não apagam de vez
+    perfil_aware = False
 
-    def __init__(self, key, nome, desc, caminhos, icon="folder", excl=(), idade=0, so_meus=False, sub_sel=False):
+    def __init__(self, key, nome, desc, caminhos, icon="folder", excl=(), idade=0, so_meus=False, sub_sel=False, risco=None, perfil_aware=False):
         super().__init__(key, nome, desc)
+        if risco:
+            self.risco = risco
+        self.perfil_aware = perfil_aware
         self.sub_sel = sub_sel
         self.icon = icon
         self.caminhos = [str(p) for p in caminhos]
@@ -554,6 +670,80 @@ class ArquivosCat(Cat):
     def referencia(self):
         return self.caminhos[0] if self.caminhos else str(HOME)
 
+    def _excl_todas(self):
+        return tuple(dict.fromkeys(list(self.excl) + _exclusoes()))
+
+    def _protegido_item(self, item_id):
+        if self.key == "flatpakcache":
+            return _app_protegido("flatpak", item_id)
+        alvo = str(item_id).lower()
+        for entrada in _apps_protegidos():
+            kind, _, ident = entrada.partition(":")
+            if ident.lower() == alvo or ident.lower().split(".")[-1] == alvo.replace("software", ""):
+                return True
+        return alvo in {str(x).lower() for x in _config_lista("protegidos_extra")}
+
+    def _aberto_item(self, item_id, rotulo=""):
+        if self.key == "flatpakcache":
+            return _app_aberto("flatpak", item_id, rotulo)
+        return _app_aberto("cache", item_id, rotulo or nome_amigavel_cache(str(item_id)))
+
+    def _topo(self, only=None):
+        """[(id, caminho, manter_pasta)] dos itens de 1o nivel desta categoria."""
+        base = self.caminhos[0] if self.caminhos else None
+        if not base or not os.path.isdir(base):
+            return []
+        saida = []
+        try:
+            with os.scandir(base) as it:
+                for e in it:
+                    if only is not None and e.name not in only:
+                        continue
+                    if e.is_dir(follow_symlinks=False) and not _caminho_excluido(e.path, self._excl_todas()):
+                        saida.append((e.name, e.path, False))
+        except OSError:
+            pass
+        return saida
+
+    def _arquivos_topo(self):
+        base = self.caminhos[0] if self.caminhos else None
+        if not base or self.key != "cache":
+            return []
+        saida = []
+        try:
+            with os.scandir(base) as it:
+                for e in it:
+                    if not e.is_dir(follow_symlinks=False) and not _caminho_excluido(e.path, self._excl_todas()):
+                        saida.append(e.path)
+        except OSError:
+            pass
+        return saida
+
+    def _alvos(self, only=None):
+        """[(caminho, manter_pasta, item_id)] seguros para limpar.
+
+        Perfil detectado: so subpastas de cache real. Protegido, excluido
+        ou app aberto: fora da limpeza.
+        """
+        out = []
+        for iid, path, manter in self._topo(only):
+            if self._protegido_item(iid) or _caminho_excluido(path):
+                continue
+            if self._aberto_item(iid):
+                continue
+            if _detectar_perfil(path):
+                for sub in _subpastas_cache_real(path):
+                    if not _caminho_excluido(sub):
+                        out.append((sub, True, iid))
+            else:
+                out.append((path, manter, iid))
+        return out
+
+    def _tam_alvo(self, path, manter):
+        if manter:
+            return sum(s for _, s in arquivos(path, self._excl_todas(), self.idade, self.so_meus))
+        return self._dir_size_fast(path)
+
     def _subpastas(self, only):
         """Pastas de 1º nível escolhidas -> [(caminho, manter_a_pasta)].
         Ignora qualquer id que não seja uma pasta real (não atalho) logo abaixo da base."""
@@ -566,29 +756,41 @@ class ArquivosCat(Cat):
             if (not isinstance(nome, str) or nome in ("", ".", "..") or "/" in nome or "\0" in nome):
                 continue
             p = os.path.join(base, nome)
-            if (os.path.islink(p) or not os.path.isdir(p) or p in self.excl
+            if (os.path.islink(p) or not os.path.isdir(p) or _caminho_excluido(p, self._excl_todas())
                     or os.path.dirname(os.path.realpath(p)) != real_base):
                 continue
             saida.append((p, False))
         return saida
 
     def _it(self, only=None):
+        if self.perfil_aware:
+            for p, _manter, _iid in self._alvos(only):
+                yield p, arquivos(p, self._excl_todas(), self.idade, self.so_meus)
+            if only is None:
+                for p in self._arquivos_topo():
+                    yield p, [(p, os.lstat(p).st_blocks * 512)]
+            return
         if only is not None:
             for p, _ in self._subpastas(only):
-                yield p, arquivos(p, self.excl, self.idade, self.so_meus)
+                yield p, arquivos(p, self._excl_todas(), self.idade, self.so_meus)
             return
         for raiz in self.caminhos:
             if os.path.isdir(raiz):
-                yield raiz, arquivos(raiz, self.excl, self.idade, self.so_meus)
+                yield raiz, arquivos(raiz, self._excl_todas(), self.idade, self.so_meus)
 
     def _dir_size_fast(self, pasta):
+        excl = self._excl_todas()
         if self.idade == 0 and not self.so_meus and not any(
-                ex == pasta or ex.startswith(pasta.rstrip("/") + "/") for ex in self.excl):
+                ex == pasta or ex.startswith(pasta.rstrip("/") + "/") for ex in excl):
             return tamanho_dir(pasta)
-        return sum(s for _, s in arquivos(pasta, self.excl, self.idade, self.so_meus))
+        return sum(s for _, s in arquivos(pasta, excl, self.idade, self.so_meus))
 
     def tamanho(self):
-        if self.idade == 0 and not self.so_meus and not self.excl:
+        if self.perfil_aware:
+            total = sum(self._tam_alvo(p, m) for p, m, _ in self._alvos())
+            total += sum(os.lstat(p).st_blocks * 512 for p in self._arquivos_topo())
+            return total
+        if self.idade == 0 and not self.so_meus and not self._excl_todas():
             return sum(tamanho_dir(r) for r in self.caminhos if os.path.isdir(r))
         return sum(s for _, it in self._it() for _, s in it)
 
@@ -602,6 +804,7 @@ class ArquivosCat(Cat):
         """
         if only is not None and not self.sub_sel:
             raise ValueError("esta categoria não aceita seleção por item")
+        self.ultimos_itens_lixeira = []
         if DRY:
             return sum(s for _, it in self._it(only) for _, s in it)
         liberado = 0
@@ -625,7 +828,7 @@ class ArquivosCat(Cat):
                 return
             for e in entradas:
                 caminho = e.path
-                if caminho in self.excl:
+                if _caminho_excluido(caminho, self._excl_todas()):
                     continue
                 try:
                     st = e.stat(follow_symlinks=False)
@@ -633,13 +836,22 @@ class ArquivosCat(Cat):
                     continue
                 if stat.S_ISSOCK(st.st_mode) or stat.S_ISFIFO(st.st_mode):
                     continue
-                if any(ex.startswith(caminho.rstrip("/") + "/") for ex in self.excl):
+                if any(ex.startswith(caminho.rstrip("/") + "/") for ex in self._excl_todas()):
                     if e.is_dir(follow_symlinks=False):
                         mover_conteudo(caminho)
                     continue
                 mover(caminho)
 
-        if only is not None:
+        if self.perfil_aware:
+            for caminho, manter, _iid in self._alvos(only):
+                if manter:
+                    mover_conteudo(caminho)
+                else:
+                    mover(caminho)
+            if only is None:
+                for caminho in self._arquivos_topo():
+                    mover(caminho)
+        elif only is not None:
             for caminho, manter in self._subpastas(only):
                 if manter:
                     mover_conteudo(caminho)
@@ -664,9 +876,14 @@ class ArquivosCat(Cat):
                     mover_conteudo(raiz)
         if hist:
             _historico_lixeira_add_muitos(hist)
+        self.ultimos_itens_lixeira = [
+            {"id": _trash_id(inf), "orig": str(origem), "trash": str(dest), "size": int(tam)}
+            for origem, dest, inf, tam, _scope, _gid in hist]
         return liberado
 
     def detalhes(self):
+        if self.perfil_aware:
+            return [(i["rotulo"], i["size"]) for i in self.detalhes_itens()[:12]]
         saida = []
         base = self.caminhos[0] if self.caminhos else None
         if not base or not os.path.isdir(base):
@@ -674,7 +891,7 @@ class ArquivosCat(Cat):
         try:
             with os.scandir(base) as it:
                 for e in it:
-                    if e.is_dir(follow_symlinks=False) and e.path not in self.excl:
+                    if e.is_dir(follow_symlinks=False) and not _caminho_excluido(e.path, self._excl_todas()):
                         saida.append((e.name, self._dir_size_fast(e.path)))
         except OSError:
             pass
@@ -684,27 +901,51 @@ class ArquivosCat(Cat):
         if not self.sub_sel:
             return super().detalhes_itens()
         saida = []
-        base = self.caminhos[0] if self.caminhos else None
-        if not base or not os.path.isdir(base):
-            return saida
-        try:
-            with os.scandir(base) as it:
-                for e in it:
-                    if e.is_dir(follow_symlinks=False) and e.path not in self.excl:
-                        t = self._dir_size_fast(e.path)
-                        if t > 0:
-                            item = {"id": e.name, "nome": e.name, "rotulo": nome_amigavel_cache(e.name), "size": t,
-                                    "icon": icone_de(e.name)}
-                            if self.key == "cache":
-                                imp, imp_lbl = _impacto_cache(e.name)
-                                item["impacto"] = imp
-                                item["impacto_rotulo"] = imp_lbl
-                            saida.append(item)
-        except OSError:
-            pass
+        for iid, path, manter in self._topo():
+            rotulo = nome_flatpak(iid) if self.key == "flatpakcache" else nome_amigavel_cache(iid)
+            perfil = _detectar_perfil(path)
+            protegido = self._protegido_item(iid)
+            aberto = self._aberto_item(iid, rotulo)
+            if protegido or aberto:
+                t = 0
+            elif perfil:
+                t = sum(self._tam_alvo(sub, True) for sub in _subpastas_cache_real(path)
+                        if not _caminho_excluido(sub))
+            else:
+                t = self._tam_alvo(path, manter)
+            imp, imp_lbl = _impacto_cache(iid)
+            if perfil:
+                imp, imp_lbl = "perfil", "Perfil — confira"
+            elif protegido:
+                imp, imp_lbl = "perfil", "Protegido"
+            elif aberto:
+                imp, imp_lbl = "revisar", "App aberto — será pulado"
+            casa = str(HOME)
+            item = {"id": iid, "nome": iid, "rotulo": rotulo, "size": t,
+                    "icon": icone_flatpak(iid) if self.key == "flatpakcache" else icone_de(iid),
+                    "impacto": imp, "impacto_rotulo": imp_lbl,
+                    "risco": "perfil" if perfil else ("confira" if imp in ("revisar", "lento") else "seguro"),
+                    "perfil": perfil, "protegido": protegido, "aberto": aberto,
+                    "caminho": ("~" + path[len(casa):]) if path.startswith(casa + "/") else path,
+                    "aviso": ("Parece perfil do app (login/extensões): só o cache de verdade entra, "
+                              "o perfil fica." if perfil else
+                              "Protegido por você: fora de qualquer limpeza." if protegido else
+                              "App aberto: será pulado nesta limpeza." if aberto else "")}
+            if t > 0 or perfil or protegido or aberto:
+                saida.append(item)
         return sorted(saida, key=lambda x: -x["size"])[:300]
 
     def prever(self, limite=25, only=None):
+        if self.perfil_aware:
+            itens = []
+            for i in self.detalhes_itens():
+                if only is not None and i["id"] not in only:
+                    continue
+                itens.append({"nome": i["rotulo"], "size": i["size"], "caminho": i["caminho"],
+                              "aviso": i["aviso"], "risco": i["risco"]})
+            return {"items": itens[:limite], "mais": max(0, len(itens) - limite),
+                    "nota": "Perfil/login/extensões não são limpos por padrão; só cache de verdade. "
+                            "App aberto ou protegido é pulado."}
         grandes, total = [], 0
         for _raiz, it in self._it(only):
             for p, t in it:
@@ -721,6 +962,8 @@ class ArquivosCat(Cat):
 
 class FlatpakCacheCat(ArquivosCat):
     sub_sel = True
+    risco = "confira"
+    perfil_aware = True
 
     def __init__(self):
         caches = []
@@ -732,26 +975,18 @@ class FlatpakCacheCat(ArquivosCat):
                     or not rp.startswith(os.path.realpath(str(HOME / ".var/app")) + "/")):
                 continue
             caches.append(p)
-        Cat.__init__(self, "flatpakcache", "Cache dos apps Flatpak", "Cache dos apps Flatpak; eles recriam sozinhos")
+        Cat.__init__(self, "flatpakcache", "Cache dos apps Flatpak",
+                     "Confira antes: alguns apps guardam perfil/login aqui. Só cache de verdade é limpo; perfil fica")
         self.icon = "package"
         self.caminhos, self.excl, self.idade, self.so_meus = caches, (), 0, False
 
-    def detalhes(self):
-        saida = [(Path(p).parent.name, tamanho_dir(p)) for p in self.caminhos]
-        return sorted(saida, key=lambda x: -x[1])[:12]
+    def _topo(self, only=None):
+        return [(Path(p).parent.name, p, True) for p in self.caminhos
+                if only is None or Path(p).parent.name in only]
 
     def _subpastas(self, only):
         validos = {Path(p).parent.name: p for p in self.caminhos}
         return [(validos[n], True) for n in dict.fromkeys(only or []) if isinstance(n, str) and n in validos]
-
-    def detalhes_itens(self):
-        saida = []
-        for p in self.caminhos:
-            t = tamanho_dir(p)
-            if t > 0:
-                app = Path(p).parent.name
-                saida.append({"id": app, "nome": app, "rotulo": nome_flatpak(app), "size": t, "icon": icone_flatpak(app)})
-        return sorted(saida, key=lambda x: -x["size"])[:300]
 
 
 class PacmanCat(Cat):
@@ -763,6 +998,7 @@ class PacmanCat(Cat):
                 if tem("paccache") else
                 "Cache de pacotes baixados (sem paccache: remove todas as versões antigas)")
         super().__init__("pacman", "Cache de pacotes (pacman)", desc)
+        self.risco = "seguro" if tem("paccache") else "confira"
 
     def tamanho(self):
         if tem("paccache"):
@@ -949,6 +1185,156 @@ class CoredumpCat(Cat):
         return sorted(saida, key=lambda x: -x[1])[:12]
 
 
+
+# ---------- mais espaço: kernels/snapshots/containers (Confira) ----------
+def _kernels_instalados(modules_dir="/usr/lib/modules"):
+    """{pacote: versão} a partir de /usr/lib/modules/*/pkgbase."""
+    out = {}
+    try:
+        for d in os.scandir(modules_dir):
+            try:
+                pkg = (Path(d.path) / "pkgbase").read_text().strip()
+            except OSError:
+                continue
+            if pkg and re.fullmatch(r"[A-Za-z0-9@._+-]+", pkg):
+                out[pkg] = d.name
+    except OSError:
+        pass
+    return out
+
+
+def _kernels_extras(kernels, em_uso, protegidos=()):
+    """Kernels removíveis: mantém o em uso + 1 reserva (LTS se houver), mínimo 2."""
+    if len(kernels) <= 2:
+        return []
+    manter = set()
+    if em_uso in kernels:
+        manter.add(em_uso)
+    reserva = next((k for k in kernels if k.endswith("-lts") and k not in manter), None)
+    if reserva is None:
+        reserva = next((k for k in kernels if k not in manter), None)
+    if reserva:
+        manter.add(reserva)
+    return sorted(k for k in kernels if k not in manter and k not in set(protegidos))
+
+
+class KernelsAntigosCat(Cat):
+    """Kernels além do em uso + 1 reserva. Nunca o atual, nunca menos de 2."""
+    root = True
+    risco = "confira"
+    icon = "package"
+
+    def __init__(self):
+        super().__init__("kernels", "Kernels antigos",
+                         "Mantém o kernel em uso e um reserva; só oferece os extras além de 2")
+
+    def _extras(self):
+        kernels = _kernels_instalados()
+        em_uso = next((pkg for pkg, ver in kernels.items() if ver == os.uname().release), "")
+        protegidos = set(_config_lista("protegidos_extra"))
+        extras = _kernels_extras(kernels, em_uso, protegidos)
+        # companheiros do mesmo kernel (headers/módulos), se instalados
+        instalados = set(run(["pacman", "-Qq"]).split()) if tem("pacman") else set()
+        pkgs = []
+        for k in extras:
+            pkgs.append(k)
+            for suf in ("-headers", "-nvidia-open", "-nvidia", "-broadcom-wl"):
+                if k + suf in instalados and k + suf not in protegidos:
+                    pkgs.append(k + suf)
+        return extras, pkgs
+
+    def tamanho(self):
+        _, pkgs = self._extras()
+        total = 0
+        for nome in pkgs:
+            m = re.search(r"Installed Size\s*:\s*([\d.,]+)\s*(\w+)", run(["pacman", "-Qi", nome]))
+            total += to_bytes(m.group(1), m.group(2)) if m else 0
+        return total
+
+    def detalhes(self):
+        extras, pkgs = self._extras()
+        return [(f"{p} (kernel extra além do em uso + reserva)", 0) for p in pkgs]
+
+    def prever(self):
+        extras, pkgs = self._extras()
+        return {"items": [{"nome": p, "size": 0} for p in pkgs], "mais": 0,
+                "nota": "O kernel em uso e um reserva nunca são removidos. Confira: sem esses kernels extras você não inicia por eles."}
+
+    def limpar(self):
+        extras, pkgs = self._extras()
+        if not pkgs:
+            return 0
+        tam = self.tamanho()
+        if not DRY:
+            como_root(["pacman", "-Rns", "--noconfirm"] + pkgs)
+            APPS_CACHE["data"] = None
+        return tam
+
+
+def _snapshots_removiveis(ids, manter=2):
+    """Mantém os `manter` mais recentes; nunca o 0 (sistema atual)."""
+    ordenados = sorted(i for i in ids if i > 0)
+    return ordenados[:-manter] if len(ordenados) > manter else []
+
+
+class SnapshotsCat(Cat):
+    """Snapshots antigos do Snapper: mantém os 2 mais recentes."""
+    root = True
+    risco = "confira"
+    icon = "clock"
+
+    def __init__(self):
+        super().__init__("snapshots", "Snapshots antigos do sistema",
+                         "Pontos de restauração do Snapper; mantém os 2 mais recentes")
+
+    def tamanho(self):
+        return None  # listar exige senha; não pedir só para medir
+
+    def prever(self):
+        return {"items": [], "mais": 0,
+                "nota": "Ao confirmar, o Linux pede a senha, os snapshots são listados e só os antigos além dos 2 mais recentes são apagados. Confira: sem eles você não volta o sistema para essas datas."}
+
+    def limpar(self):
+        if DRY:
+            return 0
+        saida = como_root(["snapper", "list"])
+        ids = []
+        for ln in saida.splitlines():
+            c = [x.strip() for x in ln.split("|")]
+            if c and c[0].isdigit():
+                ids.append(int(c[0]))
+        remover = _snapshots_removiveis(ids, manter=2)
+        if remover:
+            como_root(["snapper", "delete"] + [str(i) for i in remover])
+        return 0
+
+
+class ContainersCat(Cat):
+    """Imagens paradas do Docker/Podman. Volumes nunca são tocados."""
+    risco = "confira"
+    icon = "package"
+
+    def __init__(self, binario):
+        self.binario = binario
+        super().__init__("containers_" + binario, f"Imagens paradas ({binario})",
+                         "Imagens sem container usando; volumes e dados ficam intactos")
+
+    def tamanho(self):
+        return None
+
+    def prever(self):
+        return {"items": [], "mais": 0,
+                "nota": f"Só imagens paradas do {self.binario} são removidas. Volumes, containers e dados não são tocados. Confira: imagem removida precisa baixar de novo."}
+
+    def limpar(self):
+        if not DRY:
+            r = subprocess.run([self.binario, "image", "prune", "-f"],
+                               capture_output=True, text=True, env=ENV)
+            if r.returncode != 0:
+                raise RuntimeError((r.stderr or "falhou").strip()[-300:])
+        return 0
+
+
 def steam_bibliotecas():
     """Pastas de biblioteca da Steam lidas do libraryfolders.vdf (além dos locais padrão)."""
     bases = [HOME / ".local/share/Steam", HOME / ".steam/steam",
@@ -980,8 +1366,9 @@ def montar_categorias():
     shaders_home = steam_shader_caches()
     cats = [
         ArquivosCat("cache", "Cache de aplicativos",
-                    "~/.cache (menos miniaturas). Pode incluir caches grandes de dev/navegador; expanda para escolher apps",
-                    [HOME / ".cache"], icon="folder", excl=[HOME / ".cache/thumbnails"], sub_sel=True),
+                    "~/.cache (menos miniaturas). Confira: pode incluir login/extensões de alguns apps; perfil não é limpo por padrão",
+                    [HOME / ".cache"], icon="folder", excl=[HOME / ".cache/thumbnails"], sub_sel=True,
+                    risco="confira", perfil_aware=True),
         ArquivosCat("thumbs", "Miniaturas", "Prévias de imagens e vídeos do gerenciador de arquivos",
                     [HOME / ".cache/thumbnails"], icon="image"),
         ArquivosCat("tmp", "Arquivos temporários (/tmp)", "Seus arquivos em /tmp parados há mais de 3 dias",
@@ -1000,6 +1387,9 @@ def montar_categorias():
         if caminho.is_dir():
             cats.append(ArquivosCat(key, nome, "Pacotes baixados; as ferramentas baixam de novo se precisar",
                                     [caminho], icon="package"))
+    if (HOME / ".bun/install/cache").is_dir():
+        cats.append(ArquivosCat("bun", "Cache do Bun", "Pacotes baixados; o Bun baixa de novo se precisar",
+                                [HOME / ".bun/install/cache"], icon="package", risco="confira"))
     # categorias que moram em outros discos (HD2, pendrive...): lixeira do disco e shader cache da Steam
     try:
         discos = [d["mount"] for d in listar_discos()]
@@ -1034,6 +1424,13 @@ def montar_categorias():
         cats.append(JournalCat())
     if tem("flatpak"):
         cats.append(FlatpakUnusedCat())
+    if tem("pacman") and len(_kernels_instalados()) > 2:
+        cats.append(KernelsAntigosCat())
+    if tem("snapper"):
+        cats.append(SnapshotsCat())
+    for _bin in ("docker", "podman"):
+        if tem(_bin):
+            cats.append(ContainersCat(_bin))
     return {c.key: c for c in cats}
 
 
@@ -1318,7 +1715,9 @@ def parse_manual():
             contados.add(real)
             tam = _tamanho_manual(real)
         itens.append({"id": d["id"], "name": d["name"], "icon": d["icon"], "bin": d["bin"],
-                      "path": alvo or "", "shortcut": arq, "size": tam})
+                      "path": alvo or "", "shortcut": arq, "size": tam,
+                      "protected": _app_protegido("manual", d["id"]),
+                      "protect_why": "voce" if _app_protegido("manual", d["id"]) else ""})
     return itens + _appimages_soltos(contados)
 
 
@@ -1337,7 +1736,9 @@ def _appimages_soltos(conhecidos):
                     continue
                 conhecidos.add(real)
                 achados.append({"id": "arquivo:" + str(arq), "name": arq.stem, "icon": "", "bin": arq.name,
-                                "path": str(arq), "shortcut": "", "size": _tamanho_manual(str(arq))})
+                                "path": str(arq), "shortcut": "", "size": _tamanho_manual(str(arq)),
+                                "protected": _app_protegido("manual", "arquivo:" + str(arq)),
+                                "protect_why": "voce" if _app_protegido("manual", "arquivo:" + str(arq)) else ""})
     return achados
 
 
@@ -1419,6 +1820,8 @@ def _eh_script(caminho):
 
 def pre_remover_manual(ident):
     """Lista exata do que iria para a lixeira. Nada é alterado aqui."""
+    if _app_protegido("manual", ident):
+        return {"ok": False, "error": "Este aplicativo está na sua lista de proteção."}
     apps = parse_manual()
     app = next((m for m in apps if m["id"] == ident), None)
     if not app:
@@ -1707,6 +2110,7 @@ def remover_manual(ident, extras=()):
     if DRY:
         return sum(i["size"] for i in escolhidos)
     movidos, erro = [], None
+    remover_manual.ultimos_itens = []
     for i in escolhidos:  # programa primeiro: se falhar, o atalho continua no menu
         try:
             dest, inf, tam = mover_limpeza_para_lixeira(i["path"])
@@ -1716,6 +2120,9 @@ def remover_manual(ident, extras=()):
             break
     if movidos:
         _historico_lixeira_add_muitos(movidos)
+    remover_manual.ultimos_itens = [
+        {"id": _trash_id(inf), "orig": str(o), "trash": str(d), "size": int(t)}
+        for o, d, inf, t, _scope, _gid in movidos]
     APPS_CACHE["data"] = None
     if erro:
         raise RuntimeError(f"Parei em {erro}. O que já foi movido pode ser restaurado na Lixeira.")
@@ -1744,6 +2151,8 @@ def parse_flatpak():
                     "inst": p[3].strip(), "size": tam, "kind": tipo, "branch": p[5].strip(),
                     "arch": p[6].strip(), "runtime": "", "ref": ""}
             if tipo == "app":
+                item["protected"] = _app_protegido("flatpak", item["id"])
+                item["protect_why"] = "voce" if item["protected"] else ""
                 item["runtime"] = p[7].strip()
                 d_path = HOME / ".var/app" / item["id"]
                 item["data_size"] = tamanho_dir(d_path) if d_path.is_dir() else 0
@@ -2002,6 +2411,8 @@ def pre_desinstalar_pacman(nome):
     pacotes = coletar_apps()["pacman"]
     if not NOME_OK.match(nome) or nome not in {p["name"] for p in pacotes}:
         return {"ok": False, "error": "Pacote desconhecido."}
+    if _app_aberto("pacman", nome):
+        return {"ok": False, "aberto": True, "error": "O programa está aberto. Feche-o antes de desinstalar."}
     motivo = protecao_de(nome)
     if motivo == "voce":
         return {"ok": False, "error": "Este pacote está na sua lista de proteção."}
@@ -2077,6 +2488,10 @@ def pre_desinstalar_flatpak(ident):
     item = next((f for f in flat if f["id"] == ident and f["kind"] == "app"), None)
     if not item:
         return {"ok": False, "error": "Aplicativo Flatpak desconhecido."}
+    if _app_protegido("flatpak", ident):
+        return {"ok": False, "error": "Este aplicativo está na sua lista de proteção."}
+    if _app_aberto("flatpak", ident, item.get("name", "")):
+        return {"ok": False, "aberto": True, "error": "O programa está aberto. Feche-o antes de desinstalar."}
     ref = item.get("runtime") or ""
     if ref and not ref.startswith("runtime/"):
         ref = "runtime/" + ref
@@ -2152,22 +2567,47 @@ def abrir_consulta_app(corpo):
 
 
 def alternar_protecao_app(corpo):
-    """Adiciona ou remove um pacote pacman da lista protegidos_extra."""
+    """Protege/desprotege app (pacman, Flatpak, manual) ou pasta de cache."""
+    kind = str(corpo.get("kind", "pacman")).strip() or "pacman"
     ident = str(corpo.get("id", "")).strip()
     proteger = bool(corpo.get("protect", True))
-    if not NOME_OK.match(ident):
-        return {"ok": False, "error": "Nome de pacote inválido."}
-    if PROTEGIDOS.match(ident):
-        return {"ok": False, "error": "Pacotes essenciais do sistema já são protegidos automaticamente."}
+    if kind == "cache":
+        if not ident or "/" in ident or ident in (".", ".."):
+            return {"ok": False, "error": "Pasta de cache inválida."}
+        caminho = str(HOME / ".cache" / ident)
+        cfg = ler_config()
+        excl = list(cfg.get("exclusoes", []))
+        if proteger and caminho not in excl:
+            excl.append(caminho)
+        elif not proteger and caminho in excl:
+            excl.remove(caminho)
+        novo = gravar_config({"exclusoes": excl})
+        return {"ok": True, "exclusoes": novo["exclusoes"], "protected": caminho in novo["exclusoes"]}
+    if kind not in ("pacman", "flatpak", "manual") or not ident or "\n" in ident or len(ident) > 300:
+        return {"ok": False, "error": "Aplicativo inválido."}
+    if kind == "pacman":
+        if not NOME_OK.match(ident):
+            return {"ok": False, "error": "Nome de pacote inválido."}
+        if PROTEGIDOS.match(ident):
+            return {"ok": False, "error": "Pacotes essenciais do sistema já são protegidos automaticamente."}
     cfg = ler_config()
+    entrada = f"{kind}:{ident}"
+    apps = list(cfg.get("apps_protegidos", []))
     extras = list(cfg.get("protegidos_extra", []))
-    if proteger and ident not in extras:
-        extras.append(ident)
-    elif not proteger and ident in extras:
-        extras.remove(ident)
-    novo = gravar_config({"protegidos_extra": extras})
-    return {"ok": True, "protegidos_extra": novo["protegidos_extra"], "protected": ident in novo["protegidos_extra"]}
-
+    if proteger:
+        if entrada not in apps:
+            apps.append(entrada)
+        if kind == "pacman" and ident not in extras:
+            extras.append(ident)
+    else:
+        if entrada in apps:
+            apps.remove(entrada)
+        if kind == "pacman" and ident in extras:
+            extras.remove(ident)
+    novo = gravar_config({"apps_protegidos": apps, "protegidos_extra": extras})
+    return {"ok": True, "apps_protegidos": novo["apps_protegidos"],
+            "protegidos_extra": novo["protegidos_extra"],
+            "protected": entrada in novo["apps_protegidos"]}
 
 def desinstalar_app(corpo):
     tipo, ident = corpo.get("kind", ""), corpo.get("id", "")
@@ -2371,6 +2811,7 @@ CONFIG_PADRAO = {
     "idioma": "pt",
     "segundo_plano": False,
     "protegidos_extra": [],
+    "apps_protegidos": [],
     "exclusoes": [],
     "scan_pastas": [],
     "limites": {"dup_min_mb": 10, "big_min_mb": 1, "old_min_mb": 50, "old_dias": 180},
@@ -2387,6 +2828,15 @@ def _lista_protegidos(valor):
             out.append(v)
     return out[:200]
 
+
+def _lista_apps_protegidos(valor):
+    if not isinstance(valor, list):
+        return []
+    out = []
+    for v in valor:
+        if isinstance(v, str) and re.fullmatch(r"(pacman|flatpak|manual):[^\n\x00]{1,300}", v) and v not in out:
+            out.append(v)
+    return out[:200]
 
 def _eh_caminho_sistema(ap, permitir_ponto_media=False):
     ap = os.path.normpath(ap)
@@ -2497,6 +2947,7 @@ def ler_config():
         if isinstance(d.get("segundo_plano"), bool):
             cfg["segundo_plano"] = d["segundo_plano"]
         cfg["protegidos_extra"] = _lista_protegidos(d.get("protegidos_extra"))
+        cfg["apps_protegidos"] = _lista_apps_protegidos(d.get("apps_protegidos"))
         cfg["exclusoes"] = _lista_caminhos_config(d.get("exclusoes"), 200)
         cfg["scan_pastas"] = _lista_caminhos_config(d.get("scan_pastas"), 50)
         cfg["limites"] = _validar_limites(d.get("limites"), cfg["limites"])
@@ -2549,8 +3000,12 @@ def gravar_config(novo):
     if "protegidos_extra" in novo:
         cfg["protegidos_extra"] = _lista_protegidos(novo.get("protegidos_extra"))
         APPS_CACHE["data"] = None  # a proteção muda o que aparece como removível
+    if "apps_protegidos" in novo:
+        cfg["apps_protegidos"] = _lista_apps_protegidos(novo.get("apps_protegidos"))
+        APPS_CACHE["data"] = None
     if "exclusoes" in novo:
         cfg["exclusoes"] = _lista_caminhos_config(novo.get("exclusoes"), 200)
+        invalidar_cache_tamanhos()
     if "scan_pastas" in novo:
         cfg["scan_pastas"] = _lista_caminhos_config(novo.get("scan_pastas"), 50)
     if "limites" in novo:
@@ -2585,18 +3040,86 @@ def _boot_time():
     return 0
 
 
-def registrar_limpeza(tipo, nome, liberado):
-    if DRY or not liberado or liberado <= 0:
-        return
+def _itens_limpeza_validos(itens):
+    """Sanitiza a lista de itens de uma limpeza (o que foi para a lixeira)."""
+    saida = []
+    if not isinstance(itens, (list, tuple)):
+        return saida
+    for x in itens[:2000]:
+        if not isinstance(x, dict):
+            continue
+        iid, orig, trash = str(x.get("id") or ""), str(x.get("orig") or ""), str(x.get("trash") or "")
+        if not iid or not orig or not trash:
+            continue
+        try:
+            tam = int(x.get("size") or 0)
+        except (TypeError, ValueError):
+            tam = 0
+        saida.append({"id": iid[:64], "orig": orig, "trash": trash, "size": max(0, tam)})
+    return saida
+
+
+def registrar_limpeza(tipo, nome, liberado, itens=None):
+    """Registra a limpeza. Se ela foi para a lixeira, guarda os itens para
+    permitir "Desfazer esta limpeza" enquanto eles estiverem na lixeira.
+    Entradas antigas (sem id/itens) continuam válidas: só não são desfazíveis."""
+    itens_ok = _itens_limpeza_validos(itens)
+    if DRY or (not liberado or liberado <= 0) and not itens_ok:
+        return None
     h = _ler_json(HIST_LIMP, [])
     if not isinstance(h, list):
         h = []
-    h.append({"t": int(time.time()), "tipo": tipo, "nome": str(nome)[:80], "freed": int(liberado),
-              "b": _boot_id()})
+    entrada = {"id": secrets.token_hex(8), "t": int(time.time()), "tipo": tipo,
+               "nome": str(nome)[:80], "freed": int(liberado or 0), "b": _boot_id()}
+    if itens_ok:
+        entrada["itens"] = itens_ok
+    h.append(entrada)
     try:
         _gravar_json(HIST_LIMP, h[-1000:])
     except OSError:
         pass
+    return entrada
+
+
+def desfazer_limpeza(limpeza_id):
+    """Restaura os itens daquela limpeza que ainda estão na lixeira.
+
+    Item cujo local original já foi ocupado fica na lixeira e é relatado;
+    a limpeza só é marcada como desfeita quando não resta item restaurável.
+    """
+    h = _ler_json(HIST_LIMP, [])
+    if not isinstance(h, list):
+        h = []
+    entrada = next((x for x in h if isinstance(x, dict) and x.get("id") == str(limpeza_id)), None)
+    if entrada is None:
+        raise RuntimeError("Esta limpeza não está no histórico (ou é antiga demais para desfazer).")
+    itens = _itens_limpeza_validos(entrada.get("itens"))
+    if not itens:
+        raise RuntimeError("Esta limpeza não foi para a lixeira, então não dá para desfazer por aqui.")
+    if entrada.get("desfeita_em"):
+        raise RuntimeError("Esta limpeza já foi desfeita.")
+    entradas = lixeira_entradas()
+    por_id = {x["id"]: x for x in entradas}
+    restaurados, falhas, restantes = 0, [], 0
+    for item in itens:
+        if item["id"] not in por_id:
+            continue  # já saiu da lixeira (restaurado ou esvaziado)
+        try:
+            restaurar_lixeira(item["id"], _entradas=entradas)
+            restaurados += 1
+        except RuntimeError as e:
+            falhas.append(f"{os.path.basename(item['orig'])}: {e}")
+            restantes += 1
+    if not DRY and restantes == 0 and restaurados:
+        entrada["desfeita_em"] = int(time.time())
+        entrada["restaurados"] = restaurados
+        try:
+            _gravar_json(HIST_LIMP, h[-1000:])
+        except OSError:
+            pass
+    return {"ok": True, "dry": DRY, "restaurados": restaurados,
+            "falhas": falhas, "restantes": restantes,
+            "desfeita": bool(entrada.get("desfeita_em"))}
 
 
 def _historico_da_sessao(x, boot, btime):
@@ -2623,9 +3146,21 @@ def resumo_historico():
             pass
     agora = datetime.now()
     ini_mes = datetime(agora.year, agora.month, 1).timestamp()
+
+    def publico(x):
+        # não devolve os caminhos dos itens; só o que a tela precisa para o botão Desfazer
+        itens = _itens_limpeza_validos(x.get("itens"))
+        ainda = sum(1 for i in itens if os.path.lexists(i["trash"]))
+        return {"id": str(x.get("id") or ""), "t": x["t"], "tipo": x.get("tipo", ""),
+                "nome": x.get("nome", ""), "freed": x["freed"],
+                "n_itens": len(itens), "ainda_lixeira": ainda,
+                "desfeita": bool(x.get("desfeita_em")),
+                "desfazivel": bool(x.get("id") and itens and ainda and not x.get("desfeita_em"))}
+
     return {"total": sum(x["freed"] for x in h),
             "mes": sum(x["freed"] for x in h if x["t"] >= ini_mes),
-            "n": len(h), "dias": HIST_DIAS, "items": list(reversed(h[-30:]))}
+            "n": len(h), "dias": HIST_DIAS,
+            "items": [publico(x) for x in reversed(h[-30:])]}
 
 
 # ---------- snapshots do btrfs (Snapper) ----------
@@ -3980,7 +4515,8 @@ def _montar_resultado(cfg, ctx, arvore, dups, seg):
         except OSError:
             m = 0
         ok, x = _lib(p)
-        d = {"p": p, "t": ok, "m": m}
+        d = {"p": p, "t": ok, "m": m, "nome": os.path.basename(p),
+             "pasta": os.path.dirname(p) or "/"}
         if x:
             d["x"] = x
         return d
@@ -4506,11 +5042,14 @@ def mover_lote_para_lixeira(paths):
         dups = _esquecer_muitos_no_resultado(movidos)
         invalidar_tamanhos_caminhos(movidos)
     return {"ok": True, "dry": DRY, "moved": movidos, "count": len(movidos),
-            "freed": freed, "errors": erros, "dups": dups}
+            "freed": freed, "errors": erros, "dups": dups,
+            "itens": [{"id": _trash_id(inf), "orig": str(o), "trash": str(d), "size": int(t)}
+                      for o, d, inf, t, _scope, _gid in hist_itens]}
 
 
-def restaurar_lixeira(item_id):
-    item = next((x for x in lixeira_entradas() if x["id"] == item_id), None)
+def restaurar_lixeira(item_id, _entradas=None):
+    item = next((x for x in (_entradas if _entradas is not None else lixeira_entradas())
+                 if x["id"] == item_id), None)
     if not item:
         raise RuntimeError("Este item já não está na lixeira.")
     orig = os.path.abspath(item["orig"])
@@ -4575,7 +5114,11 @@ def restaurar_lixeira(item_id):
     return {"ok": True, "path": orig}
 
 
-def esvaziar_lixeira(ids=None):
+def esvaziar_lixeira(ids=None, confirmacao=None):
+    # Esvaziar TUDO é irreversível: exige a confirmação reforçada da tela
+    # (digitar ESVAZIAR + segurar o botão). Itens selecionados não exigem.
+    if ids is None and str(confirmacao or "").strip().upper() != "ESVAZIAR":
+        raise RuntimeError("Confirmação reforçada necessária: digite ESVAZIAR e segure o botão.")
     total, erros = 0, []
     if ids is not None:
         alvo = {str(x) for x in ids if x}
@@ -5456,8 +5999,22 @@ def hd_particoes(dev):
                 motivo = "é a partição de inicialização EFI (ESP)"
             elif fstype in FSTYPES_PROTEGIDOS:
                 motivo = f"contém estrutura protegida ({fstype})"
+            pastas, livre = [], None
+            if mps:
+                try:
+                    livre = shutil.disk_usage(mps[0]).free
+                except OSError:
+                    livre = None
+                try:
+                    with os.scandir(mps[0]) as it:
+                        pastas = sorted(e.name for e in it
+                                        if not e.name.startswith(".")
+                                        and e.is_dir(follow_symlinks=False))[:12]
+                except OSError:
+                    pastas = []
             out.append({"dev": path_part, "nome": nome, "size": int(f.get("size") or 0),
                         "fs": fstype, "label": f.get("label") or "", "mounts": mps,
+                        "pastas": pastas, "livre": livre,
                         "bloqueada": bool(motivo), "motivo": motivo,
                         "isolada": reg.get(f.get("uuid") or "") if f.get("uuid") else None})
     return out
@@ -5540,7 +6097,7 @@ def _iso_worker(part, label, cancel_file=None):
             pass
 
 
-def iso_iniciar(part, confirmacao):
+def iso_iniciar(part, confirmacao, backup_ok=False):
     for t in ("pkexec", "mkfs.ext4", "badblocks"):
         if not tem(t):
             return {"ok": False, "error": f"{t} não encontrado (pacote polkit/e2fsprogs)."}
@@ -5562,6 +6119,9 @@ def iso_iniciar(part, confirmacao):
         return {"ok": False, "error": "Operação bloqueada: a partição " + pt["motivo"] + "."}
     if confirmacao != pt["nome"]:
         return {"ok": False, "error": "Confirmação incorreta: digite o nome da partição."}
+    if backup_ok is not True:
+        return {"ok": False, "error": "Confirme que fez backup do que importa nesta partição "
+                                      "(ou que não há nada importante nela) antes de formatar."}
     cancel_file = _novo_cancel_file("iso-cancel")
     with SCAN_LOCK:
         with HD_LOCK, ISO_LOCK:
@@ -6175,7 +6735,9 @@ class H(BaseHTTPRequestHandler):
                     nota = ("Foi para a lixeira: dá para restaurar na aba Lixeira. "
                             "O espaço só libera de vez ao esvaziar a lixeira.")
                 registrar_limpeza("limpeza", cat.nome + (" (para a lixeira)" if foi_lixeira else "")
-                                  + (" (itens selecionados)" if only is not None else ""), freed)
+                                  + (" (itens selecionados)" if only is not None else ""), freed,
+                                  itens=(getattr(cat, "ultimos_itens_lixeira", [])
+                                         if foi_lixeira else None))
                 return self._send(200, {"ok": True, "freed": freed, "estimated": liberado,
                                         "delta": real, "nota": nota, "dry": DRY,
                                         "lixeira": foi_lixeira})
@@ -6196,7 +6758,8 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/hd/cancel":
             return self._send(200, hd_cancelar())
         if u.path == "/api/hd/iso/start":
-            return self._send(200, iso_iniciar(str(corpo.get("part", "")), str(corpo.get("confirm", ""))))
+            return self._send(200, iso_iniciar(str(corpo.get("part", "")), str(corpo.get("confirm", "")),
+                                               backup_ok=corpo.get("backup") is True))
         if u.path == "/api/hd/iso/cancel":
             return self._send(200, iso_cancelar())
         if u.path == "/api/scan/start":
@@ -6213,6 +6776,11 @@ class H(BaseHTTPRequestHandler):
                     r = mover_para_lixeira(alvo)
                     if not DRY:
                         invalidar_tamanhos_caminhos([alvo])
+                        registrar_limpeza("verificacao", "Verificação profunda (para a lixeira)",
+                                          r.get("size", 0),
+                                          itens=[{"id": r.get("id", ""), "orig": alvo,
+                                                  "trash": r.get("trash", ""),
+                                                  "size": r.get("size", 0)}])
                     return self._send(200, dict(r, ok=True))
                 except Exception as e:  # noqa: BLE001
                     return self._send(200, {"ok": False, "error": str(e)})
@@ -6228,6 +6796,9 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": False, "error": "outra limpeza em andamento"})
             try:
                 r = mover_lote_para_lixeira(corpo.get("paths", []))
+                if not DRY and r.get("itens"):
+                    registrar_limpeza("verificacao", "Verificação profunda (para a lixeira)",
+                                      r.get("freed", 0), itens=r.get("itens"))
                 return self._send(200, dict(r, ok=True))
             except Exception as e:  # noqa: BLE001
                 return self._send(200, {"ok": False, "error": str(e)})
@@ -6245,6 +6816,18 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": False, "error": str(e)})
             finally:
                 CLEAN_LOCK.release()
+        if u.path == "/api/history/undo":
+            if not CLEAN_LOCK.acquire(blocking=False):
+                return self._send(200, {"ok": False, "error": "outra limpeza em andamento"})
+            try:
+                r = desfazer_limpeza(str(corpo.get("id", "")))
+                if not DRY:
+                    invalidar_tamanhos()
+                return self._send(200, r)
+            except Exception as e:  # noqa: BLE001
+                return self._send(200, {"ok": False, "error": str(e)})
+            finally:
+                CLEAN_LOCK.release()
         if u.path == "/api/trash/empty":
             if not CLEAN_LOCK.acquire(blocking=False):
                 return self._send(200, {"ok": False, "error": "outra limpeza em andamento"})
@@ -6252,7 +6835,7 @@ class H(BaseHTTPRequestHandler):
                 ids = corpo.get("ids") if isinstance(corpo, dict) else None
                 if ids is not None and not isinstance(ids, list):
                     return self._send(200, {"ok": False, "error": "lista de itens inválida"})
-                r = esvaziar_lixeira(ids=ids)
+                r = esvaziar_lixeira(ids=ids, confirmacao=corpo.get("confirm"))
                 if not DRY:
                     invalidar_tamanhos()
                 desc = f"Esvaziou {len(ids)} item(ns) da lixeira" if ids else "Esvaziou a lixeira"
@@ -6312,7 +6895,9 @@ class H(BaseHTTPRequestHandler):
                 liberado = desinstalar_app(corpo)
                 registrar_limpeza("app", "Removeu dependências sem uso" if corpo.get("kind") == "orfaos"
                                  else "Removeu pacotes opcionais sem uso" if corpo.get("kind") == "opcionais"
-                                 else "Desinstalou " + str(corpo.get("id", ""))[:60], liberado)
+                                 else "Desinstalou " + str(corpo.get("id", ""))[:60], liberado,
+                                 itens=(getattr(remover_manual, "ultimos_itens", [])
+                                        if corpo.get("kind") == "manual" else None))
                 return self._send(200, {"ok": True, "freed": liberado, "dry": DRY})
             except Exception as e:  # noqa: BLE001
                 return self._send(200, {"ok": False, "error": str(e)})
@@ -7566,6 +8151,7 @@ input[type=checkbox]{width:16px;height:16px;margin-top:6px;accent-color:var(--ac
 .imp-rapido{background:rgba(46,184,114,.14);color:#2eb872;border-color:rgba(46,184,114,.28)}
 .imp-lento{background:rgba(76,141,255,.14);color:#6aa3ff;border-color:rgba(76,141,255,.28)}
 .imp-revisar{background:rgba(245,166,35,.15);color:#f5a623;border-color:rgba(245,166,35,.3)}
+.imp-perfil{background:rgba(244,114,182,.16);color:#f472b6;border-color:rgba(244,114,182,.35)}
 /* actionbar */
 .actionbar{position:fixed;left:var(--sw);right:0;bottom:0;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:saturate(140%) blur(10px);-webkit-backdrop-filter:saturate(140%) blur(10px);border-top:1px solid var(--line);padding:12px 24px;z-index:6}
 .actionbar .in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:12px}
@@ -7707,6 +8293,19 @@ label.chk input{margin:0}
 .pick.off{opacity:.5;cursor:default}.pick .mid{flex:1;min-width:0}
 .warnbox{background:var(--errs);border:1px solid var(--errb);border-radius:8px;padding:10px 12px;margin:10px 0;font-size:13px;color:var(--fg)}
 .warnbox ol{margin:6px 0 0;padding-left:20px;color:var(--mut)}
+.dup-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;margin-top:8px}
+.dup-copy{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--hover);min-width:0}
+.dup-copy.sel{border-color:var(--errb);background:var(--errs)}
+.dup-copy .dp{font-weight:650;font-size:13.5px;color:var(--fg);word-break:break-all}
+.dup-copy .dc{font-size:12px;color:var(--mut);word-break:break-all;margin-top:3px}
+.dup-copy .dr{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.tr-sec{margin-top:10px}.tr-sec h5{margin:0 0 6px;font-size:12.5px;color:var(--fg)}
+.tr-sec ul{margin:0;padding-left:18px;color:var(--mut);font-size:12.5px;max-height:150px;overflow:auto}
+.holdbtn{position:relative;overflow:hidden;isolation:isolate}
+.holdbtn::after{content:"";position:absolute;inset:0;width:0;background:rgba(255,255,255,.28);z-index:-1}
+.holdbtn.holding::after{width:100%;transition:width 1.2s linear}
+.iso-prev{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;background:var(--hover)}
+.iso-prev .chips{margin-top:6px}
 .modal input[type=text]{width:100%;box-sizing:border-box;padding:8px 12px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:inherit;margin-top:6px}
 .savebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0 4px}
 /* a11y & misc */
@@ -8880,6 +9479,18 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 .paperball:after{transform:rotate(-32deg) scale(.72)}
 @media (prefers-reduced-motion:reduce){.mtile{animation:none}.mtile.crumple{animation:none;opacity:.2}.trashlevel i{transition:none}}
 
+/* tela bonitinha antes da senha (polkit do sistema vem depois) */
+.senha-wrap{text-align:center;padding:6px 4px 2px}
+.senha-tux{position:relative;width:128px;height:128px;margin:2px auto 10px}
+.senha-tux img{width:128px;height:128px;object-fit:contain;animation:senhaBob 2.2s ease-in-out infinite}
+.senha-lock{position:absolute;right:2px;bottom:6px;width:44px;height:44px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(0,0,0,.35);animation:senhaLock 2.2s ease-in-out infinite}
+.senha-lock svg{width:22px;height:22px}
+@keyframes senhaBob{0%,100%{transform:translateY(0) rotate(-1.5deg)}50%{transform:translateY(-7px) rotate(1.5deg)}}
+@keyframes senhaLock{0%,100%{transform:scale(1)}50%{transform:scale(1.1) rotate(-6deg)}}
+.senha-wrap h4{font-size:19px;margin-bottom:6px}
+.senha-wrap .btns{justify-content:center}
+@media (prefers-reduced-motion:reduce){.senha-tux img,.senha-lock{animation:none}}
+
 </style></head><body>
 <div id="splash" aria-hidden="true">
   <div class="splash-inner">
@@ -8934,6 +9545,7 @@ IC.github='<path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3
 IC.trash='<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>';
 IC.copy='<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>';
 IC.expand='<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
+IC.lock='<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1.6"/>';
 IC.shield='<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/>';
 IC.alert='<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>';
 IC.panel='<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9.5" y1="4" x2="9.5" y2="20"/><polyline points="16.5 9.5 14 12 16.5 14.5"/>';
@@ -9262,10 +9874,10 @@ Object.assign(I18N,{
  "Configurações e históricos":"Settings and history","Salvar configurações":"Save settings","Voltar ao padrão":"Reset to defaults","Desfazer":"Undo","Alterações não salvas":"Unsaved changes","Tudo salvo":"All saved",
  "✓ Configurações salvas e valendo agora.":"✓ Settings saved and active now.",
  "Desinstalar Linux Clean Space":"Uninstall Linux Clean Space","Desinstalar…":"Uninstall…",
- "Limpeza rápida do sistema":"Quick system cleanup","Remove apenas caches e arquivos temporários recriáveis do sistema, sempre com confirmação antes de apagar.":"Removes only regenerable system caches and temporary files, always asking for confirmation first.",
+ "Limpeza rápida do sistema":"Quick system cleanup","Remove só o que é seguro e recriável do sistema, sempre com confirmação. Cache de aplicativo/perfil não entra aqui.":"Removes only regenerable system caches and temporary files, always asking for confirmation first.",
  "Apagar cache do sistema":"Clear system cache","Apagar temporários do sistema":"Clear system temp files","Apagar cache e temporários":"Clear cache & temp files",
  "Apagar cache do sistema?":"Clear system cache?","Apagar temporários do sistema?":"Clear system temporary files?","Apagar cache e temporários do sistema?":"Clear system cache and temporary files?",
- "Apenas arquivos recriáveis destas categorias serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these categories will be cleaned. No personal documents are deleted.",
+ "Só categorias seguras entram aqui (cache de aplicativo e perfil ficam de fora). Confira a lista: parte pode ir para a lixeira e parte apaga de vez.":"Only regenerable files from these categories will be cleaned. No personal documents are deleted.",
  "Limpando...":"Cleaning...","Limpeza concluída":"Cleanup complete","Simulação concluída":"Simulation complete",
  "Segundo plano e atualizações":"Background & updates","Manter ativo em segundo plano":"Keep running in background",
  "Quando ativado, fechar a janela mantém o ícone do aplicativo na bandeja do sistema (painel) e continua verificando atualizações do repositório a cada 30 minutos.":"When enabled, closing the window keeps the app icon in the system tray (panel) and keeps checking the repository for updates every 30 minutes.",
@@ -9390,6 +10002,20 @@ Object.assign(I18N,{"Não foi possível abrir o programa":"Could not open the pr
 Object.assign(I18N_ES,{"Não foi possível abrir o programa":"No se pudo abrir el programa","Modo simulação: nada foi aberto.":"Modo simulación: no se abrió nada."});
 I18N_RE.push([/^Abrindo (.+)…$/,(m,a)=>"Opening "+a+"…"],[/^Abrir (.+)$/,(m,a)=>"Open "+a]);
 I18N_RE_ES.push([/^Abrindo (.+)…$/,(m,a)=>"Abriendo "+a+"…"],[/^Abrir (.+)$/,(m,a)=>"Abrir "+a]);
+Object.assign(I18N,{"Preciso da sua senha":"I need your password","Para mexer em partes do sistema, o Linux vai pedir a sua senha na janela dele. É só confirmar lá.":"To change system parts, Linux will ask for your password in its own window. Just confirm there.","Se cancelar, nada é apagado.":"If you cancel, nothing is deleted.","Continuar":"Continue"});
+Object.assign(I18N,{"Perfil — confira":"Profile — check","Confira":"Check","Seguro":"Safe","App aberto — será pulado":"App open — will be skipped","Protegido":"Protected","Aplicativo protegido":"App protected","Item protegido":"Item protected","Proteção removida":"Protection removed","Confira item a item: alguns apps guardam login e extensões aqui. Perfil não é limpo por padrão.":"Check item by item: some apps keep logins and extensions here. Profiles are not cleaned by default.","Confira item a item: perfil, login e extensões ficam de fora; só cache de verdade é limpo.":"Check item by item: profiles, logins and extensions are left out; only real cache is cleaned."});
+Object.assign(I18N_ES,{"Preciso da sua senha":"Necesito tu contraseña","Para mexer em partes do sistema, o Linux vai pedir a sua senha na janela dele. É só confirmar lá.":"Para cambiar partes del sistema, Linux pedirá tu contraseña en su propia ventana. Solo confírmala allí.","Se cancelar, nada é apagado.":"Si cancelas, no se borra nada.","Continuar":"Continuar"});
+Object.assign(I18N_ES,{"Perfil — confira":"Perfil — revisa","Confira":"Revisa","Seguro":"Seguro","App aberto — será pulado":"App abierta — se omitirá","Protegido":"Protegido","Aplicativo protegido":"Aplicación protegida","Item protegido":"Elemento protegido","Proteção removida":"Protección eliminada","Confira item a item: alguns apps guardam login e extensões aqui. Perfil não é limpo por padrão.":"Revisa elemento por elemento: algunas apps guardan inicios de sesión y extensiones aquí. El perfil no se limpia por defecto.","Confira item a item: perfil, login e extensões ficam de fora; só cache de verdade é limpo.":"Revisa elemento por elemento: perfiles, inicios de sesión y extensiones quedan fuera; solo se limpia la caché real."});
+
+Object.assign(I18N,{"Kernels antigos":"Old kernels","Mantém o kernel em uso e um reserva; só oferece os extras além de 2":"Keeps the running kernel and one fallback; only offers extras beyond 2","Snapshots antigos do sistema":"Old system snapshots","Pontos de restauração do Snapper; mantém os 2 mais recentes":"Snapper restore points; keeps the 2 most recent","Cache do Bun":"Bun cache","Pacotes baixados; o Bun baixa de novo se precisar":"Downloaded packages; Bun downloads them again if needed"});
+Object.assign(I18N_ES,{"Kernels antigos":"Kernels antiguos","Mantém o kernel em uso e um reserva; só oferece os extras além de 2":"Mantiene el kernel en uso y uno de reserva; solo ofrece los extras más allá de 2","Snapshots antigos do sistema":"Snapshots antiguos del sistema","Pontos de restauração do Snapper; mantém os 2 mais recentes":"Puntos de restauración de Snapper; mantiene los 2 más recientes","Cache do Bun":"Caché de Bun","Pacotes baixados; o Bun baixa de novo se precisar":"Paquetes descargados; Bun los descarga de nuevo si hace falta"});
+I18N_RE.push([/^Imagens paradas \((.+)\)$/,(m,a)=>"Unused images ("+a+")"]);
+I18N_RE_ES.push([/^Imagens paradas \((.+)\)$/,(m,a)=>"Imágenes sin uso ("+a+")"]);
+Object.assign(I18N,{"Desfazer esta limpeza":"Undo this cleanup","Desfazer":"Undo","Esta limpeza já foi desfeita":"This cleanup was already undone","Restaurar os itens desta limpeza?":"Restore the items from this cleanup?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"They return from the trash to their original place. If something is already there, that item stays in the trash.","Itens restaurados":"Items restored","Segure para esvaziar tudo":"Hold to empty everything","Digite ESVAZIAR para liberar o botão":"Type ESVAZIAR to enable the button","Maiores itens":"Largest items","Mais recentes":"Most recent","Parecem perfil de app":"Look like app profiles","Confira: pode ter login, extensões ou dados do app.":"Check: may contain logins, extensions or app data.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"I backed up what matters on this partition (or there is nothing important on it)","Prévia da partição":"Partition preview","Rótulo":"Label","Sem rótulo":"No label","Montagem":"Mount point","Não montada":"Not mounted","Pastas principais":"Main folders","Nenhuma pasta visível (ou partição não montada)":"No visible folders (or partition not mounted)","Espaço livre":"Free space","Tamanho":"Size","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"I understand: there is an app profile in this cleanup and only real cache will be cleaned; the profile stays.","Aguardando a prévia para conferir perfil...":"Waiting for the preview to check for profiles...","Cópia que fica":"Copy that stays","Vai para a lixeira":"Goes to the trash","Apagar esta cópia":"Delete this copy","Pasta":"Folder","Caminho completo":"Full path","Comparar cópias lado a lado":"Compare copies side by side","modificado":"modified"});
+Object.assign(I18N_ES,{"Desfazer esta limpeza":"Deshacer esta limpieza","Desfazer":"Deshacer","Esta limpeza já foi desfeita":"Esta limpieza ya fue deshecha","Restaurar os itens desta limpeza?":"¿Restaurar los elementos de esta limpieza?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"Vuelven de la papelera a su lugar original. Si ya hay algo allí, ese elemento se queda en la papelera.","Itens restaurados":"Elementos restaurados","Segure para esvaziar tudo":"Mantén presionado para vaciar todo","Digite ESVAZIAR para liberar o botão":"Escribe ESVAZIAR para habilitar el botón","Maiores itens":"Elementos más grandes","Mais recentes":"Más recientes","Parecem perfil de app":"Parecen perfiles de app","Confira: pode ter login, extensões ou dados do app.":"Revisa: puede tener inicios de sesión, extensiones o datos de la app.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"Ya hice copia de lo importante en esta partición (o no hay nada importante en ella)","Prévia da partição":"Vista previa de la partición","Rótulo":"Etiqueta","Sem rótulo":"Sin etiqueta","Montagem":"Punto de montaje","Não montada":"No montada","Pastas principais":"Carpetas principales","Nenhuma pasta visível (ou partição não montada)":"Ninguna carpeta visible (o partición no montada)","Espaço livre":"Espacio libre","Tamanho":"Tamaño","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"Entendido: hay un perfil de app en esta limpieza y solo se limpiará la caché real; el perfil se queda.","Aguardando a prévia para conferir perfil...":"Esperando la vista previa para revisar perfiles...","Cópia que fica":"Copia que se queda","Vai para a lixeira":"Va a la papelera","Apagar esta cópia":"Borrar esta copia","Pasta":"Carpeta","Caminho completo":"Ruta completa","Comparar cópias lado a lado":"Comparar copias lado a lado","modificado":"modificado"});
+I18N_RE.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" item(s) still in the trash"]);
+I18N_RE_ES.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" elemento(s) aún en la papelera"]);
+
 function langPref(){const i=S.cfg&&S.cfg.idioma;return i==="en"||i==="es"?i:"pt"}
 function trText(t){
   if(!t||!t.trim())return t;
@@ -9561,7 +10187,7 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   if(foldersD().length){const F=foldersD(),fec=S.col.has("man"),fs=F.reduce((a,c)=>a+(S.sizes[c.key]||0),0);
     lst+=`<section class="lg t-man">`+grpH("man","userfolder","Só manual","Suas pastas pessoais (somente leitura). Você decide o que remover.",F.length,fec,false,fs,F.some(c=>S.sizes[c.key]===undefined),false,pct(fs))+(fec?"":F.map(c=>cardHtml(c,used,false)).join(""))+`</section>`}
   const FR={cache:"Dados temporários dos apps",flatpakcache:"Temporários dos apps Flatpak",npm:"Downloads de programação (npm)",nvcache:"Gráficos da placa NVIDIA",steamshader:"Gráficos de jogos (Steam)",thumbs:"Miniaturas de imagens"},fn=c=>FR[c.key]||c.nome;
-  const FRD={cache:"Arquivos que os programas guardam para abrir mais rápido. Eles recriam sozinhos.",flatpakcache:"O mesmo para os programas instalados via Flatpak. Recriam sozinhos.",npm:"Pacotes que o Node já baixou. Só baixa de novo se você precisar.",nvcache:"Gráficos pré-calculados da placa NVIDIA. Recriam sozinhos.",steamshader:"Gráficos pré-calculados dos jogos da Steam. Recriam sozinhos.",thumbs:"Miniaturas das suas imagens. São refeitas quando você abre a pasta."};
+  const FRD={cache:"Confira item a item: alguns apps guardam login e extensões aqui. Perfil não é limpo por padrão.",flatpakcache:"Confira item a item: perfil, login e extensões ficam de fora; só cache de verdade é limpo.",npm:"Pacotes que o Node já baixou. Só baixa de novo se você precisar.",nvcache:"Gráficos pré-calculados da placa NVIDIA. Recriam sozinhos.",steamshader:"Gráficos pré-calculados dos jogos da Steam. Recriam sozinhos.",thumbs:"Miniaturas das suas imagens. São refeitas quando você abre a pasta."};
   const nf=b=>Math.round(b/4194304);
   const bubs=[...CD.map(c=>[c,(c.risco||"seguro")]),...foldersD().map(c=>[c,"man"])].filter(x=>S.sizes[x[0].key]>0).sort((a,b)=>S.sizes[b[0].key]-S.sizes[a[0].key]),bmax=bubs.length?S.sizes[bubs[0][0].key]:1,ord=[],bLoad=CD.some(c=>S.sizes[c.key]===undefined);
   bubs.forEach((x,i)=>{i%2?ord.push(x):ord.unshift(x)});
@@ -9607,7 +10233,7 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     }
   }
   const dtl=x=>{const c=x[0],k=x[1],sz=S.sizes[c.key],sel=S.sel.has(c.key),part=sel&&S.subex[c.key]&&S.subex[c.key].size,cl=k==="seguro"?"ok":"warn",op=S.open.has(c.key),dt=S.det[c.key],st=S.status[c.key]||"",stt=st==="run"?`<span class="mut small">limpando…</span>`:st==="ok"?`<span class="ok small">✓ limpo</span>`:st.startsWith("err:")?`<span class="err small">${esc(st.slice(4))}</span>`:"";
-    const rows=op?`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(y=>y.id?`<label class="subrow"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(y.id)}" ${S.sel.has(c.key)&&!(S.subex[c.key]&&S.subex[c.key].has(y.id))?"checked":""} ${S.cleaning?"disabled":""} aria-label="Incluir ${esc(y.rotulo||y.nome)} na limpeza">${appIc(y)}<span class="sn" title="${esc(y.nome)}">${esc(y.rotulo||y.nome)}${y.rotulo&&y.rotulo!==y.nome?`<em>${esc(y.nome)}</em>`:""}</span>${y.impacto?`<span class="imp imp-${esc(y.impacto)}">${esc(y.impacto_rotulo||y.impacto)}</span>`:""}<span class="ss">${fmt(y.size)}</span></label>`:`<div><span>${esc(y.nome)}</span><span>${fmt(y.size)}</span></div>`).join(""):`<div>(nada para mostrar)</div>`)}</div>`:"";
+    const rows=op?`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(y=>y.id?`<div class="subrow"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(y.id)}" ${S.sel.has(c.key)&&!(S.subex[c.key]&&S.subex[c.key].has(y.id))?"checked":""} ${S.cleaning?"disabled":""} aria-label="Incluir ${esc(y.rotulo||y.nome)} na limpeza">${appIc(y)}<span class="sn" title="${esc(y.caminho||y.nome)}">${esc(y.rotulo||y.nome)}${y.caminho?`<em>${esc(y.caminho)}</em>`:""}${y.aviso?`<em>${esc(y.aviso)}</em>`:""}</span>${y.impacto?`<span class="imp imp-${esc(y.impacto)}">${esc(y.impacto_rotulo||y.impacto)}</span>`:""}<button type="button" class="btn sm" data-a="protectitem" data-k="${esc(c.key)}" data-v="${esc(y.id)}">${y.protegido?"Desproteger":"Proteger"}</button><span class="ss">${fmt(y.size)}</span></div>`:`<div><span>${esc(y.nome)}</span><span>${fmt(y.size)}</span></div>`).join(""):`<div>(nada para mostrar)</div>`)}</div>`:"";
     const bt=sel?(part?"✓ Marcado em parte · tocar para tirar":"✓ Marcado · tocar para tirar"):"Marcar para limpar";
     return `<div class="bdet card b-${cl}"><div class="bdh"><span class="bdo">${svg(c.icon)}</span><div class="bdm"><div class="be">${sel?"Marcado para limpar":"Ainda não marcado"}${stt?" · ":""}${stt}</div><div class="bdt">${esc(fn(c))}<span class="bsz">${part?fmt(selSize(c.key))+" de "+fmt(sz):fmt(sz)}</span></div><div class="bdd">${esc(FRD[c.key]||c.desc||"")}</div></div></div>${k==="confira"?`<div class="bdw">Cuidado: isto pode afetar algo que você usa. Confira os itens antes.</div>`:""}${c.root?`<div class="bdw">Vai pedir a sua senha.</div>`:""}${c.lixeira?`<div class="bdw">Vai para a lixeira: dá para restaurar depois na aba Lixeira.</div>`:`<div class="bdw">Apaga de vez, sem volta: não dá para restaurar.</div>`}<div class="bda"><button type="button" class="btn${sel?" pri":""} bdb" data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}>${bt}</button><button type="button" class="bdl" data-a="details" data-v="${esc(c.key)}" aria-expanded="${op}">${op?(c.sub?"Fechar a lista de apps ▴":"Fechar os itens ▴"):(c.sub?"Ver os apps ▾":"Ver os itens ▾")}</button></div>${op&&c.sub?`<div class="bdh2">Marque só os apps que quiser limpar:</div>`:""}${rows}</div>`};
   const sheet=fc?`<div class="sheetbg" data-a="closefocus"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(fn(fc[0]))}"><div class="sgrip"></div><button type="button" class="sx" data-a="closefocus" aria-label="Fechar">✕</button>${dtl(fc)}</div>`:"";
@@ -9634,7 +10260,7 @@ function onlyQ(k){const o=onlyOf(k);return o&&o.length?"&only="+encodeURICompone
 function selSize(k){const base=S.sizes[k]||0,ex=S.subex[k];if(!ex||!ex.size)return base;return Math.max(0,base-(S.det[k]||[]).filter(x=>ex.has(x.id)).reduce((a,x)=>a+x.size,0))}
 function cardHtml(c,used,temp){
   const sz=S.sizes[c.key],load=sz===undefined,frac=used&&sz?sz/used:0,st=S.status[c.key]||"";
-  let stt="",riskBadge=(c.risco||"seguro")==="seguro"?`<span class="badge okb">Seguro</span>`:`<span class="badge warn">Revisar</span>`;
+  let stt="",riskBadge=(c.risco||"seguro")==="seguro"?`<span class="badge okb">Seguro</span>`:`<span class="badge warn">Confira</span>`;
   if(st==="run")stt=` <span class="spin"></span> <span class="mut small">limpando...</span>`;else if(st==="ok")stt=` <span class="ok small">✓ limpo</span>`;else if(st.startsWith("err:"))stt=` <span class="err small">${esc(st.slice(4))}</span>`;
   let h=`<div class="card"><div class="item">`;
   if(temp)h+=`<input type="checkbox" data-a="toggle" data-v="${esc(c.key)}" aria-label="Incluir ${esc(c.nome)} na limpeza" ${S.sel.has(c.key)?"checked":""} ${S.cleaning?"disabled":""}${S.sel.has(c.key)&&S.subex[c.key]&&S.subex[c.key].size?' data-ind="1"':""}>`;
@@ -9643,7 +10269,7 @@ function cardHtml(c,used,temp){
   h+=`<div class="toolbar mt8"><button class="link" data-a="details" data-v="${esc(c.key)}">${S.open.has(c.key)?"Ocultar detalhes":"Ver detalhes"}</button>`;
   if(!temp)h+=`<button class="link" data-a="openfolder" data-v="${esc(c.key)}">Abrir pasta</button>`;
   h+=`</div>`;
-  if(S.open.has(c.key)){const dt=S.det[c.key];h+=`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(x=>x.id?`<label class="subrow"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(x.id)}" ${S.sel.has(c.key)&&!(S.subex[c.key]&&S.subex[c.key].has(x.id))?"checked":""} ${S.cleaning?"disabled":""} aria-label="Incluir ${esc(x.rotulo||x.nome)} na limpeza">${appIc(x)}<span class="sn" title="${esc(x.nome)}">${esc(x.rotulo||x.nome)}${x.rotulo&&x.rotulo!==x.nome?`<em>${esc(x.nome)}</em>`:""}</span>${x.impacto?`<span class="imp imp-${esc(x.impacto)}">${esc(x.impacto_rotulo||x.impacto)}</span>`:""}<span class="ss">${fmt(x.size)}</span></label>`:`<div><span>${esc(x.nome)}</span><span>${fmt(x.size)}</span></div>`).join(""):`<div>(sem detalhes)</div>`)}</div>`}
+  if(S.open.has(c.key)){const dt=S.det[c.key];h+=`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(x=>x.id?`<div class="subrow"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(x.id)}" ${S.sel.has(c.key)&&!(S.subex[c.key]&&S.subex[c.key].has(x.id))?"checked":""} ${S.cleaning?"disabled":""} aria-label="Incluir ${esc(x.rotulo||x.nome)} na limpeza">${appIc(x)}<span class="sn" title="${esc(x.caminho||x.nome)}">${esc(x.rotulo||x.nome)}${x.caminho?`<em>${esc(x.caminho)}</em>`:""}${x.aviso?`<em>${esc(x.aviso)}</em>`:""}</span>${x.impacto?`<span class="imp imp-${esc(x.impacto)}">${esc(x.impacto_rotulo||x.impacto)}</span>`:""}<button type="button" class="btn sm" data-a="protectitem" data-k="${esc(c.key)}" data-v="${esc(x.id)}">${x.protegido?"Desproteger":"Proteger"}</button><span class="ss">${fmt(x.size)}</span></div>`:`<div><span>${esc(x.nome)}</span><span>${fmt(x.size)}</span></div>`).join(""):`<div>(sem detalhes)</div>`)}</div>`}
   return h+`</div></div></div>`;
 }
 
@@ -9703,10 +10329,10 @@ function buildRows(applyUsage){
       actionLabel:dep?"Remover":"Desinstalar",
       lock:p.protected?protLock(p):(dep?(nvia?{l:"Necessário",t:"Usado por: "+apps.slice(0,12).join(", ")+(apps.length>12?"...":""),cls:"okb"}:(req.length?(p.orfao?{l:"Em cadeia",t:"Depende de outro pacote sem uso. Sai junto pela revisão de órfãos.",cls:"okb"}:{l:"Necessário",t:"Requerido por: "+req.slice(0,10).join(", ")+(req.length>10?"...":""),cls:"warn"}):null)):(p.req.length?{l:"Requerido",t:"Outros pacotes dependem dele: "+p.req.slice(0,10).join(", ")+(p.req.length>10?"...":""),cls:"warn"}:null))};
   };
-  const fp=f=>{const rTitle=f.kind==="runtime"&&f.branch&&!String(f.name||"").includes(f.branch)?`${f.name} (${f.branch})`:f.name;return{title:rTitle,sub:f.id+(f.version?" · "+f.version:"")+(f.branch?" · ramo "+f.branch:""),desc:f.kind==="runtime"?"Runtime compartilhado do Flatpak":"",size:f.size,date:"",badge:f.kind==="runtime"?"Runtime compartilhado":"Flatpak",isSystem:false,systemWhy:"",groups:[],url:f.url||"",protectWhy:"",canProtect:false,dataSize:f.data_size||0,icon:f.id,kind:"flatpak",id:f.id,inst:f.inst,canOpen:f.kind==="app",fid:f.id,fkind:f.kind,fver:f.version||"",fbranch:f.branch||"",farch:f.arch||"",fruntime:f.runtime||"",fusedBy:f.used_by||[],fextensions:f.extension_of||[],ukey:f.kind==="app"?"flatpak:"+f.id:"",
+  const fp=f=>{const rTitle=f.kind==="runtime"&&f.branch&&!String(f.name||"").includes(f.branch)?`${f.name} (${f.branch})`:f.name;return{title:rTitle,sub:f.id+(f.version?" · "+f.version:"")+(f.branch?" · ramo "+f.branch:""),desc:f.kind==="runtime"?"Runtime compartilhado do Flatpak":"",size:f.size,date:"",badge:f.kind==="runtime"?"Runtime compartilhado":"Flatpak",isSystem:false,systemWhy:"",groups:[],url:f.url||"",protectWhy:f.protect_why||"",canProtect:f.kind==="app",dataSize:f.data_size||0,icon:f.id,kind:"flatpak",id:f.id,inst:f.inst,canOpen:f.kind==="app",fid:f.id,fkind:f.kind,fver:f.version||"",fbranch:f.branch||"",farch:f.arch||"",fruntime:f.runtime||"",fusedBy:f.used_by||[],fextensions:f.extension_of||[],ukey:f.kind==="app"?"flatpak:"+f.id:"",lock:f.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null,
     actionLabel:"Desinstalar",
     lock:f.kind==="runtime"?{l:(f.used_by&&f.used_by.length)?("Compartilhado · "+f.used_by.length+" app"+(f.used_by.length>1?"s":"")):"Runtime",t:(f.used_by&&f.used_by.length)?("Runtime compartilhado (contado uma vez em Flatpak) — usado por: "+f.used_by.join(", ")+(f.extension_of&&f.extension_of.length?" · extensão do runtime "+f.extension_of.join(", "):"")):"Runtime/extensão gerenciada pelo Flatpak. A falta de referência direta não prova que está sobrando.",cls:"okb"}:null}};
-  const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:m.shortcut?"Instalado manualmente. Atalho: "+m.shortcut:"AppImage sem atalho no menu.",size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:"",canProtect:false,dataSize:0,icon:m.icon||m.id,kind:"manual",path:m.path||m.shortcut||"",id:m.id,canOpen:true,ukey:"manual:"+m.id,actionLabel:"Desinstalar",lock:null});
+  const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:m.shortcut?"Instalado manualmente. Atalho: "+m.shortcut:"AppImage sem atalho no menu.",size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:m.protect_why||"",canProtect:true,dataSize:0,icon:m.icon||m.id,kind:"manual",path:m.path||m.shortcut||"",id:m.id,canOpen:true,ukey:"manual:"+m.id,actionLabel:"Desinstalar",lock:m.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
   if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp),(A.manual||[]).map(mn));
   else if(S.tab==="deps")rows=A.pacman.filter(p=>!p.app).map(pk);
   else if(S.tab==="all")rows=A.pacman.map(pk);
@@ -9895,7 +10521,7 @@ function renderApps(keepFocus){syncSide();
         </div>
         <div class="r app-item-actions">
           <div class="szwrap"><div class="sz2"${r.date?` title="Instalado em ${esc(r.date)}"`:""}>${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div><div class="szbar" aria-hidden="true"><i style="width:${Math.max(2,Math.round((r.size||0)/maxSz*100))}%"></i></div></div>
-          <div class="app-btnrow">${r.canOpen?`<button class="btn" data-a="appopen" data-v="${i}" title="Abrir ${esc(r.title)}">Abrir</button>`:""}${r.lock?`<span class="pill ${r.lock.cls||""}" title="${esc(r.lock.t)}">${lockIcon}<span>${esc(r.lock.l)}</span></span><button class="btn dng" data-a="noop" disabled title="${esc(r.lock.t)}">${esc(r.actionLabel)}</button>`:`<button class="btn dng" data-a="uninstall" data-v="${i}" title="${esc(r.actionLabel)} ${esc(r.title)}">${esc(r.actionLabel)}</button>`}</div>
+          <div class="app-btnrow">${r.canOpen?`<button class="btn" data-a="appopen" data-v="${i}" title="Abrir ${esc(r.title)}">Abrir</button>`:""}${r.canProtect?`<button class="btn" data-a="appprotect" data-v="${i}" title="Proteger ${esc(r.title)} de limpezas e desinstalação">${r.protectWhy==="voce"?"Desproteger":"Proteger"}</button>`:""}${r.lock?`<span class="pill ${r.lock.cls||""}" title="${esc(r.lock.t)}">${lockIcon}<span>${esc(r.lock.l)}</span></span><button class="btn dng" data-a="noop" disabled title="${esc(r.lock.t)}">${esc(r.actionLabel)}</button>`:`<button class="btn dng" data-a="uninstall" data-v="${i}" title="${esc(r.actionLabel)} ${esc(r.title)}">${esc(r.actionLabel)}</button>`}</div>
         </div>
       </article>`}).join("")+`</div>`;
     if(S.rows.length>visibleRows.length)h+=`<div class="card compact" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px"><span class="mut small">Mostrando ${num(visibleRows.length)} de ${num(S.rows.length)} itens. A lista carrega em partes para manter a janela fluida.</span><button class="btn pri" data-a="appsmore">Mostrar mais 100</button></div>`;
@@ -9999,6 +10625,7 @@ async function closeManual(forcar){
 }
 async function runUninstall(){
   const u=S.un;if(!u||u.state!=="ready")return;const r=u.r;
+  if(r.kind==="pacman"&&!(await pedirSenha())){unModal();return}
   S.un=Object.assign({},u,{state:"running"});unModal();
   try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",extras:u.extras||[],com_deps:(u.choice||"com")==="com"});
     S.un=x.ok?Object.assign({},u,{state:"done",freed:x.freed}):Object.assign({},u,{state:"error",error:x.error});
@@ -10190,7 +10817,9 @@ function bkModal(){
   if(b.state==="ready"){const ps=b.paths,tot=ps.reduce((a,p)=>a+(S.ssz[p]||0),0);
     const revSet=new Set(((S.result&&S.result.lixo)||[]).filter(i=>i.r).map(i=>i.p));
     const temRev=ps.some(p=>revSet.has(p));
-    h=`<h4>Mover ${ps.length} item(ns) para a lixeira?</h4><div class="mut mb8">Cerca de <span class="fw600">${fmt(tot)}</span> serão liberados.</div><div class="mut small mb8">O que será movido:</div><ul style="max-height:240px;overflow:auto">${ps.slice(0,200).map(p=>`<li title="${esc(p)}">${esc(p.split("/").pop())}${revSet.has(p)?` <span class="badge warn">Revisar</span>`:""} — ${fmt(S.ssz[p])} <span class="mut small">· ${esc(short(p.slice(0,p.lastIndexOf("/"))||"/"))}</span></li>`).join("")}${ps.length>200?`<li class="mut">e mais ${ps.length-200}</li>`:""}</ul><div class="warnbox mt10"><b>Atenção:</b> ${temRev?"há itens marcados como Revisar na lista; confira com cuidado antes de continuar. ":"estes arquivos podem ser importantes. Confira a lista antes de continuar. "}Eles vão para a lixeira do sistema e dá para restaurá-los em “Lixeira” até você esvaziá-la.${S.dry?" Modo simulação: nada será movido.":""}</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmbulk">Mover para lixeira</button></div>`}
+    const dupGrupos=((S.result&&S.result.dups&&S.result.dups.grupos)||[]).filter(g=>g.arqs.some(a=>ps.includes(a.p)));
+    const dupCmp=dupGrupos.length?`<div class="mut small mb8 mt10">Comparar cópias lado a lado:</div>`+dupGrupos.map(g=>`<div class="dup-grid">${g.arqs.map(a=>dupCopyHtml(g,a,true)).join("")}</div>`).join(""):"";
+    h=`<h4>Mover ${ps.length} item(ns) para a lixeira?</h4><div class="mut mb8">Cerca de <span class="fw600">${fmt(tot)}</span> serão liberados.</div><div class="mut small mb8">O que será movido:</div><ul style="max-height:240px;overflow:auto">${ps.slice(0,200).map(p=>`<li title="${esc(p)}">${esc(p.split("/").pop())}${revSet.has(p)?` <span class="badge warn">Revisar</span>`:""} — ${fmt(S.ssz[p])} <span class="mut small">· ${esc(short(p.slice(0,p.lastIndexOf("/"))||"/"))}</span></li>`).join("")}${ps.length>200?`<li class="mut">e mais ${ps.length-200}</li>`:""}</ul>${dupCmp}<div class="warnbox mt10"><b>Atenção:</b> ${temRev?"há itens marcados como Revisar na lista; confira com cuidado antes de continuar. ":"estes arquivos podem ser importantes. Confira a lista antes de continuar. "}Eles vão para a lixeira do sistema e dá para restaurá-los em “Lixeira” até você esvaziá-la.${S.dry?" Modo simulação: nada será movido.":""}</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmbulk">Mover para lixeira</button></div>`}
   else if(b.state==="running")h=`<h4>Movendo para a lixeira...</h4><div class="mut"><span class="spin"></span> ${b.i} de ${b.paths.length}</div>`;
   else h=`<h4 class="${b.errs.length?"":"ok"}">${b.errs.length?"Concluído com avisos":"✓ Movido para a lixeira"}${S.dry?" (simulação)":""}</h4><div class="mut mb8">${b.ok} de ${b.paths.length} item(ns) · ${fmt(b.freed)} liberados</div>${b.errs.length?`<div class="err small" style="word-break:break-word">${b.errs.slice(0,6).map(esc).join("<br>")}${b.errs.length>6?"<br>e mais "+(b.errs.length-6):""}</div>${b.errs.some(e=>/permiss|protegid|somente leitura|sistema/i.test(e))?`<div class="tip mt10">Itens protegidos não podem ser movidos por aqui. Se forem seus, ajuste a permissão da pasta (<code>chmod -R u+w</code>) ou apague pelo terminal; se forem do sistema, use o gerenciador de pacotes.</div>`:""}`:""}<div class="btns"><button class="btn pri" data-a="closemodal">Fechar</button></div>`;
   modal(h);
@@ -10242,11 +10871,16 @@ function typesView(){
     return `<div class="tr2 clk tg" role="button" tabindex="0" data-a="rtab" data-v="t:${esc(t.k)}" aria-label="Ver arquivos: ${esc(t.n)}, ${fmt(t.s)}"><span class="ti" style="--c:${c}">${svg(TICN[t.k]||"file")}</span><div class="tm"><div class="tt"><span class="tn">${esc(t.n)}</span><span class="tsz">${fmt(t.s)}</span></div><div class="bar thin"><div class="seg" style="width:${Math.max(.8,p).toFixed(1)}%;background:${c}"></div></div><div class="ts">${num(t.c)} arquivos · ${p>0&&p<1?"<1":Math.round(p)}%</div></div><svg class="ich" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>`}).join("");
   return `<div class="card mt10"><div class="card-title mb8">Arquivos por tipo</div><div class="tl">${rows}</div></div>`;
 }
+function dupCopyHtml(g,a,fixo){
+  const nm=a.nome||a.p.split("/").pop(),pasta=a.pasta||a.p.slice(0,a.p.length-nm.length-1)||"/";
+  const sel=fixo?((S.bk&&S.bk.paths)||[]).includes(a.p):S.ssel.has(a.p);
+  return `<div class="dup-copy${sel?" sel":""}"><div class="dp">${esc(short(pasta))}</div><div class="dc"><span class="mut">Pasta:</span> ${esc(short(pasta))}<br><span class="mut">Caminho completo:</span> ${esc(short(a.p))}${a.m?`<br><span class="mut">modificado</span> ${ago(a.m)}`:""}</div><div class="dr"><label class="chk" style="margin:0"><input type="checkbox" data-a="spick" data-v="${esc(a.p)}" data-s="${g.size}" aria-label="Apagar esta cópia: ${esc(nm)}" title="${a.t?"":esc(whyTxt(a.x))}" ${(fixo||!a.t)?"disabled":""} ${sel?"checked":""}><span>Apagar esta cópia</span></label><span class="badge ${sel?"warn":"okb"}">${sel?"Vai para a lixeira":"Cópia que fica"}</span><button class="btn sm" data-a="sopen" data-v="${esc(a.p)}">Abrir pasta</button></div></div>`;
+}
 function dupsView(){
   const D=S.result.dups;if(!D.grupos.length)return `<div class="card"><div class="empty">Nenhum arquivo duplicado (de ${(S.result.limites&&S.result.limites.dup_min_mb)||10} MB ou mais) foi encontrado.</div></div>`;
   let h=`<div class="tip"><span class="fw600">${num(D.total_grupos)}</span> grupos de cópias idênticas · cerca de <span class="fw600">${fmt(D.desperdicio)}</span> recuperáveis. Sempre fica pelo menos uma cópia.${D.outros_grupos?` Outros ${num(D.outros_grupos)} grupos menores não são listados.`:""}${D.truncado?" Alguns arquivos extras ficaram fora do limite de memória.": ""}</div>`;
   h+=`<div class="chips tight"><button class="btn" data-a="sdups">Selecionar cópias extras</button><button class="btn" data-a="sdupold">Manter a mais antiga de cada grupo</button></div>`;
-  h+=D.grupos.map(g=>`<div class="card compact"><div class="nm mb8">${num(g.n||g.arqs.length)} cópias · ${fmt(g.size)} cada${g.mais?` <span class="mut small">· ${num(g.mais)} não listada(s)</span>`:""}</div>${g.arqs.map(a=>{const nm=a.p.split("/").pop();return `<div class="frow" style="padding:6px 0"><input type="checkbox" data-a="spick" data-v="${esc(a.p)}" data-s="${g.size}" aria-label="Selecionar ${esc(nm)}" title="${a.t?"":esc(whyTxt(a.x))}" ${a.t?"":"disabled"} ${S.ssel.has(a.p)?"checked":""}><div class="mid"><div class="t" title="${esc(a.p)}">${esc(nm)}</div><div class="s" title="${esc(a.p)}">${esc(short(a.p.slice(0,a.p.length-nm.length-1)||"/"))}${a.m?" · modificado "+ago(a.m):""}</div></div><button class="btn sm" data-a="sopen" data-v="${esc(a.p)}">Abrir pasta</button></div>`}).join("")}</div>`).join("");
+  h+=D.grupos.map(g=>`<div class="card compact"><div class="nm mb8">${num(g.n||g.arqs.length)} cópias · ${fmt(g.size)} cada${g.mais?` <span class="mut small">· ${num(g.mais)} não listada(s)</span>`:""}</div><div class="mut small">Comparar cópias lado a lado — confira as duas pastas antes de apagar:</div><div class="dup-grid">${g.arqs.map(a=>dupCopyHtml(g,a)).join("")}</div></div>`).join("");
   return h;
 }
 
@@ -10318,7 +10952,7 @@ function hdIsoPanel(st){
 const isoBusy=()=>S.iso&&S.iso.state==="running";
 async function isoOpen(){
   const r=await api("/api/hd/parts?dev="+encodeURIComponent(S.hd.dev));
-  S.iso={state:"ready",parts:r.parts||[],sel:"",ack:false,typed:""};
+  S.iso={state:"ready",parts:r.parts||[],sel:"",ack:false,backup:false,typed:""};
   const f=S.iso.parts.find(x=>!x.bloqueada);if(f)S.iso.sel=f.dev;
   isoModal();
 }
@@ -10334,13 +10968,13 @@ function isoModal(){
   const o=S.iso;if(!o){modal("");return}
   let h="";
   if(o.state==="ready"){
-    const p=o.parts.find(x=>x.dev===o.sel),ok=p&&o.ack&&o.typed===p.nome;
+    const p=o.parts.find(x=>x.dev===o.sel),ok=p&&o.ack&&o.backup&&o.typed===p.nome;
     h=`<h4>Isolar blocos defeituosos?</h4><div class="warnbox"><b>Isto APAGA todos os dados da partição escolhida.</b><ol><li>A partição será <b>formatada em ext4</b> e blocos ruins serão mapeados (<code style="display:inline;padding:1px 6px;margin:0">mkfs.ext4 -c</code>).</li><li>Ela será desmontada antes. Partições críticas em uso (<b>/</b>, <b>/home</b>, /boot...) ficam bloqueadas.</li><li>Será solicitada senha de administrador. O processo pode demorar muito em discos grandes.</li></ol></div>`;
     if(!o.parts.length)h+=`<div class="err">Este disco não tem partições. Crie uma partição e tente novamente.</div>`;
     else{
       h+=`<div class="mut small mb8">Escolha a partição:</div>`+o.parts.map(x=>`<label class="pick${x.bloqueada?" off":""}"><input type="radio" name="isopart" data-a="isosel" data-v="${esc(x.dev)}" ${x.dev===o.sel?"checked":""} ${x.bloqueada?"disabled":""}><div class="mid"><div class="nm">${esc(x.nome)} · ${fmt(x.size)}${x.fs?" · "+esc(x.fs):""}${x.label?" · "+esc(x.label):""}${x.isolada?" · ✓ isolada em "+esc(new Date(x.isolada.quando).toLocaleDateString("pt-BR")):""}</div><div class="${x.bloqueada?"err":"mut"} small">${x.bloqueada?"Bloqueada: "+esc(x.motivo):(x.mounts.length?"Montada em "+esc(x.mounts.join(", "))+" (será desmontada)":"Não montada")}</div></div></label>`).join("");
       if(p&&p.isolada)h+=`<div class="warnbox mt12">${esc(p.nome)} já foi isolada em ${esc(new Date(p.isolada.quando).toLocaleDateString("pt-BR"))}. Refazer apaga os dados de novo e só vale a pena se surgiram novos erros.</div>`;
-      if(p)h+=`<label class="chk mt12"><input type="checkbox" data-a="isoack" ${o.ack?"checked":""}><span>Entendo que <b>todos os dados de ${esc(p.nome)} serão apagados</b> permanentemente.</span></label><div class="mut small mt8">Para confirmar, digite <b>${esc(p.nome)}</b>:</div><input type="text" id="isotype" autocomplete="off" spellcheck="false" value="${esc(o.typed)}">`;
+      if(p)h+=`<div class="iso-prev"><div class="nm">Prévia da partição</div><div class="hdkv"><div><span>Tamanho</span><b>${fmt(p.size)}</b></div><div><span>Rótulo</span><b>${esc(p.label||"Sem rótulo")}</b></div><div><span>Montagem</span><b>${p.mounts&&p.mounts.length?esc(p.mounts.join(", ")):"Não montada"}</b></div>${p.livre!=null?`<div><span>Espaço livre</span><b>${fmt(p.livre)}</b></div>`:""}${p.fs?`<div><span>Sistema de arquivos</span><b>${esc(p.fs)}</b></div>`:""}</div><div class="mut small mt8">Pastas principais:</div>${p.pastas&&p.pastas.length?`<div class="chips tight">${p.pastas.map(x=>`<span class="chip">${esc(x)}</span>`).join("")}</div>`:`<div class="mut small">Nenhuma pasta visível (ou partição não montada)</div>`}</div><label class="chk mt12"><input type="checkbox" data-a="isobackup" ${o.backup?"checked":""}><span>Já fiz backup do que importa nesta partição (ou não há nada importante nela)</span></label><label class="chk mt12"><input type="checkbox" data-a="isoack" ${o.ack?"checked":""}><span>Entendo que <b>todos os dados de ${esc(p.nome)} serão apagados</b> permanentemente.</span></label><div class="mut small mt8">Para confirmar, digite <b>${esc(p.nome)}</b>:</div><input type="text" id="isotype" autocomplete="off" spellcheck="false" value="${esc(o.typed)}">`;
     }
     h+=`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" id="isogo" data-a="isogo" ${ok?"":"disabled"}>Apagar e isolar blocos</button></div>`;
   }else if(o.state==="running"){
@@ -10366,7 +11000,8 @@ async function isoPoll(){
 }
 async function isoGo(){
   const o=S.iso;if(!o||o.state!=="ready")return;
-  const r=await post("/api/hd/iso/start",{part:o.sel,confirm:o.typed});
+  if(!(await pedirSenha())){isoModal();return}
+  const r=await post("/api/hd/iso/start",{part:o.sel,confirm:o.typed,backup:!!o.backup});
   if(!r.ok){o.state="error";o.error=r.error;isoModal();return}
   o.state="running";o.nome=o.sel.split("/").pop();o.st={};isoModal();isoPoll();
 }
@@ -10483,7 +11118,7 @@ async function hdPoll(){
   }
   if(S.view==="hd"&&(era==="running"||era!==st.state))renderHd();
 }
-async function hdStart(mode){if(S.hd.helperHd===false)return;S.hd.err="";S.hd.savedMode="";const r=await post("/api/hd/start",{dev:S.hd.dev,mode:mode});if(!r.ok){S.hd.err=r.error||"Não foi possível iniciar.";renderHd();return}await hdPoll()}
+async function hdStart(mode){if(S.hd.helperHd===false)return;if(!(await pedirSenha()))return;S.hd.err="";S.hd.savedMode="";const r=await post("/api/hd/start",{dev:S.hd.dev,mode:mode});if(!r.ok){S.hd.err=r.error||"Não foi possível iniciar.";renderHd();return}await hdPoll()}
 async function hdCancel(){await post("/api/hd/cancel");hdPoll()}
 const hms=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0")};
 function fmtDiskHours(h){
@@ -10538,12 +11173,14 @@ async function smartHist(silent){
   if(S.view==="hd")renderHd();
 }
 async function smartRun(tipo){
+  if(!(await pedirSenha()))return;
   S.hd.smartMsg="";let r;try{r=await post("/api/hd/selftest",{dev:S.hd.dev,tipo})}catch(e){r={ok:false,error:String(e)}}
   S.hd.smartOk=!!r.ok;
   S.hd.smartMsg=r.ok?(r.dry?"Modo simulação: o teste não foi iniciado.":(r.mensagem||"Teste iniciado.")):("Não foi possível iniciar: "+(r.error||"erro"));
   await smartHist(true);
 }
 async function smartRead(){
+  if(!(await pedirSenha()))return;
   const dev=S.hd.dev;
   S.hd.smartOk=true;S.hd.smartMsg="Lendo diagnóstico detalhado com smartctl... pode pedir sua senha.";
   if(S.view==="hd")renderHd();
@@ -10707,11 +11344,11 @@ function renderSettings(){syncSide();
   ["dayscfg","protcfg","exclcfg"].forEach(id=>{const e=document.getElementById(id);if(e){e.addEventListener("input",check);e.addEventListener("change",check)}});
   check();
 }
-const SYS_CACHE_KEYS=new Set(["cache","thumbs","flatpakcache","npm","nvcache","steamshader","cargo","gradle","go","pacman"]);
+const SYS_CACHE_KEYS=new Set(["thumbs","npm","nvcache","steamshader","cargo","gradle","go","pacman"]);
 const SYS_TEMP_KEYS=new Set(["tmp","journal","coredump"]);
 function sysQuickCats(mode){
   const allow=mode==="cache"?SYS_CACHE_KEYS:mode==="temp"?SYS_TEMP_KEYS:new Set([...SYS_CACHE_KEYS,...SYS_TEMP_KEYS]);
-  return (S.cats||[]).filter(c=>allow.has(c.key));
+  return (S.cats||[]).filter(c=>allow.has(c.key)&&(c.risco||"seguro")==="seguro");
 }
 function sysQuickModal(mode){
   const cats=sysQuickCats(mode);
@@ -10722,6 +11359,7 @@ function sysQuickModal(mode){
 }
 async function runSysQuickClean(mode){
   const cats=sysQuickCats(mode);
+  if(cats.some(c=>c.root)&&!(await pedirSenha())){sysQuickModal(mode);return}
   modal(`<h4>Limpando...</h4><div class="mut"><span class="spin"></span> Aguarde enquanto os itens selecionados são limpos.</div>`);
   let total=0;const errs=[];
   for(const c of cats){
@@ -10772,20 +11410,42 @@ function renderTrash(keepFocus){
   $("#app").innerHTML=h;
   if(keepFocus){const q=document.getElementById("trashq");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}}
 }
+function trashParecePerfil(it){
+  return /(^|\/)(\.config|\.mozilla|\.var|snap|profile|profiles|Default|Local Storage|Cookies|Login Data)(\/|$)/i.test(it.orig||"")||/perfil|profile/i.test(it.name||"");
+}
+function trashListasHtml(items){
+  if(!items.length)return "";
+  const li=it=>`<li title="${esc(it.orig||"")}"><b>${esc(it.name)}</b> · ${fmt(it.size)} · ${dtime(it.when)}<br><span class="mut small">${esc(prettyPath(it.orig||""))}</span></li>`;
+  const grandes=[...items].sort((a,b)=>(b.size||0)-(a.size||0)).slice(0,5);
+  const recentes=[...items].sort((a,b)=>(b.when||0)-(a.when||0)).slice(0,5);
+  const perfil=items.filter(trashParecePerfil).sort((a,b)=>(b.size||0)-(a.size||0)).slice(0,5);
+  let h=`<div class="tr-sec"><h5>Maiores itens</h5><ul>${grandes.map(li).join("")}</ul></div>`;
+  h+=`<div class="tr-sec"><h5>Mais recentes</h5><ul>${recentes.map(li).join("")}</ul></div>`;
+  if(perfil.length)h+=`<div class="tr-sec"><h5>Parecem perfil de app</h5><div class="mut small mb8">Confira: pode ter login, extensões ou dados do app.</div><ul>${perfil.map(li).join("")}</ul></div>`;
+  return h;
+}
 function emptyTrashModal(ids){
   const T=S.trash||{};
   if(ids&&ids.length){
     const selItems=(T.items||[]).filter(it=>ids.includes(it.id));
     const selSize=selItems.reduce((a,it)=>a+(it.size||0),0);
-    modal(`<h4>Esvaziar ${num(selItems.length)} item(ns) selecionado(s)?</h4><div class="warnbox"><b>Isto apaga de vez apenas os ${num(selItems.length)} item(ns) selecionados (${fmt(selSize)}).</b> Os demais itens permanecem na lixeira. Não há como desfazer.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmemptysel">Esvaziar selecionados · ${fmt(selSize)}</button></div>`);
+    modal(`<h4>Esvaziar ${num(selItems.length)} item(ns) selecionado(s)?</h4><div class="warnbox"><b>Isto apaga de vez apenas os ${num(selItems.length)} item(ns) selecionados (${fmt(selSize)}).</b> Os demais itens permanecem na lixeira. Não há como desfazer.</div>${trashListasHtml(selItems)}<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmemptysel">Esvaziar selecionados · ${fmt(selSize)}</button></div>`);
     return;
   }
-  modal(`<h4>Esvaziar toda a lixeira?</h4><div class="warnbox"><b>Isto apaga de vez todos os ${num(T.n||0)} item(ns) da lixeira (${fmt(T.total||0)}).</b> Não há como desfazer. Se quiser recuperar algo, use “Restaurar” antes.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmempty">Esvaziar tudo · ${fmt(T.total||0)}</button></div>`);
+  modal(`<h4>Esvaziar toda a lixeira?</h4><div class="warnbox"><b>Isto apaga de vez todos os ${num(T.n||0)} item(ns) da lixeira (${fmt(T.total||0)}).</b> Não há como desfazer. Se quiser recuperar algo, use “Restaurar” antes.</div>${trashListasHtml(T.items||[])}<div class="mut small mt10">Digite ESVAZIAR para liberar o botão:</div><input type="text" id="emptytype" autocomplete="off" spellcheck="false" placeholder="ESVAZIAR"><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger holdbtn" id="holdempty" data-a="confirmempty" disabled>Segure para esvaziar tudo · ${fmt(T.total||0)}</button></div>`);
 }
+let _holdTimer=null;
+function _holdCancel(){clearTimeout(_holdTimer);_holdTimer=null;const b=document.getElementById("holdempty");if(b)b.classList.remove("holding")}
+function _holdStart(b){if(!b||b.disabled)return;_holdCancel();b.classList.add("holding");_holdTimer=setTimeout(()=>{_holdTimer=null;b.classList.remove("holding");runEmptyTrash()},1200)}
+document.addEventListener("pointerdown",e=>{const b=e.target.closest&&e.target.closest('[data-a="confirmempty"]');if(b){e.preventDefault();_holdStart(b)}});
+document.addEventListener("pointerup",_holdCancel);
+document.addEventListener("pointercancel",_holdCancel);
+document.addEventListener("keydown",e=>{const b=e.target.closest&&e.target.closest&&e.target.closest('[data-a="confirmempty"]');if(b&&(e.key==="Enter"||e.key===" ")){e.preventDefault();if(!e.repeat)_holdStart(b)}});
+document.addEventListener("keyup",e=>{if(e.key==="Enter"||e.key===" ")_holdCancel()});
 async function runEmptyTrash(ids){
   const partial=!!(ids&&ids.length);
   modal(`<h4>${partial?"Esvaziando itens selecionados...":"Esvaziando toda a lixeira..."}</h4><div class="mut"><span class="spin"></span> Aguarde.</div>`);
-  let r;try{r=await post("/api/trash/empty",partial?{ids}:{})}catch(e){r={ok:false,error:String(e)}}
+  let r;try{r=await post("/api/trash/empty",partial?{ids}:{confirm:"ESVAZIAR"})}catch(e){r={ok:false,error:String(e)}}
   if(r.ok){
     if(!partial){if(!(r.erros||[]).length)trashReset()}
     if(partial)ids.forEach(id=>S.trashSel.delete(id));else S.trashSel.clear();
@@ -10839,7 +11499,7 @@ document.addEventListener("keydown",e=>{
   if(e.key==="Escape"&&S.focus&&S.view==="home"&&!document.querySelector("#modal .modal")){S.focus=null;renderHome();return}
   if(e.key==="Escape"&&document.querySelector("#modal .modal")){
     if((S.un&&S.un.state==="running")||(S.tr&&S.tr.state==="running")||(S.bk&&S.bk.state==="running")||isoBusy())return;
-    S.un=null;S.tr=null;S.bk=null;S.iso=null;S.cmKeys=null;S.cmSim=null;modal("");return
+    if(_senhaResolve){senhaResponde(false);return}S.un=null;S.tr=null;S.bk=null;S.iso=null;S.cmKeys=null;S.cmSim=null;modal("");return
   }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="b"&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)){e.preventDefault();toggleSide();return}
   if(e.key==="/"&&S.view==="apps"&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)){const q=document.getElementById("q");if(q){e.preventDefault();q.focus()}}
@@ -11087,6 +11747,17 @@ function renderPhone(keepFocus){
 
 function render(){paperCleanup();syncDryBar();const sd=$("#side");sd.__h=sideHtml();sd.innerHTML=sd.__h;({home:renderHome,apps:renderApps,scan:renderScan,trash:renderTrash,hd:renderHd,phone:renderPhone,settings:renderSettings}[S.view]||renderHome)();syncAppIcons($("#app"));if(S._animView!==S.view){S._animView=S.view;animateView()}}
 function modal(html){const m=$("#modal");const dryBanner=S.dry?`<div class="drybar-modal" role="status">${svg("alert")}<span><b>Modo simulação (--dry-run)</b> — nenhuma alteração real será feita.</span></div>`:"";m.innerHTML=html?`<div class="modalbg" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Janela de diálogo">${dryBanner}${html}</div></div>`:"";if(html){syncAppIcons(m);const f=m.querySelector("input,select,button:not([disabled])");if(f)setTimeout(()=>f.focus(),30)}}
+let _senhaResolve=null;
+function pedirSenha(){
+  if(S.dry)return Promise.resolve(true);
+  return new Promise(res=>{
+    _senhaResolve=res;
+    modal(`<div class="senha-wrap"><div class="senha-tux"><img src="/logo.svg" alt=""><span class="senha-lock">${svg("lock")}</span></div><h4>Preciso da sua senha</h4><div class="mut">Para mexer em partes do sistema, o Linux vai pedir a sua senha na janela dele. É só confirmar lá.</div><div class="tip mt10">Se cancelar, nada é apagado.</div><div class="btns"><button class="btn" data-a="senhacancel">Cancelar</button><button class="btn pri" data-a="senhacontinue">Continuar</button></div></div>`);
+    const b=document.querySelector('[data-a="senhacontinue"]');if(b)setTimeout(()=>b.focus(),40);
+  });
+}
+function senhaResponde(ok){const r=_senhaResolve;_senhaResolve=null;modal("");if(r)r(!!ok)}
+
 function announce(msg){const l=document.getElementById("live");if(l)l.textContent=String(msg||"")}
 function prettyPath(p){const h=(S.result&&S.result.home)||(S.apps&&S.apps.home)||"";return h&&p&&(p===h||p.startsWith(h+"/"))?"~"+p.slice(h.length):(p||"")}
 function dtime(ts){if(!ts)return "—";const d=new Date(ts*1000);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"short"})+" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}
@@ -11114,11 +11785,14 @@ function cleanModal(){
   const mo=document.querySelector(".modal"),st=mo?mo.scrollTop:0;
   const ks=S.cmKeys.map(k=>S.cats.find(c=>c.key===k)).filter(Boolean),P=S.prev||{},O=S.cmOpen||new Set();
   const warn=ks.some(c=>c.risco==="confira");
+  const temPerfil=ks.some(c=>(P[c.key]&&P[c.key].items||[]).some(x=>x.risco==="perfil"))
+    ||ks.some(c=>(S.det[c.key]||[]).some(x=>x.perfil&&!(S.subex[c.key]&&S.subex[c.key].has(x.id))));
+  const aguardandoPrevia=ks.some(c=>c.risco==="confira"&&!P[c.key]);
   const temRoot=ks.some(c=>c.root);
   const temOrf=ks.some(c=>c.key==="orfaos");
-  let h=`<h4>Confirmar limpeza</h4><div class="mut">${warn?"Inclui categorias que exigem revisão antes de apagar.":"Serão removidos apenas arquivos de cache/temporários selecionados. Nenhum documento ou configuração pessoal."}</div>${ks.every(c=>c.lixeira)?`<div class="mut small mt8"><b>Vai para a lixeira:</b> dá para restaurar depois na aba Lixeira. O espaço só libera de vez ao esvaziar a lixeira.</div>`:ks.some(c=>c.lixeira)?`<div class="mut small mt8"><b>Parte vai para a lixeira</b> (dá para restaurar na aba Lixeira) e <b>parte apaga de vez</b>, sem volta. Cada item abaixo avisa.</div>`:`<div class="mut small mt8"><b>Remoção definitiva:</b> estes itens apagam de vez, sem volta, e não vão para a Lixeira.</div>`}`;
+  let h=`<h4>Confirmar limpeza</h4><div class="mut">${warn?"Inclui categorias para conferir: pode afetar login, extensões ou algo que você usa. Perfil não é limpo por padrão e app aberto/protegido é pulado.":"Serão removidos os arquivos selecionados abaixo. Confira a lista antes de continuar."}</div>${ks.every(c=>c.lixeira)?`<div class="mut small mt8"><b>Vai para a lixeira:</b> dá para restaurar depois na aba Lixeira. O espaço só libera de vez ao esvaziar a lixeira.</div>`:ks.some(c=>c.lixeira)?`<div class="mut small mt8"><b>Parte vai para a lixeira</b> (dá para restaurar na aba Lixeira) e <b>parte apaga de vez</b>, sem volta. Cada item abaixo avisa.</div>`:`<div class="mut small mt8"><b>Remoção definitiva:</b> estes itens apagam de vez, sem volta, e não vão para a Lixeira.</div>`}`;
   if(warn||temRoot){
-    h+=`<div class="warnbox mt8"><b>Atenção:</b> ${warn?"há itens marcados como <b>revisar</b> (como pacotes órfãos ou runtimes sem uso) — confira a prévia abaixo antes de continuar.":"esta limpeza pede senha de administrador para alterar dados do sistema."}${temOrf?" A lista de pacotes órfãos será salva em <code>removidos-*.txt</code> para reinstalação se precisar.":""}</div>`;
+    h+=`<div class="warnbox mt8"><b>Atenção:</b> ${warn?"há itens marcados como <b>Confira</b> ou <b>Perfil</b> — veja caminho e impacto na prévia abaixo antes de continuar.":"esta limpeza pede senha de administrador para alterar dados do sistema."}${temOrf?" A lista de pacotes órfãos será salva em <code>removidos-*.txt</code> para reinstalação se precisar.":""}</div>`;
   }
   h+=`<div class="pvl">`;
   h+=ks.map(c=>{
@@ -11126,12 +11800,15 @@ function cleanModal(){
     if(open){
       if(!p)body=`<div class="pv"><span class="spin"></span> Listando arquivos...</div>`;
       else{const it=p.items||[];
-        body=`<div class="pv">${it.length?it.map(x=>`<div><span title="${esc(x.nome)}">${esc(x.nome)}</span><span>${fmt(x.size)}</span></div>`).join(""):`<div><span>${esc(p.nota||p.error||"Sem lista de arquivos para esta categoria.")}</span></div>`}${p.mais>0?`<div><span>e mais ${p.mais} arquivo(s)...</span></div>`:""}</div>`}
+        body=`<div class="pv">${p.nota?`<div><span>${esc(p.nota)}</span></div>`:""}${it.length?it.map(x=>`<div><span title="${esc(x.caminho||x.nome)}">${esc(x.nome)}${x.caminho?` <em>${esc(x.caminho)}</em>`:""}${x.aviso?` <em>${esc(x.aviso)}</em>`:""}${x.risco?` <span class="badge ${x.risco==="seguro"?"okb":"warn"}">${x.risco==="perfil"?"Perfil":x.risco==="confira"?"Confira":"Seguro"}</span>`:""}</span><span>${fmt(x.size)}</span></div>`).join(""):`<div><span>${esc(p.error||"Sem lista de arquivos para esta categoria.")}</span></div>`}${p.mais>0?`<div><span>e mais ${p.mais} arquivo(s)...</span></div>`:""}</div>`}
     }
-    return `<div class="pvi"><button class="pvh" data-a="prevtoggle" data-v="${esc(c.key)}"><span class="caret">${open?"▾":"▸"}</span><span class="pvn">${esc(c.nome)}${c.root?` <span class="badge">pede senha</span>`:""}${c.lixeira?` <span class="badge okb">lixeira · restaurável</span>`:` <span class="badge warn">apaga de vez</span>`}${c.risco==="confira"?` <span class="badge warn">revisar</span>`:""}${S.subex[c.key]&&S.subex[c.key].size?` <span class="badge">${onlyOf(c.key).length} de ${(S.det[c.key]||[]).filter(x=>x.id).length} itens</span>`:""}</span><span class="pvz">${fmt(selSize(c.key))}</span></button>${body}</div>`}).join("");
-  h+=`</div><div class="tip mt10">Dica: feche navegadores antes de limpar caches. Alguns apps podem demorar mais na próxima abertura.${S.dry?" <span class=\"fw600\">Modo simulação:</span> nada será apagado.":""}</div>`;
+    return `<div class="pvi"><button class="pvh" data-a="prevtoggle" data-v="${esc(c.key)}"><span class="caret">${open?"▾":"▸"}</span><span class="pvn">${esc(c.nome)}${c.root?` <span class="badge">pede senha</span>`:""}${c.lixeira?` <span class="badge okb">lixeira · restaurável</span>`:` <span class="badge warn">apaga de vez</span>`}${c.risco==="confira"?` <span class="badge warn">Confira</span>`:""}${S.subex[c.key]&&S.subex[c.key].size?` <span class="badge">${onlyOf(c.key).length} de ${(S.det[c.key]||[]).filter(x=>x.id).length} itens</span>`:""}</span><span class="pvz">${fmt(selSize(c.key))}</span></button>${body}</div>`}).join("");
+  h+=`</div>`;
+  if(temPerfil)h+=`<label class="chk mt12"><input type="checkbox" data-a="cmperfilack" ${S.cmPerfilAck?"checked":""}><span>Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.</span></label>`;
+  if(aguardandoPrevia)h+=`<div class="mut small mt8"><span class="spin"></span> Aguardando a prévia para conferir perfil...</div>`;
+  h+=`<div class="tip mt10">Dica: feche navegadores antes de limpar caches. Alguns apps podem demorar mais na próxima abertura.${S.dry?" <span class=\"fw600\">Modo simulação:</span> nada será apagado.":""}</div>`;
   if(S.cmSim)h+=`<div class="banner mt10" role="status">${S.cmSim.running?`<span class="spin"></span> Simulando...`:esc(S.cmSim.msg)}</div>`;
-  h+=`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn" data-a="simclean" ${S.cmSim&&S.cmSim.running?"disabled":""}>Simular (não apaga)</button><button class="btn ${warn?"danger":"pri"}" data-a="confirmclean">Limpar selecionados</button></div>`;
+  h+=`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn" data-a="simclean" ${S.cmSim&&S.cmSim.running?"disabled":""}>Simular (não apaga)</button><button class="btn ${warn?"danger":"pri"}" data-a="confirmclean" ${(aguardandoPrevia||(temPerfil&&!S.cmPerfilAck))?"disabled":""}>Limpar selecionados</button></div>`;
   modal(h);
   const m2=document.querySelector(".modal");if(m2)m2.scrollTop=st;
 }
@@ -11155,7 +11832,7 @@ function histHtml(){
   const bars=H.n?(()=>{const L=H.items.slice(0,12).reverse(),mx=Math.max(1,...L.map(x=>x.freed));return `<div class="tile tchart"><div class="bars" role="img" aria-label="Espaço liberado nas últimas ${L.length} limpezas">${L.map((x,i)=>`<i class="${i===L.length-1?"n":""}" title="${esc(x.nome)}: ${fmt(x.freed)}" style="height:${Math.max(6,Math.round(x.freed/mx*100))}%"></i>`).join("")}</div><span>últimas ${L.length} ${L.length===1?"limpeza":"limpezas"}</span></div>`})():"";
   h+=`<div class="tiles${H.n?" w4":""}"><div class="tile"><b>${fmt(H.total)}</b><span>liberados no total</span></div><div class="tile"><b>${fmt(H.mes)}</b><span>neste mês</span></div><div class="tile"><b>${H.n}</b><span>${H.n===1?"limpeza":"limpezas"}</span></div>${bars}</div>`;
   if(!H.n)h+=`<div class="mut small" style="margin-top:10px">Quando você limpar algo, o registro aparece aqui.</div>`;
-  if(S.histOpen&&H.n)h+=`<div class="hl">${H.items.map(x=>`<div><span class="hd">${dt(x.t)}</span><span class="hn" title="${esc(x.nome)}">${esc(x.nome)}</span><span class="hz">${fmt(x.freed)}</span></div>`).join("")}</div>`;
+  if(S.histOpen&&H.n)h+=`<div class="hl">${H.items.map(x=>`<div><span class="hd">${dt(x.t)}</span><span class="hn" title="${esc(x.nome)}">${esc(x.nome)}${x.desfeita?` <span class="badge okb">Esta limpeza já foi desfeita</span>`:x.desfazivel?` <span class="mut small">${num(x.ainda_lixeira)} item(ns) ainda na lixeira</span>`:""}</span>${x.desfazivel?`<button type="button" class="btn sm" data-a="histundo" data-v="${esc(x.id)}">Desfazer esta limpeza</button>`:""}<span class="hz">${fmt(x.freed)}</span></div>`).join("")}</div>`;
   return h+(H.n?`<button type="button" class="link" data-a="histfull" style="margin:10px 0 0">Recolher</button>`:"")+`</div>`;
 }
 
@@ -11256,6 +11933,7 @@ async function pengThrow(k,bytes,nome){
 }
 async function doClean(){
   if(S.cleaning)return;
+  if([...S.sel].some(k=>{const c=S.cats.find(x=>x.key===k);return c&&c.root})&&!(await pedirSenha()))return;
   const keys=[...S.sel];let total=0,foiLixeira=false;const errs=[],falhas=[];S.cleaning=true;S.last=null;S.focus=null;
   renderHome();
   for(const k of keys){S.status[k]="run";renderHome();
@@ -11328,7 +12006,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="smartread"){S.hd.moreOpen=false;smartRead()}
   else if(a==="smarthist"){S.hd.moreOpen=false;S.hd.smartMsg="";smartHist(false)}
   else if(a==="hdiso"){isoOpen()}
-  else if(a==="isosel"){S.iso.sel=v;S.iso.ack=false;S.iso.typed="";isoModal()}
+  else if(a==="isosel"){S.iso.sel=v;S.iso.ack=false;S.iso.backup=false;S.iso.typed="";isoModal()}
+  else if(a==="isobackup"){S.iso.backup=!S.iso.backup;isoModal()}
   else if(a==="isoack"){S.iso.ack=!S.iso.ack;isoModal()}
   else if(a==="isogo"){isoGo()}
   else if(a==="isocancel"){await post("/api/hd/iso/cancel")}
@@ -11352,7 +12031,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="details"){if(S.open.has(v)){S.open.delete(v);renderHome()}else{S.open.add(v);renderHome();if(!S.det[v]){const r=await api("/api/details?key="+encodeURIComponent(v));S.det[v]=r.items||[];renderHome()}}}
   else if(a==="openfolder"){post("/api/open",{key:v})}
   else if(a==="quick"){S.subex={};S.sel=new Set(catsD().filter(c=>(c.risco||"seguro")==="seguro"&&S.sizes[c.key]).map(c=>c.key));renderHome();const b=document.querySelector('[data-a="clean"]');if(b&&!b.disabled)b.click()}
-  else if(a==="clean"){S.cmKeys=[...S.sel];S.cmOpen=new Set();S.prev={};S.cmSim=null;
+  else if(a==="clean"){S.cmKeys=[...S.sel];S.cmOpen=new Set();S.prev={};S.cmSim=null;S.cmPerfilAck=false;
     const auto=S.cmKeys.map(k=>S.cats.find(c=>c.key===k)).filter(c=>c&&(c.risco==="confira"||c.root));
     auto.forEach(c=>S.cmOpen.add(c.key));cleanModal();
     auto.forEach(async c=>{let r;try{r=await api("/api/preview?key="+encodeURIComponent(c.key)+onlyQ(c.key))}catch(e){r={items:[],error:"Não foi possível listar."}}S.prev[c.key]=r;cleanModal()})}
@@ -11360,16 +12039,19 @@ document.addEventListener("click",async ev=>{
     if(O.has(v)){O.delete(v);cleanModal()}
     else{O.add(v);cleanModal();if(!S.prev[v]){let r;try{r=await api("/api/preview?key="+encodeURIComponent(v)+onlyQ(v))}catch(e){r={items:[],error:"Não foi possível listar."}}S.prev[v]=r;cleanModal()}}}
   else if(a==="histtoggle"){S.histOpen=!S.histOpen;renderHome()}
+  else if(a==="histundo"){S.histUndoId=v;modal(`<h4>Restaurar os itens desta limpeza?</h4><div class="mut">Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn pri" data-a="confirmhistundo">Desfazer esta limpeza</button></div>`)}
+  else if(a==="confirmhistundo"){modal(`<h4>Desfazendo...</h4><div class="mut"><span class="spin"></span> Aguarde.</div>`);let r;try{r=await post("/api/history/undo",{id:S.histUndoId})}catch(e){r={ok:false,error:String(e)}}if(r.ok){modal(`<h4 class="ok">✓ Itens restaurados: ${num(r.restaurados||0)}${S.dry?" (simulação)":""}</h4>${(r.falhas||[]).length?`<div class="err small">${r.falhas.slice(0,5).map(esc).join("<br>")}</div>`:""}<div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);loadHist();loadTrash();refreshDisks()}else modal(`<h4 class="err">Não foi possível desfazer</h4><div class="err" style="word-break:break-word">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Fechar</button></div>`)}
   else if(a==="vlist"){S.vlist=!S.vlist;renderHome()}
   else if(a==="picksafe"){if(!S.cleaning){S.subex={};S.sel=new Set(catsD().filter(c=>(c.risco||"seguro")==="seguro"&&S.sizes[c.key]>0).map(c=>c.key));renderHome()}}
   else if(a==="clearsel"){if(!S.cleaning){S.sel.clear();S.subex={};renderHome()}}
   else if(a==="bgrp"){if(!S.cleaning){const L=catsD().filter(c=>(c.risco||"seguro")===v&&S.sizes[c.key]>0),todos=L.length>0&&L.every(c=>S.sel.has(c.key));L.forEach(c=>{delete S.subex[c.key];todos?S.sel.delete(c.key):S.sel.add(c.key)});renderHome()}}
   else if(a==="simclean"){runSimClean()}
-  else if(a==="confirmclean"){S.cmKeys=null;S.cmSim=null;modal("");doClean()}
+  else if(a==="cmperfilack"){S.cmPerfilAck=!S.cmPerfilAck;cleanModal()}
+  else if(a==="confirmclean"){S.cmKeys=null;S.cmSim=null;S.cmPerfilAck=false;modal("");doClean()}
   else if(a==="trashreload"){loadTrash()}
   else if(a==="tempty"){emptyTrashModal()}
   else if(a==="temptysel"){if(S.trashSel.size)emptyTrashModal([...S.trashSel])}
-  else if(a==="confirmempty"){runEmptyTrash()}
+  else if(a==="confirmempty"){announce("Segure o botão para esvaziar tudo")}
   else if(a==="confirmemptysel"){runEmptyTrash([...S.trashSel])}
   else if(a==="trestore"){restoreTrash(v)}
   else if(a==="trestoresel"){restoreTrashSelected()}
@@ -11379,7 +12061,9 @@ document.addEventListener("click",async ev=>{
   else if(a==="tclear"){S.trashSel.clear();renderTrash()}
   else if(a==="seginfo"){S.segOpen=S.segOpen===v?"":v;renderHome()}
   else if(a==="segflatpak"){S.view="apps";S.tab="flatpak";render();if(!S.apps)loadApps();loadUse()}
-  else if(a==="closemodal"){if((S.un&&S.un.state==="running")||(S.tr&&S.tr.state==="running")||(S.bk&&S.bk.state==="running")||isoBusy())return;S.un=null;S.tr=null;S.bk=null;S.iso=null;S.cmKeys=null;S.cmSim=null;modal("")}
+  else if(a==="senhacontinue"){senhaResponde(true)}
+  else if(a==="senhacancel"){senhaResponde(false)}
+  else if(a==="closemodal"){if(_senhaResolve){senhaResponde(false);return}if((S.un&&S.un.state==="running")||(S.tr&&S.tr.state==="running")||(S.bk&&S.bk.state==="running")||isoBusy())return;S.un=null;S.tr=null;S.bk=null;S.iso=null;S.cmKeys=null;S.cmSim=null;modal("")}
   else if(a==="apptab"){S.tab=v;S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
   else if(a==="setmodo"){S.modo=v==="avancado"?"avancado":"simples";if(S.view==="scan")renderScan();else if(S.view==="apps")renderApps()}
   else if(a==="togglefilters"){S.filtersOpen=!S.filtersOpen;renderApps()}
@@ -11391,6 +12075,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="appcopypath"){const r=S.rows[+v];if(r&&r.path){await copy(r.path);announce("Caminho copiado")}}
   else if(a==="appopen"){const r=S.rows[+v];if(!r)return;const res=await post("/api/app-open",{kind:r.kind,id:r.id,inst:r.inst||""});if(res&&res.ok)announce(res.dry?"Modo simulação: nada foi aberto.":`Abrindo ${r.title}…`);else alert("Não foi possível abrir o programa: "+((res&&res.error)||"erro"))}
   else if(a==="appopenfolder"){const r=S.rows[+v];if(!r)return;const res=await post("/api/manual/open-folder",{id:r.id});if(res&&!res.ok)alert("Não foi possível abrir a pasta: "+(res.error||"erro"))}
+  else if(a==="appprotect"){const r=S.rows[+v];if(!r)return;const res=await post("/api/app-protect",{kind:r.kind,id:r.id,protect:r.protectWhy!=="voce"});if(res&&res.ok){announce(r.protectWhy==="voce"?"Proteção removida":"Aplicativo protegido");await loadApps(true)}else alert((res&&res.error)||"Não foi possível proteger")}
+  else if(a==="protectitem"){const k=el.dataset.k,item=(S.det[k]||[]).find(x=>x.id===v);const kind=k==="flatpakcache"?"flatpak":"cache";const res=await post("/api/app-protect",{kind,id:v,protect:!(item&&item.protegido)});if(res&&res.ok){announce(item&&item.protegido?"Proteção removida":"Item protegido");S.det[k]=undefined;S.sizes[k]=undefined;loadSizes([k]);await loadDet(k);renderHome()}else alert((res&&res.error)||"Não foi possível proteger")}
   else if(a==="fk"){S.fk=v;S.appsLimit=100;renderApps()}
   else if(a==="appsmore"){S.appsLimit=(S.appsLimit||100)+100;renderApps()}
   else if(a==="clearfilters"){S.q="";S.uf="all";S.sf="all";S.fk="all";S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
@@ -11459,7 +12145,8 @@ document.addEventListener("input",ev=>{
   else if(ev.target.id==="phwifi"){S.phone.wifiAddr=ev.target.value}
   else if(ev.target.id==="phpairaddr"){S.phone.pairAddr=ev.target.value}
   else if(ev.target.id==="phpaircode"){S.phone.pairCode=ev.target.value}
-  else if(ev.target.id==="isotype"&&S.iso){S.iso.typed=ev.target.value.trim();const p=S.iso.parts.find(x=>x.dev===S.iso.sel),b=document.getElementById("isogo");if(b)b.disabled=!(p&&S.iso.ack&&S.iso.typed===p.nome)}
+  else if(ev.target.id==="isotype"&&S.iso){S.iso.typed=ev.target.value.trim();const p=S.iso.parts.find(x=>x.dev===S.iso.sel),b=document.getElementById("isogo");if(b)b.disabled=!(p&&S.iso.ack&&S.iso.backup&&S.iso.typed===p.nome)}
+  else if(ev.target.id==="emptytype"){const b=document.getElementById("holdempty");if(b)b.disabled=ev.target.value.trim().toUpperCase()!=="ESVAZIAR"}
 });
 document.addEventListener("change",ev=>{
   const id=ev.target.id;
