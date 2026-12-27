@@ -203,10 +203,9 @@ class Etapa3Tests(unittest.TestCase):
         # mover jogo foi cancelado pelo Mateus: não existe botão nem recurso
         self.assertNotIn("Mover pro outro disco", html)
         self.assertNotIn("mover jogo", html.lower())
-        # lixeira reforçada: listas + digitar + segurar
-        for trecho in ("Maiores itens", "Mais recentes", "Parecem perfil de app",
-                       "Digite ESVAZIAR para liberar o botão",
-                       "Segure para esvaziar tudo", 'id="holdempty"',
+        # lixeira: confirmação direta e clara (sem digitar ESVAZIAR nem segurar botão)
+        for trecho in ("Esvaziar toda a lixeira?",
+                       'data-a="confirmempty"',
                        'confirm:"ESVAZIAR"'):
             self.assertIn(trecho, html)
         # desfazer no histórico

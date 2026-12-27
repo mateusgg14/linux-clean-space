@@ -11869,19 +11869,11 @@ function emptyTrashModal(ids){
   if(ids&&ids.length){
     const selItems=(T.items||[]).filter(it=>ids.includes(it.id));
     const selSize=selItems.reduce((a,it)=>a+(it.size||0),0);
-    modal(`<h4>Esvaziar ${num(selItems.length)} item(ns) selecionado(s)?</h4><div class="warnbox"><b>Isto apaga de vez apenas os ${num(selItems.length)} item(ns) selecionados (${fmt(selSize)}).</b> Os demais itens permanecem na lixeira. Não há como desfazer.</div>${trashListasHtml(selItems)}<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmemptysel">Esvaziar selecionados · ${fmt(selSize)}</button></div>`);
+    modal(`<h4>Esvaziar ${num(selItems.length)} item(ns) selecionado(s)?</h4><div class="warnbox"><b>Isto apaga de vez apenas os ${num(selItems.length)} item(ns) selecionados (${fmt(selSize)}).</b> Os demais itens permanecem na lixeira. Não há como desfazer.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmemptysel">Esvaziar selecionados · ${fmt(selSize)}</button></div>`);
     return;
   }
-  modal(`<h4>Esvaziar toda a lixeira?</h4><div class="warnbox"><b>Isto apaga de vez todos os ${num(T.n||0)} item(ns) da lixeira (${fmt(T.total||0)}).</b> Não há como desfazer. Se quiser recuperar algo, use “Restaurar” antes.</div>${trashListasHtml(T.items||[])}<div class="mut small mt10">Digite ESVAZIAR para liberar o botão:</div><input type="text" id="emptytype" autocomplete="off" spellcheck="false" placeholder="ESVAZIAR"><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger holdbtn" id="holdempty" data-a="confirmempty" disabled>Segure para esvaziar tudo · ${fmt(T.total||0)}</button></div>`);
+  modal(`<h4>Esvaziar toda a lixeira?</h4><div class="warnbox"><b>Isto apaga de vez todos os ${num(T.n||0)} item(ns) da lixeira (${fmt(T.total||0)}).</b> Não há como desfazer. Se quiser recuperar algo, use “Restaurar” antes.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmempty">Esvaziar tudo · ${fmt(T.total||0)}</button></div>`);
 }
-let _holdTimer=null;
-function _holdCancel(){clearTimeout(_holdTimer);_holdTimer=null;const b=document.getElementById("holdempty");if(b)b.classList.remove("holding")}
-function _holdStart(b){if(!b||b.disabled)return;_holdCancel();b.classList.add("holding");_holdTimer=setTimeout(()=>{_holdTimer=null;b.classList.remove("holding");runEmptyTrash()},1200)}
-document.addEventListener("pointerdown",e=>{const b=e.target.closest&&e.target.closest('[data-a="confirmempty"]');if(b){e.preventDefault();_holdStart(b)}});
-document.addEventListener("pointerup",_holdCancel);
-document.addEventListener("pointercancel",_holdCancel);
-document.addEventListener("keydown",e=>{const b=e.target.closest&&e.target.closest&&e.target.closest('[data-a="confirmempty"]');if(b&&(e.key==="Enter"||e.key===" ")){e.preventDefault();if(!e.repeat)_holdStart(b)}});
-document.addEventListener("keyup",e=>{if(e.key==="Enter"||e.key===" ")_holdCancel()});
 async function runEmptyTrash(ids){
   const partial=!!(ids&&ids.length);
   modal(`<h4>${partial?"Esvaziando itens selecionados...":"Esvaziando toda a lixeira..."}</h4><div class="mut"><span class="spin"></span> Aguarde.</div>`);
@@ -12578,7 +12570,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="trashreload"){loadTrash()}
   else if(a==="tempty"){emptyTrashModal()}
   else if(a==="temptysel"){if(S.trashSel.size)emptyTrashModal([...S.trashSel])}
-  else if(a==="confirmempty"){announce("Segure o botão para esvaziar tudo")}
+  else if(a==="confirmempty"){runEmptyTrash()}
   else if(a==="confirmemptysel"){runEmptyTrash([...S.trashSel])}
   else if(a==="trestore"){restoreTrash(v)}
   else if(a==="trestoresel"){restoreTrashSelected()}
