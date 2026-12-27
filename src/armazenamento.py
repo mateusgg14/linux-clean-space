@@ -9965,15 +9965,59 @@ body{font-variant-numeric:tabular-nums}
 }
 html.lcs-light{
   color-scheme:light;
-  --bg:#f4f6fa;--side:rgba(255,255,255,.92);--card:#ffffff;--card2:#f0f3f8;--card3:#e8edf5;
-  --hover:#e9eef7;--hover2:#dfe7f5;
-  --fg:#111827;--mut:#4b5563;--faint:#6b7280;--line:#dbe2ee;--line2:#c5d0e3;--track:#dfe5f0;
-  --acc:#0a66e6;--accfg:#fff;--accs:rgba(10,102,230,.12);--accsfg:#0a58ca;--accb:rgba(10,102,230,.32);
-  --ok:#15803d;--oks:rgba(21,128,61,.12);--okfg:#166534;--okb:rgba(21,128,61,.28);
-  --warn:#b45309;--warns:rgba(180,83,9,.12);--warnb:rgba(180,83,9,.28);
-  --err:#dc2626;--errs:rgba(220,38,38,.10);--errsfg:#b91c1c;--errb:rgba(220,38,38,.28);
-  --sh:0 2px 6px rgba(15,23,42,.06);
+  --bg:#f2f4f8;--side:rgba(248,250,253,.95);--card:#ffffff;--card2:#f3f5f9;--card3:#e8ecf4;
+  --hover:#eaf0f9;--hover2:#dce6f7;
+  --fg:#0f172a;--mut:#475569;--faint:#64748b;--line:#e2e8f0;--line2:#cbd5e1;--track:#e2e8f0;
+  --acc:#0a66e6;--accfg:#fff;--accs:rgba(10,102,230,.10);--accsfg:#0a58ca;--accb:rgba(10,102,230,.30);
+  --ok:#15803d;--oks:rgba(21,128,61,.11);--okfg:#166534;--okb:rgba(21,128,61,.30);
+  --warn:#b45309;--warns:rgba(217,119,6,.11);--warnb:rgba(217,119,6,.32);
+  --err:#dc2626;--errs:rgba(220,38,38,.09);--errsfg:#b91c1c;--errb:rgba(220,38,38,.30);
+  --sh:0 1px 3px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.03);
 }
+html.lcs-light #side{border-right-color:#dde4ef;box-shadow:1px 0 0 rgba(15,23,42,.03)}
+html.lcs-light .nav.on{background:#e2edff;color:#0a58ca;font-weight:600}
+html.lcs-light .nav.on svg{color:#0a66e6}
+html.lcs-light .nav .nb{background:#e6ecf5;color:#475569}
+html.lcs-light .nav.on .nb{background:rgba(10,102,230,.15);color:#0a58ca}
+html.lcs-light .btn{background:#ffffff;border-color:#cbd5e1;color:#0f172a;box-shadow:0 1px 2px rgba(15,23,42,.05)}
+html.lcs-light .btn:hover:not(:disabled){background:#f8fafc;border-color:#94a3b8}
+html.lcs-light .btn.pri{background:#0a66e6;border-color:#0a66e6;color:#fff;box-shadow:0 2px 6px rgba(10,102,230,.24)}
+html.lcs-light .btn.pri:hover:not(:disabled){background:#0958c9;border-color:#0958c9;filter:none}
+html.lcs-light .btn.danger{background:#dc2626;border-color:#dc2626;color:#fff}
+html.lcs-light .btn.danger:hover:not(:disabled){background:#b91c1c;border-color:#b91c1c}
+html.lcs-light .btn.dng{background:rgba(220,38,38,.08);color:#b91c1c;border-color:rgba(220,38,38,.30)}
+html.lcs-light .segctl{background:#e9eef6;border-color:#d8e1ee}
+html.lcs-light .segctl button{color:#475569}
+html.lcs-light .segctl button.on{background:#ffffff;color:#0f172a;box-shadow:0 1px 3px rgba(15,23,42,.12)}
+html.lcs-light .chip{background:#ffffff;border-color:#cbd5e1;color:#334155}
+html.lcs-light .chip:hover{background:#f1f5f9;border-color:#94a3b8}
+html.lcs-light .chip.on{background:#0a66e6;color:#fff;border-color:#0a66e6}
+html.lcs-light .sw{background:#cbd5e1;border-color:#94a3b8}
+html.lcs-light .sw i{background:#ffffff;box-shadow:0 1px 3px rgba(15,23,42,.25)}
+html.lcs-light .sw.on{background:#16a34a;border-color:#15803d}
+html.lcs-light .tip{background:rgba(10,102,230,.06);border-color:rgba(10,102,230,.22);color:#1e3a8a}
+html.lcs-light .hero{background:radial-gradient(120% 140% at 0% 0%,rgba(10,102,230,.08),transparent 55%),linear-gradient(180deg,rgba(21,128,61,.04),transparent),#ffffff;border-color:rgba(10,102,230,.24)}
+html.lcs-light .modalbg{background:rgba(15,23,42,.38);backdrop-filter:blur(4px)}
+html.lcs-light .modal{background:#ffffff;border-color:#cbd5e1;box-shadow:0 20px 50px rgba(15,23,42,.18)}
+html.lcs-light .help-pop{background:#ffffff;color:#0f172a;border-color:#cbd5e1;box-shadow:0 10px 28px rgba(15,23,42,.14)}
+html.lcs-light .syscard{background:radial-gradient(420px 160px at 8% 0%,rgba(10,102,230,.07),transparent),#ffffff}
+html.lcs-light .syslogo{background:radial-gradient(90% 90% at 30% 20%,rgba(14,165,233,.14),transparent),#f1f5f9;border-color:rgba(14,165,233,.30)}
+html.lcs-light .syspill.ok{color:#0f766e;background:rgba(20,184,166,.12);border-color:rgba(20,184,166,.35)}
+html.lcs-light .syspill.warn{color:#b45309;background:rgba(245,158,11,.13);border-color:rgba(245,158,11,.38)}
+html.lcs-light .syspill.risk{color:#b91c1c;background:rgba(239,68,68,.10);border-color:rgba(239,68,68,.35)}
+html.lcs-light .setrail{background:#ffffff}
+html.lcs-light .setrail button.on{color:#0a58ca;background:rgba(10,102,230,.09);border-color:rgba(10,102,230,.32)}
+html.lcs-light .setrail button.on svg{color:#0a66e6}
+html.lcs-light .setrail button.on::after{background:#0a66e6;box-shadow:0 0 8px rgba(10,102,230,.55)}
+html.lcs-light .deps-stage{background:radial-gradient(circle at 50% 50%,#10192b 0%,#080c14 72%);border-color:#1e293b;color:#f5f5f7}
+html.lcs-light .deps-stage .deps-leg{color:#94a3b8}
+html.lcs-light .deps-stage .deps-leg b{color:#e2e8f0}
+html.lcs-light .deps-core{background:radial-gradient(circle at 35% 30%,#1e293b,#0f172a);color:#f8fafc;border-color:rgba(56,189,248,.35)}
+html.lcs-light .deps-node{background:radial-gradient(circle at 32% 28%,#243249,#0f172a);border-color:rgba(148,163,184,.28);color:#e2e8f0}
+html.lcs-light .hd-kpi,html.lcs-light .tile,html.lcs-light .mtile,html.lcs-light .afeat{background:#f8fafc;border-color:#e2e8f0}
+html.lcs-light .hist-compact,html.lcs-light .opill{background:#ffffff;border-color:#cbd5e1}
+html.lcs-light .setsearch,html.lcs-light textarea,html.lcs-light input[type=search],html.lcs-light input[type=text],html.lcs-light select.sel{background:#ffffff;border-color:#cbd5e1;color:#0f172a}
+html.lcs-light .actionbar,html.lcs-light .trashbar{background:rgba(255,255,255,.92);border-top-color:#cbd5e1;box-shadow:0 -4px 16px rgba(15,23,42,.06)}
 .qk-list{margin-top:10px;max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:4px}
 .qk-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:9px 12px;border-radius:9px;border:1px solid transparent;background:var(--card2);color:var(--fg);text-align:left;cursor:pointer;font:inherit}
 .qk-item:hover,.qk-item:focus-visible{border-color:var(--accb);background:var(--hover);outline:none}
@@ -10041,43 +10085,42 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .flab{font-size:10.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
 .fsum{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:12.5px;color:var(--mut);white-space:nowrap}
 .segctl .cnt{opacity:.55;margin-left:6px;font-size:10.5px;font-weight:500}
-.sysbar{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch;margin:2px 0 4px}
-.syscard{flex:1 1 420px;display:flex;gap:14px;align-items:center;background:radial-gradient(420px 160px at 8% 0%,color-mix(in srgb,var(--acc) 16%,transparent),transparent),var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 16px;box-shadow:var(--sh);animation:setin .45s ease both}
-.sysmeta{min-width:0;flex:1}.sysmeta .t{font-weight:700;font-size:15px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sysbar{display:flex;gap:12px;flex-wrap:wrap;align-items:stretch;margin:2px 0 12px}
+.syscard{flex:1 1 440px;display:flex;gap:14px;align-items:center;background:radial-gradient(420px 160px at 8% 0%,color-mix(in srgb,var(--acc) 14%,transparent),transparent),var(--card);border:1px solid var(--line);border-radius:var(--r);padding:13px 16px;box-shadow:var(--sh);animation:setin .45s ease both}
+.sysmeta{min-width:0;flex:1}.sysmeta .t{font-weight:700;font-size:15.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sysmeta .d{color:var(--mut);font-size:12.5px;margin-top:2px;line-height:1.45}
 .sysdot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 55%,transparent);animation:syspulse 2.2s infinite}
-.sysdot.warn{background:var(--mut)}
-.syslogo{width:58px;height:58px;flex:none;display:grid;place-items:center;border-radius:16px;background:radial-gradient(90% 90% at 30% 20%,color-mix(in srgb,#2dd4bf 18%,transparent),transparent),var(--card2);border:1px solid color-mix(in srgb,#2dd4bf 32%,var(--line));animation:syslogo-in .6s cubic-bezier(.2,1.4,.4,1) both}
-.syslogo img{width:42px;height:42px;object-fit:contain;filter:drop-shadow(0 4px 10px rgba(45,212,191,.35))}
-.syslogo svg{width:40px;height:40px;color:#2dd4bf}
+.sysdot.warn{background:var(--warn)}
+.syslogo{width:56px;height:56px;flex:none;display:grid;place-items:center;border-radius:15px;background:radial-gradient(90% 90% at 30% 20%,color-mix(in srgb,#2dd4bf 18%,transparent),transparent),var(--card2);border:1px solid color-mix(in srgb,#2dd4bf 32%,var(--line));animation:syslogo-in .6s cubic-bezier(.2,1.4,.4,1) both}
+.syslogo img{width:40px;height:40px;object-fit:contain;filter:drop-shadow(0 4px 10px rgba(45,212,191,.35))}
+.syslogo svg{width:38px;height:38px;color:#2dd4bf}
 @keyframes syslogo-in{from{opacity:0;transform:scale(.8) rotate(-8deg)}to{opacity:1;transform:none}}
-.sysbars{display:grid;gap:7px;margin-top:9px;min-width:230px}
-.sysbar-row{display:grid;grid-template-columns:136px 1fr 92px;white-space:nowrap;gap:9px;align-items:center;font-size:12px;color:var(--mut)}
-.sysbar-row b{color:var(--fg);font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums}
-.sysbar-row small{color:var(--faint);font-weight:500}
-.systrack{height:7px;border-radius:99px;background:var(--card2);border:1px solid var(--line);overflow:hidden}
-.systrack i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#2dd4bf,var(--acc));animation:sysfill 1s .15s cubic-bezier(.2,.8,.2,1) forwards}
-.systrack i.risk{background:linear-gradient(90deg,#94a3b8,#cbd5e1)}
-@keyframes sysfill{to{width:var(--w)}}
-.sysdiscos{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.sysdisco{font-size:11px;font-weight:600;padding:2px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mut);background:var(--card2)}
-.sysdisco.risk{color:#fda4af;border-color:color-mix(in srgb,var(--err) 45%,var(--line));background:color-mix(in srgb,var(--err) 12%,var(--card))}
-.sysdisco.ok{color:#5eead4;border-color:color-mix(in srgb,#2dd4bf 40%,var(--line))}
-.setrail{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 2px;padding:10px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(120deg,color-mix(in srgb,var(--acc) 7%,transparent),transparent 55%),var(--card);box-shadow:var(--sh)}
-.setrail button{flex:1 1 118px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:11px 6px 9px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--mut);font:inherit;font-size:12px;font-weight:600;cursor:pointer;position:relative;animation:setin .4s ease both;transition:background .18s,color .18s,border-color .18s,transform .18s}
-.setrail button svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:transform .3s cubic-bezier(.2,1.4,.4,1)}
-.setrail button:hover{color:var(--fg);background:var(--hover);transform:translateY(-2px)}
-.setrail button:hover svg{transform:rotate(-7deg) scale(1.12)}
-.setrail button.on{color:var(--fg);background:color-mix(in srgb,var(--acc) 13%,var(--card));border-color:color-mix(in srgb,var(--acc) 42%,var(--line))}
-.setrail button.on::after{content:"";position:absolute;bottom:5px;width:5px;height:5px;border-radius:50%;background:#2dd4bf;box-shadow:0 0 8px #2dd4bf}
+.syspills{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;align-items:center}
+.syspill{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mut);background:var(--card2);white-space:nowrap;line-height:1.45;transition:border-color .15s,background .15s,transform .15s}
+button.syspill{cursor:pointer}
+button.syspill:hover{transform:translateY(-1px);filter:brightness(1.06)}
+.syspill.ok{color:#5eead4;border-color:color-mix(in srgb,#2dd4bf 42%,var(--line));background:color-mix(in srgb,#2dd4bf 10%,var(--card))}
+.syspill.warn{color:var(--warn);border-color:var(--warnb);background:var(--warns)}
+.syspill.risk{color:#fda4af;border-color:color-mix(in srgb,var(--err) 45%,var(--line));background:color-mix(in srgb,var(--err) 12%,var(--card))}
+.setnav-wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 14px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(120deg,color-mix(in srgb,var(--acc) 6%,transparent),transparent 55%),var(--card);box-shadow:var(--sh)}
+.setrail{display:flex;gap:6px;flex-wrap:wrap;flex:1 1 420px;margin:0;padding:0;border:0;background:transparent;box-shadow:none}
+.setrail button{flex:1 1 110px;display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 12px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--mut);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;position:relative;white-space:nowrap;animation:setin .35s ease both;transition:background .18s,color .18s,border-color .18s,transform .18s}
+.setrail button svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s cubic-bezier(.2,1.4,.4,1)}
+.setrail button:hover{color:var(--fg);background:var(--hover)}
+.setrail button:hover svg{transform:scale(1.1)}
+.setrail button.on{color:var(--fg);background:color-mix(in srgb,var(--acc) 14%,var(--card));border-color:color-mix(in srgb,var(--acc) 42%,var(--line))}
+.setrail button.on::after{content:"";position:absolute;bottom:3px;left:50%;transform:translateX(-50%);width:18px;height:2.5px;border-radius:99px;background:#2dd4bf;box-shadow:0 0 8px #2dd4bf}
 .setrail button.on svg{color:#2dd4bf}
 .setic svg{width:17px;height:17px;fill:none;stroke:var(--acc);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-@media(max-width:640px){.sysbar-row{grid-template-columns:96px 1fr 64px}.setrail button{flex-basis:30%}}
+@media(max-width:640px){.setrail button{flex-basis:46%}.setnav-wrap .setsearch{width:100%}}
 @keyframes syspulse{70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @keyframes setin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.langslim{align-self:center;flex:0 1 300px;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;box-shadow:var(--sh);animation:setin .45s .05s ease both}
-.langslim .segctl button{padding:4px 10px;font-size:12.5px}
-.setsearch{width:100%;box-sizing:border-box;margin:10px 0 2px;padding:9px 12px;border-radius:10px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:inherit;font-size:13.5px}
+.langslim{flex:0 0 auto;display:flex;flex-direction:column;justify-content:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:11px 14px;box-shadow:var(--sh);animation:setin .45s .05s ease both}
+.langslim-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.langslim-lab{font-size:12.5px;font-weight:600;color:var(--mut);min-width:50px}
+.langslim .segctl{flex-wrap:nowrap}
+.langslim .segctl button{padding:4px 10px;font-size:12px;white-space:nowrap}
+.setsearch{flex:0 1 230px;min-width:170px;box-sizing:border-box;margin:0;padding:7px 11px;border-radius:9px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:inherit;font-size:12.5px}
 h3.setfold-h{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
 h3.setfold-h button{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;flex:1}
 h3.setfold-h .chev{transition:transform .25s ease;font-size:11px;color:var(--mut)}
@@ -11418,8 +11461,8 @@ Object.assign(I18N_ES,{
 "Analise o local escolhido para encontrar pastas grandes, arquivos antigos, tipos de arquivo, duplicados e lixo esquecido. Nada é apagado nesta etapa.":"Analiza el lugar elegido para encontrar carpetas grandes, archivos antiguos, tipos de archivo, duplicados y basura olvidada. Nada se borra en este paso.",
 "Minha pasta pessoal":"Mi carpeta personal","(mais demorado)":"(tarda más)","Última verificação:":"Último análisis:","hoje":"hoy","arquivos":"archivos","Estimativa desta vez:":"Estimación esta vez:","alguns segundos":"unos segundos","~alguns segundos":"~unos segundos"
 });
-Object.assign(I18N,{"Pasta do programa (fora da pasta pessoal)":"Program folder (outside your home folder)","Entendi: o programa fica fora da minha pasta pessoal, em":"I understand: the program is outside my home folder, at",", e vai para a Lixeira do mesmo disco.":", and it goes to the Trash on the same disk."});
-Object.assign(I18N_ES,{"Pasta do programa (fora da pasta pessoal)":"Carpeta del programa (fuera de tu carpeta personal)","Entendi: o programa fica fora da minha pasta pessoal, em":"Entendido: el programa está fuera de mi carpeta personal, en",", e vai para a Lixeira do mesmo disco.":", y va a la Papelera del mismo disco."});
+Object.assign(I18N,{"Pasta do programa (fora da pasta pessoal)":"Program folder (outside your home folder)","Entendi: o programa fica fora da minha pasta pessoal, em":"I understand: the program is outside my home folder, at",", e vai para a Lixeira do mesmo disco.":", and it goes to the Trash on the same disk.","Geral":"General","Proteções":"Protections","Manutenção & Sobre":"Maintenance & About","Discos OK":"Disks OK","Atualizado":"Up to date","Buscar nas configurações…":"Search settings…"});
+Object.assign(I18N_ES,{"Pasta do programa (fora da pasta pessoal)":"Carpeta del programa (fuera de tu carpeta personal)","Entendi: o programa fica fora da minha pasta pessoal, em":"Entendido: el programa está fuera de mi carpeta personal, en",", e vai para a Lixeira do mesmo disco.":", y va a la Papelera del mismo disco.","Geral":"General","Proteções":"Protecciones","Manutenção & Sobre":"Mantenimiento y Acerca de","Discos OK":"Discos OK","Atualizado":"Actualizado","Buscar nas configurações…":"Buscar en configuración…"});
 Object.assign(I18N,{"aplicativos":"apps","no total":"in total","Sistema/deps/runtimes":"System/deps/runtimes","Aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.":"Main applications (pacman + Flatpak + manually installed). Tab totals are views of the same set and do not add up.","Aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"Flatpak apps and runtimes. Shared runtimes are listed once.","Bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"pacman libraries and dependencies (also included in Packages).","Todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"All pacman packages (apps + dependencies; does not add to Apps)."});
 Object.assign(I18N_ES,{"aplicativos":"aplicaciones","no total":"en total","Sistema/deps/runtimes":"Sistema/deps/runtimes","Aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.":"Aplicaciones principales (pacman + Flatpak + instaladas manualmente). Los totales de las pestañas son vistas del mismo conjunto y no se suman.","Aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"Aplicaciones y runtimes Flatpak. Los runtimes compartidos se listan una vez.","Bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"Bibliotecas y dependencias de pacman (incluidas también en Paquetes).","Todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"Todos los paquetes de pacman (aplicaciones + dependencias; no se suma con Aplicaciones)."});
 Object.assign(I18N,{"Buscar aplicativo...":"Search app...","sem uso":"unused","Manuais":"Manual","Agrupar por origem":"Group by origin","Nenhum aplicativo encontrado":"No apps found","Tente outro termo ou limpe os filtros para ver tudo de novo.":"Try another term or clear the filters to see everything again.","Filtros de texto na busca: tamanho:>100mb · origem:sistema · usado-por:nome · estado:orfao":"Text filters in search: tamanho:>100mb · origem:sistema · usado-por:name · estado:orfao","apps sem registro de uso. Não prova que sejam inúteis.":"apps with no use recorded. That does not prove they are useless."});
@@ -11430,7 +11473,12 @@ I18N_RE.push(
  [/^(.+?) · HD de (.+)$/,(m,a,b)=>a+" · HDD "+b],
  [/^durou (.+)$/,(m,a)=>"took "+a],
  [/^(\d+)% em uso$/,(m,a)=>a+"% in use"],
- [/^([\d.]+) arquivos\.$/,(m,a)=>a+" files."]
+ [/^([\d.]+) arquivos\.$/,(m,a)=>a+" files."],
+ [/^Sistema (OK )?(\d+)%$/,(m,ok,p)=>"System "+(ok||"")+p+"%"],
+ [/^Aplicativo (OK )?(\d+)%(.*)$/,(m,ok,p,r)=>"App "+(ok||"")+p+"%"+(r||"")],
+ [/^(\d+) discos? com defeito$/,(m,n)=>n+" faulty disk"+(n==="1"?"":"s")],
+ [/^(\d+) discos? em atenção$/,(m,n)=>n+" disk"+(n==="1"?"":"s")+" warning"],
+ [/^Atualização v(.+)$/,(m,v)=>"Update v"+v]
 );
 I18N_RE_ES.push(
  [/^✨ Marcar o que é seguro · (.+)$/,(m,a)=>"✨ Marcar lo seguro · "+a],
@@ -11438,7 +11486,12 @@ I18N_RE_ES.push(
  [/^(.+?) · HD de (.+)$/,(m,a,b)=>a+" · HDD de "+b],
  [/^durou (.+)$/,(m,a)=>"duró "+a],
  [/^([\d.]+) arquivos\.$/,(m,a)=>a+" archivos."],
- [/^(\d+)% em uso$/,(m,a)=>a+"% en uso"]
+ [/^(\d+)% em uso$/,(m,a)=>a+"% en uso"],
+ [/^Sistema (OK )?(\d+)%$/,(m,ok,p)=>"Sistema "+(ok||"")+p+"%"],
+ [/^Aplicativo (OK )?(\d+)%(.*)$/,(m,ok,p,r)=>"Aplicación "+(ok||"")+p+"%"+(r||"")],
+ [/^(\d+) discos? com defeito$/,(m,n)=>n+" disco"+(n==="1"?"":"s")+" con fallo"],
+ [/^(\d+) discos? em atenção$/,(m,n)=>n+" disco"+(n==="1"?"":"s")+" en alerta"],
+ [/^Atualização v(.+)$/,(m,v)=>"Actualización v"+v]
 );
 
 Object.assign(I18N,{
@@ -13081,25 +13134,28 @@ function sistemaHtml(){
   const soPct=ess.length?Math.round(essOk/ess.length*100):0;
   const appPct=tot?Math.round(okN/tot*100):0;
   const discos=S._sysDiscos||[];
-  let risco=0,atencao=0,verificados=0;const problemas=[];
-  discos.forEach(d=>{const cs=Object.values(d.ultima||{}).filter(Boolean);if(cs.length)verificados++;
+  let risco=0,atencao=0;const problemas=[];
+  discos.forEach(d=>{const cs=Object.values(d.ultima||{}).filter(Boolean);
     const bad=Math.max(0,...cs.map(c=>c.bad||0));
     if(cs.some(c=>c.nivel==="risco")||bad>0){risco++;problemas.push({d,bad})}
     else if(cs.some(c=>c.nivel==="atencao"))atencao++});
   const falta=dp?dp.faltam:0;
   const atencaoGeral=!!(falta||risco||atencao);
-  const discoTxt=!discos.length?"verificando…":risco?`${risco} com defeito`:atencao?`atenção em ${atencao}`:verificados?`sem alerta · ${verificados}/${discos.length} verificados`:`${discos.length} · sem verificação recente`;
-  const discoPct=discos.length?Math.round((discos.length-risco-atencao)/discos.length*100):0;
+  const discoTxt=!discos.length?"Discos …":risco?`${risco} disco${risco>1?"s":""} com defeito`:atencao?`${atencao} disco${atencao>1?"s":""} em atenção`:"Discos OK";
+  const discoCls=risco?"risk":atencao?"warn":"ok";
+  const updAvail=!!(S.update&&S.update.ok&&S.update.disponivel);
+  const updTxt=updAvail?`Atualização v${S.update.ultima||""}`:"Atualizado";
   return `<div class="syscard"><div class="syslogo">${si.logo?`<img src="/api/sistema/logo" alt="">`:logoFallback}</div>
   <div class="sysmeta"><div class="t"><span class="sysdot${atencaoGeral?" warn":""}"></span>${esc(si.distro)} <span class="badge">v${esc(si.versao)}</span></div>
   <div class="d">Kernel ${esc(si.kernel)}${si.ambiente?" · "+esc(si.ambiente):""}${si.sessao?" ("+esc(si.sessao)+")":""} · ${esc(si.formato)}</div>
-  <div class="sysbars">
-    <div class="sysbar-row"><span>${esc(si.distro)} funcionando</span><span class="systrack"><i style="--w:${soPct}%"></i></span><b>${soPct}%</b></div>
-    <div class="sysbar-row"><span>Aplicativo</span><span class="systrack"><i style="--w:${appPct}%"></i></span><b>${appPct}% <small>${tot?okN+"/"+tot:"—"}</small></b></div>
-    <div class="sysbar-row"><span>Discos</span><span class="systrack"><i class="${risco?"risk":""}" style="--w:${discoPct}%"></i></span><b>${esc(discoTxt)}</b></div>
+  <div class="syspills">
+    <span class="syspill ${soPct===100?"ok":"warn"}">Sistema ${soPct===100?"OK ":""}${soPct}%</span>
+    <button type="button" class="syspill ${appPct===100?"ok":"warn"}" data-a="scrolldeps" title="Abrir Deixar tudo funcionando">Aplicativo ${appPct===100?"OK ":""}${appPct}%${tot?" "+okN+"/"+tot:""}</button>
+    <button type="button" class="syspill ${discoCls}" data-a="view" data-v="hd" title="Abrir Integridade do disco">${esc(discoTxt)}</button>
+    <button type="button" class="syspill ${updAvail?"warn":"ok"}" data-a="${updAvail?"updmodal":"sideupdcheck"}" title="Verificar atualizações">${esc(updTxt)}</button>
   </div>
   ${problemas.map(x=>`<div class="d" style="margin-top:8px">O ${esc(x.d.tipo||"disco")} ${esc(x.d.modelo||x.d.nome||"")} (${esc(x.d.nome||"")}) tem ${num(x.bad)} pedacinhos defeituosos e o autodiagnóstico dele reprovou. Não é o disco do sistema. Se tiver algo importante nele, vale copiar para outro lugar, com calma.</div>`).join("")}
-  <div class="sysdiscos"><span class="sysdisco ${atencaoGeral?"":"ok"}">${atencaoGeral?"Vale ficar de olho":"Funcionando corretamente"}</span>${falta?`<span class="sysdisco">Falta${falta>1?"m":""} ${falta} peça${falta>1?"s":""} do sistema</span>`:""}</div></div></div>`;
+  </div></div>`;
 }
 async function loadSistema(){
   if(S._sistemaLoading)return;S._sistemaLoading=true;
@@ -13109,23 +13165,32 @@ async function loadSistema(){
   S._sistemaLoading=false;
   if(S.view==="settings")renderSettings();
 }
+const SET_TAB_OF={
+  "Segundo plano, análises e atualizações":"Geral",
+  "Aplicativos":"Geral",
+  "Dados":"Geral",
+  "Proteções pessoais":"Proteções",
+  "Deixar tudo funcionando":"Deixar tudo funcionando",
+  "Desinstalar":"Manutenção & Sobre",
+  "Sobre":"Manutenção & Sobre"
+};
 function settingsFold(){
   const app=$("#app");if(!app)return;
-  if(!S.setSec)S.setSec="Aplicativos";
+  if(!S.setSec||!SET_SECOES.some(x=>x[0]===S.setSec))S.setSec="Geral";
   const q=(S.setQ||"").trim().toLowerCase();
   [...app.querySelectorAll("h3")].forEach(h=>{
     const nome=h.textContent.trim();
-    if(nome==="Segundo plano, análises e atualizações")return;
+    const tab=SET_TAB_OF[nome]||"Geral";
     const body=document.createElement("div");body.className="setfold-body";body.dataset.fold=nome;
     let n=h.nextSibling;const nodes=[];
-    while(n&&!(n.nodeType===1&&n.tagName==="H3")){nodes.push(n);n=n.nextSibling}
+    while(n&&!(n.nodeType===1&&(n.tagName==="H3"||n.id==="savebar"))){nodes.push(n);n=n.nextSibling}
     if(!nodes.length)return;
     h.after(body);nodes.forEach(x=>body.appendChild(x));
-    let show=q?true:nome===S.setSec;
+    let show=q?true:tab===S.setSec;
     if(q){const hit=(nome+" "+body.textContent).toLowerCase().includes(q);show=hit}
     h.classList.add("setfold-h");
     if(!show){h.style.display="none";body.classList.add("closed")}
-    h.innerHTML=`<button type="button" data-a="setsec" data-v="${esc(nome)}" aria-expanded="${show}"><span class="chev">▾</span>${esc(nome)}</button>`;
+    h.innerHTML=`<button type="button" data-a="setsec" data-v="${esc(tab)}" aria-expanded="${show}">${esc(nome)}</button>`;
     h.dataset.fold=nome;
   });
 }
@@ -13139,17 +13204,17 @@ const SET_SYMBOLS={
   saida:'<path d="M5 6.5h14M7 6.5l1 13h8l1-13"/><path d="M10 6.5V4h4v2.5M10.5 11v5M13.5 11v5"/>',
   info:'<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/>'};
 function setSymbol(id){return `<svg viewBox="0 0 24 24" aria-hidden="true">${SET_SYMBOLS[id]||SET_SYMBOLS.info}</svg>`}
-const SET_SECOES=[["Aplicativos","grade"],["Proteções pessoais","escudo"],["Deixar tudo funcionando","orbita"],["Dados","arquivo"],["Desinstalar","saida"],["Sobre","info"]];
+const SET_SECOES=[["Geral","grade"],["Proteções","escudo"],["Deixar tudo funcionando","orbita"],["Manutenção & Sobre","info"]];
 function setRailHtml(){
-  const atual=S.setSec||"Aplicativos";
-  return `<nav class="setrail" aria-label="Seções das configurações">${SET_SECOES.map((x,i)=>`<button type="button" data-a="setsec" data-v="${esc(x[0])}" class="${atual===x[0]?"on":""}" aria-pressed="${atual===x[0]}" style="animation-delay:${i*45}ms">${setSymbol(x[1])}<span>${esc(x[0])}</span></button>`).join("")}</nav>`;
+  const atual=(S.setSec&&SET_SECOES.some(x=>x[0]===S.setSec))?S.setSec:"Geral";
+  return `<div class="setnav-wrap"><nav class="setrail" aria-label="Seções das configurações">${SET_SECOES.map((x,i)=>`<button type="button" data-a="setsec" data-v="${esc(x[0])}" class="${atual===x[0]?"on":""}" aria-pressed="${atual===x[0]}" style="animation-delay:${i*35}ms">${setSymbol(x[1])}<span>${esc(x[0])}</span></button>`).join("")}</nav><input class="setsearch" id="setsearch" type="search" placeholder="Buscar nas configurações…" value="${esc(S.setQ||"")}" aria-label="Buscar nas configurações"></div>`;
 }
 function renderSettings(){syncSide();
   let h=`<div class="crumb"><span>Sistema</span><i>›</i>Configurações</div>`;
   if(!S.sistema)loadSistema();
   const thPref=themePref();
-  h+=`<div class="sysbar">${sistemaHtml()}<div class="langslim"><span class="nm" style="font-size:13.5px;font-weight:600">Idioma</span><div class="segctl" role="group" aria-label="Idioma">${[["pt","🇧🇷 PT"],["en","🇺🇸 EN"],["es","🇪🇸 ES"]].map(x=>`<button type="button" data-a="langset" data-v="${x[0]}" class="${langPref()===x[0]?"on":""}" aria-pressed="${langPref()===x[0]}">${x[1]}</button>`).join("")}</div><span class="nm" style="font-size:13.5px;font-weight:600;margin-left:10px">Tema</span><div class="segctl" role="group" aria-label="Tema da interface">${[["dark","Escuro"],["light","Claro"],["system","Sistema"]].map(x=>`<button type="button" data-a="themeset" data-v="${x[0]}" class="${thPref===x[0]?"on":""}" aria-pressed="${thPref===x[0]}">${x[1]}</button>`).join("")}</div></div></div>`;
-  h+=`<input class="setsearch" id="setsearch" type="search" placeholder="Buscar nas configurações…" value="${esc(S.setQ||"")}" aria-label="Buscar nas configurações">`;
+  h+=`<div class="sysbar">${sistemaHtml()}<div class="langslim"><div class="langslim-row"><span class="langslim-lab">Idioma</span><div class="segctl" role="group" aria-label="Idioma">${[["pt","🇧🇷 PT"],["en","🇺🇸 EN"],["es","🇪🇸 ES"]].map(x=>`<button type="button" data-a="langset" data-v="${x[0]}" class="${langPref()===x[0]?"on":""}" aria-pressed="${langPref()===x[0]}">${x[1]}</button>`).join("")}</div></div><div class="langslim-row"><span class="langslim-lab">Tema</span><div class="segctl" role="group" aria-label="Tema da interface">${[["dark","Escuro"],["light","Claro"],["system","Sistema"]].map(x=>`<button type="button" data-a="themeset" data-v="${x[0]}" class="${thPref===x[0]?"on":""}" aria-pressed="${thPref===x[0]}">${x[1]}</button>`).join("")}</div></div></div></div>`;
+  h+=setRailHtml();
   const bgOn=!!S.cfg.segundo_plano;
   const bgScanOn=S.cfg.analise_segundo_plano!==false;
   const bgNotifOn=S.cfg.notificacoes!==false;
@@ -13166,7 +13231,6 @@ function renderSettings(){syncSide();
     </div>
   </div>`:"";
   h+=`<h3>Segundo plano, análises e atualizações</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("sino")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Manter ativo em segundo plano</span></span><span style="display:inline-flex;align-items:center;gap:10px"><span class="small ${bgOn?"ok":"mut"}" style="font-weight:600">${bgOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgOn?" on":""}" data-a="togglebg" role="switch" aria-checked="${bgOn}" aria-label="Manter ativo em segundo plano"><i></i></button></span></div><div class="desc" style="margin-top:6px">Interruptor principal: mantém o ícone na bandeja do sistema, checa atualizações a cada 30 min e habilita análises leves com recomendações.</div>${bgSub}<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn" data-a="bgscannow">Analisar agora</button><button type="button" class="btn" data-a="updchecknow">Verificar atualizações agora</button>${S.bgMsg?`<span class="mut small" role="status">${esc(S.bgMsg)}</span>`:""}${S.updStatus?`<span class="mut small" role="status">${esc(S.updStatus)}</span>`:""}</div></div>`;
-  h+=setRailHtml();
   h+=`<h3>Aplicativos</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("relogio")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Considerar aplicativo sem uso após</span></span><select class="sel" id="dayscfg">${DIAS.map(n=>`<option value="${n}"${n===S.cfg.dias_sem_uso?" selected":""}>${n} dia${n>1?"s":""}</option>`).join("")}</select></div><div class="desc" style="margin-top:6px">Define o filtro “Não usado há N dias” na aba Aplicativos.</div><div class="tip" style="margin-top:10px">O último uso é estimado a partir de processos em execução, atalhos, histórico do terminal e arquivos na pasta pessoal. Dependências herdam o uso dos aplicativos que precisam delas.</div></div>`;
   const _protList=(S.cfg.protegidos_extra||[]).map(x=>x.trim()).filter(Boolean);
   const _exclList=(S.cfg.exclusoes||[]).map(x=>x.trim()).filter(Boolean);
