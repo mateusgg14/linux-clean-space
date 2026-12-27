@@ -70,6 +70,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.4.0" date="2026-12-27">
+      <description>
+        <p>Redesigned compact Settings with clickable status pills and 4 balanced tabs, Light/Dark/System theme polish, Ctrl+K global quick search, 3D spherical Dependencies Orbit ("Make everything work"), visual gauges for Disk Integrity and Phone, square block Surface Test grid, multi-select batch uninstall in Apps and orphan Steam compatdata detection, redesigned Duplicates view protecting Proton/Wine/Steam Runtime, fast batched Phone Trash emptying and auto-unlock actions, and full AppImage self-update with filename and .desktop sync.</p>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-12-27">
       <description>
         <p>Gaming Dependencies tab with Proton-GE and custom runner detection (Steam, Bottles, Heroic, Lutris) showing real usage and broken downloads, opt-in app data/runner removal to Trash on uninstall, Incomplete Downloads category on Overview, Protected Items manager modal, exportable pre-cleanup and audit reports, batch undo in History, profile-aware cleanup safety, background lightweight monitor with notifications, SHA-256 verified updates, and fullscreen layout polish.</p>
