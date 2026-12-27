@@ -2370,11 +2370,19 @@ CONFIG_PADRAO = {
     "tema": "escuro",
     "idioma": "pt",
     "segundo_plano": False,
+    "analise_segundo_plano": True,
+    "notificacoes": True,
+    "alerta_disco_pct": 85,
+    "intervalo_analise_h": 6,
+    "iniciar_com_sistema": False,
+    "boas_vindas_visto": False,
     "protegidos_extra": [],
     "exclusoes": [],
     "scan_pastas": [],
     "limites": {"dup_min_mb": 10, "big_min_mb": 1, "old_min_mb": 50, "old_dias": 180},
 }
+ALERTA_PCT_OPCOES = (75, 80, 85, 90, 95)
+INTERVALO_BG_OPCOES = (1, 6, 12, 24)
 
 
 def _lista_protegidos(valor):
@@ -2496,6 +2504,18 @@ def ler_config():
             cfg["idioma"] = d["idioma"]
         if isinstance(d.get("segundo_plano"), bool):
             cfg["segundo_plano"] = d["segundo_plano"]
+        if isinstance(d.get("analise_segundo_plano"), bool):
+            cfg["analise_segundo_plano"] = d["analise_segundo_plano"]
+        if isinstance(d.get("notificacoes"), bool):
+            cfg["notificacoes"] = d["notificacoes"]
+        if isinstance(d.get("alerta_disco_pct"), int) and d.get("alerta_disco_pct") in ALERTA_PCT_OPCOES:
+            cfg["alerta_disco_pct"] = d["alerta_disco_pct"]
+        if isinstance(d.get("intervalo_analise_h"), int) and d.get("intervalo_analise_h") in INTERVALO_BG_OPCOES:
+            cfg["intervalo_analise_h"] = d["intervalo_analise_h"]
+        if isinstance(d.get("iniciar_com_sistema"), bool):
+            cfg["iniciar_com_sistema"] = d["iniciar_com_sistema"]
+        if isinstance(d.get("boas_vindas_visto"), bool):
+            cfg["boas_vindas_visto"] = d["boas_vindas_visto"]
         cfg["protegidos_extra"] = _lista_protegidos(d.get("protegidos_extra"))
         cfg["exclusoes"] = _lista_caminhos_config(d.get("exclusoes"), 200)
         cfg["scan_pastas"] = _lista_caminhos_config(d.get("scan_pastas"), 50)
@@ -2534,6 +2554,42 @@ def opcoes_prontas_config():
     return {"packages": pkgs, "folders": pastas}
 
 
+def _sync_autostart(ativar: bool, home=None) -> bool:
+    """Cria ou remove ~/.config/autostart/linux-clean-space.desktop para iniciar na bandeja."""
+    base = Path(home) if home is not None else HOME
+    dest = base / ".config/autostart/linux-clean-space.desktop"
+    if not ativar:
+        try:
+            dest.unlink()
+        except FileNotFoundError:
+            pass
+        return True
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        appimage = os.environ.get("APPIMAGE") or ""
+        if appimage and os.path.exists(appimage):
+            exec_cmd = f'"{appimage}" --background' if " " in appimage else f"{appimage} --background"
+        elif shutil.which("linux-clean-space"):
+            exec_cmd = "linux-clean-space --background"
+        else:
+            main_py = Path(__file__).parent / "main.py"
+            exec_cmd = f'python3 "{main_py}" --background'
+        dest.write_text(
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Linux Clean Space\n"
+            "Comment=Monitoramento leve de armazenamento em segundo plano\n"
+            f"Exec={exec_cmd}\n"
+            "Icon=linux-clean-space\n"
+            "Terminal=false\n"
+            "X-GNOME-Autostart-enabled=true\n",
+            encoding="utf-8",
+        )
+        return True
+    except OSError:
+        return False
+
+
 def gravar_config(novo):
     cfg = ler_config()
     if not isinstance(novo, dict):
@@ -2546,6 +2602,22 @@ def gravar_config(novo):
         cfg["idioma"] = novo["idioma"]
     if isinstance(novo.get("segundo_plano"), bool):
         cfg["segundo_plano"] = novo["segundo_plano"]
+    if isinstance(novo.get("analise_segundo_plano"), bool):
+        cfg["analise_segundo_plano"] = novo["analise_segundo_plano"]
+    if isinstance(novo.get("notificacoes"), bool):
+        cfg["notificacoes"] = novo["notificacoes"]
+    if isinstance(novo.get("alerta_disco_pct"), int) and novo.get("alerta_disco_pct") in ALERTA_PCT_OPCOES:
+        cfg["alerta_disco_pct"] = novo["alerta_disco_pct"]
+    if isinstance(novo.get("intervalo_analise_h"), int) and novo.get("intervalo_analise_h") in INTERVALO_BG_OPCOES:
+        cfg["intervalo_analise_h"] = novo["intervalo_analise_h"]
+    if isinstance(novo.get("iniciar_com_sistema"), bool):
+        cfg["iniciar_com_sistema"] = novo["iniciar_com_sistema"]
+        _sync_autostart(cfg["iniciar_com_sistema"] and cfg["segundo_plano"])
+    elif "segundo_plano" in novo and not cfg["segundo_plano"] and cfg.get("iniciar_com_sistema"):
+        cfg["iniciar_com_sistema"] = False
+        _sync_autostart(False)
+    if isinstance(novo.get("boas_vindas_visto"), bool):
+        cfg["boas_vindas_visto"] = novo["boas_vindas_visto"]
     if "protegidos_extra" in novo:
         cfg["protegidos_extra"] = _lista_protegidos(novo.get("protegidos_extra"))
         APPS_CACHE["data"] = None  # a proteção muda o que aparece como removível
@@ -2625,7 +2697,199 @@ def resumo_historico():
     ini_mes = datetime(agora.year, agora.month, 1).timestamp()
     return {"total": sum(x["freed"] for x in h),
             "mes": sum(x["freed"] for x in h if x["t"] >= ini_mes),
-            "n": len(h), "dias": HIST_DIAS, "items": list(reversed(h[-30:]))}
+            "n": len(h), "dias": HIST_DIAS, "items": list(reversed(h[-50:]))}
+
+
+def desfazer_lote_historico(t_ref: int):
+    """Restaura todos os itens da lixeira movidos próximos ao timestamp t_ref (janela de 120s)."""
+    try:
+        t_ref = int(t_ref)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "Lote inválido."}
+    entradas = lixeira_entradas()
+    alvo = [e for e in entradas if abs(int(e.get("when") or 0) - t_ref) <= 120]
+    if not alvo:
+        return {"ok": False, "error": "Nenhum item deste lote ainda está na Lixeira (pode já ter sido restaurado ou esvaziado)."}
+    if DRY:
+        return {"ok": True, "dry": True, "restored": len(alvo), "errors": []}
+    ok_n, erros = 0, []
+    for e in alvo:
+        r = restaurar_lixeira(e["id"])
+        if r.get("ok"):
+            ok_n += 1
+        else:
+            erros.append(f"{e.get('name', e['id'])}: {r.get('error', 'erro')}")
+    return {"ok": ok_n > 0 or not erros, "dry": False, "restored": ok_n, "errors": erros}
+
+
+def auditoria_markdown():
+    """Gera log de auditoria local em Markdown para consulta ou exportação."""
+    res = resumo_historico()
+    linhas = [
+        f"# Log de auditoria — Linux Clean Space v{VERSAO}",
+        f"Gerado em: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Total liberado nos últimos {res['dias']} dias: {_fmt_bytes(res['total'])} ({res['n']} registro(s))",
+        "",
+        "| Data | Tipo | Categoria / Ação | Espaço |",
+        "|---|---|---|---|",
+    ]
+    for it in res.get("items", []):
+        dt = datetime.fromtimestamp(it["t"]).strftime("%Y-%m-%d %H:%M")
+        linhas.append(f"| {dt} | {it.get('tipo', 'limpeza')} | {it.get('nome', '—')} | {_fmt_bytes(it.get('freed', 0))} |")
+    return {"ok": True, "items": res.get("items", []), "total": res["total"], "n": res["n"], "markdown": "\n".join(linhas)}
+
+
+# ---------- monitoramento leve em segundo plano + notificações ----------
+BG_MONITOR_PATH = DATA_DIR / "bg-monitor.json"
+BG_COOLDOWN_S = 24 * 3600
+BG_LOCK = threading.Lock()
+BG_STATE = {"last_run": 0, "recs": [], "dismissed_at": 0}
+
+
+def _notificar_sistema(titulo: str, corpo: str) -> bool:
+    if DRY or not tem("notify-send"):
+        return False
+    try:
+        subprocess.Popen(
+            ["notify-send", "-a", "Linux Clean Space", "-i", "linux-clean-space", titulo, corpo],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return True
+    except OSError:
+        return False
+
+
+def executar_analise_segundo_plano(forcar: bool = False):
+    """Checagem leve (<1s): espaço em disco, caches seguros, órfãos e SMART. Nunca apaga nada."""
+    cfg = ler_config()
+    if not forcar and (not cfg.get("segundo_plano") or not cfg.get("analise_segundo_plano", True)):
+        return {"ok": True, "skipped": True, "recs": BG_STATE["recs"], "last_run": BG_STATE["last_run"]}
+    agora = int(time.time())
+    lim_pct = int(cfg.get("alerta_disco_pct") or 85)
+    recs = []
+
+    # 1. Espaço em disco acima do limite
+    try:
+        for d in listar_discos():
+            tot = int(d.get("total") or 0)
+            used = int(d.get("used") or 0)
+            if tot > 0:
+                pct = round((used / tot) * 100)
+                if pct >= lim_pct:
+                    recs.append({
+                        "id": f"disk:{d['mount']}",
+                        "kind": "disk",
+                        "level": "warn" if pct < 93 else "err",
+                        "title": f"Disco {d.get('label') or d['mount']} com {pct}% em uso",
+                        "desc": f"Restam {_fmt_bytes(int(d.get('free') or 0))} livres (limite configurado: {lim_pct}%).",
+                        "action": "home",
+                    })
+    except Exception:  # noqa: BLE001
+        pass
+
+    # 2. Caches seguros acumulados (>= 2 GiB)
+    try:
+        seg_bytes = 0
+        for k, c in CATS.items():
+            if (c.risco or "seguro") == "seguro" and not c.root:
+                try:
+                    seg_bytes += int(tamanho_api(k) or 0)
+                except Exception:  # noqa: BLE001
+                    pass
+        if seg_bytes >= 2 * (1024 ** 3):
+            recs.append({
+                "id": "cache:safe",
+                "kind": "cache",
+                "level": "info",
+                "title": f"{_fmt_bytes(seg_bytes)} em caches seguros prontos para revisão",
+                "desc": "Arquivos recriáveis que podem ser revisados e movidos para a Lixeira com segurança.",
+                "action": "home",
+            })
+    except Exception:  # noqa: BLE001
+        pass
+
+    # 3. Pacotes órfãos (Arch/CachyOS)
+    try:
+        if tem("pacman"):
+            out = run(["pacman", "-Qdtq"], 6)
+            orfaos = [x.strip() for x in out.splitlines() if x.strip()]
+            if len(orfaos) >= 3:
+                recs.append({
+                    "id": "pkg:orphans",
+                    "kind": "orphans",
+                    "level": "info",
+                    "title": f"{len(orfaos)} dependências órfãs detectadas",
+                    "desc": "Pacotes instalados como dependência que nenhum aplicativo usa mais.",
+                    "action": "apps",
+                })
+    except Exception:  # noqa: BLE001
+        pass
+
+    # 4. Alerta SMART rápido
+    try:
+        for hd in hd_listar():
+            sm = hd_smart_rapido(hd["dev"])
+            if sm.get("ok") and sm.get("nivel") in ("atencao", "risco"):
+                recs.append({
+                    "id": f"smart:{hd['dev']}",
+                    "kind": "smart",
+                    "level": "err" if sm.get("nivel") == "risco" else "warn",
+                    "title": f"Alerta de saúde em {hd.get('modelo') or hd['nome']}",
+                    "desc": (sm.get("avisos") or [sm.get("titulo") or "Verifique a aba Integridade do disco."])[0],
+                    "action": "hd",
+                })
+    except Exception:  # noqa: BLE001
+        pass
+
+    # Anti-spam: cooldown de 24h por ID de alerta para notificações
+    salvo = _ler_json(BG_MONITOR_PATH, {})
+    notified = salvo.get("notified", {}) if isinstance(salvo, dict) else {}
+    novos_notif = []
+    for r in recs:
+        ult = int(notified.get(r["id"]) or 0)
+        if forcar or (agora - ult) >= BG_COOLDOWN_S:
+            novos_notif.append(r)
+            notified[r["id"]] = agora
+
+    if novos_notif and cfg.get("notificacoes", True) and (forcar or cfg.get("segundo_plano")):
+        primeiro = novos_notif[0]
+        extra = f" (+{len(novos_notif) - 1} recomendação)" if len(novos_notif) > 1 else ""
+        _notificar_sistema(primeiro["title"] + extra, primeiro["desc"])
+
+    with BG_LOCK:
+        BG_STATE.update({"last_run": agora, "recs": recs})
+    try:
+        _gravar_json(BG_MONITOR_PATH, {"last_run": agora, "notified": notified, "recs": recs})
+    except OSError:
+        pass
+    return {"ok": True, "last_run": agora, "recs": recs, "notified": len(novos_notif)}
+
+
+def bg_status():
+    with BG_LOCK:
+        st = dict(BG_STATE)
+    if not st["last_run"]:
+        salvo = _ler_json(BG_MONITOR_PATH, {})
+        if isinstance(salvo, dict):
+            st["last_run"] = int(salvo.get("last_run") or 0)
+            if not st["recs"] and isinstance(salvo.get("recs"), list):
+                st["recs"] = salvo["recs"]
+    return {"ok": True, "last_run": st["last_run"], "recs": st["recs"]}
+
+
+def bg_dispensar():
+    with BG_LOCK:
+        BG_STATE["recs"] = []
+        BG_STATE["dismissed_at"] = int(time.time())
+    salvo = _ler_json(BG_MONITOR_PATH, {})
+    if isinstance(salvo, dict):
+        salvo["recs"] = []
+        try:
+            _gravar_json(BG_MONITOR_PATH, salvo)
+        except OSError:
+            pass
+    return {"ok": True}
 
 
 # ---------- snapshots do btrfs (Snapper) ----------
@@ -5838,16 +6102,21 @@ def verificar_atualizacao(forcar=False):
         disponivel = bool(ultima) and _parse_ver(ultima) > _parse_ver(VERSAO)
         html_url = str(rel.get("html_url") or f"{REPO_URL}/releases")
         asset_url = ""
+        asset_name = ""
+        sha_url = ""
         for a in (rel.get("assets") or []):
             nm = str(a.get("name") or "")
             dl = str(a.get("browser_download_url") or "")
-            if nm.endswith(".AppImage") and dl.startswith(f"{REPO_URL}/releases/"):
+            if nm.endswith(".AppImage") and dl.startswith(f"{REPO_URL}/releases/") and not asset_url:
                 asset_url = dl
-                break
+                asset_name = nm
+            elif nm == "SHA256SUMS" and dl.startswith(f"{REPO_URL}/releases/"):
+                sha_url = dl
         notas = str(rel.get("body") or "").strip()[:800]
         res = {
             "ok": True, "atual": VERSAO, "ultima": ultima or VERSAO, "tag": tag,
             "disponivel": disponivel, "url": html_url, "asset_url": asset_url,
+            "asset_name": asset_name, "sha256sums_url": sha_url,
             "notas": notas, "appimage": bool(os.environ.get("APPIMAGE")),
             "checked_at": int(time.time()),
         }
@@ -5869,8 +6138,28 @@ def abrir_github(url=""):
     return {"ok": True, "url": alvo}
 
 
+def _verificar_sha256_arquivo(caminho: str, nome_asset: str, sha_texto: str) -> tuple[bool, str]:
+    """Confere o SHA-256 do arquivo baixado contra o conteúdo do SHA256SUMS da release."""
+    esperado = ""
+    for ln in (sha_texto or "").splitlines():
+        parts = ln.strip().split()
+        if len(parts) >= 2 and parts[-1].lstrip("*") == nome_asset:
+            esperado = parts[0].lower()
+            break
+    if not esperado or not re.fullmatch(r"[0-9a-f]{64}", esperado):
+        return False, f"Hash SHA-256 de {nome_asset} não encontrado em SHA256SUMS."
+    h = hashlib.sha256()
+    with open(caminho, "rb") as f:
+        for bloco in iter(lambda: f.read(1 << 16), b""):
+            h.update(bloco)
+    atual = h.hexdigest().lower()
+    if not hmac.compare_digest(atual, esperado):
+        return False, "Falha na verificação SHA-256: o arquivo baixado não confere com a release oficial."
+    return True, atual
+
+
 def aplicar_atualizacao():
-    """Atualiza o AppImage em uso quando possível ou abre a página da release."""
+    """Atualiza o AppImage em uso com verificação de SHA-256 ou abre a página da release."""
     info = verificar_atualizacao(forcar=True)
     if not info.get("ok"):
         return {"ok": False, "error": info.get("error") or "Não foi possível consultar atualizações."}
@@ -5878,6 +6167,8 @@ def aplicar_atualizacao():
         return {"ok": True, "disponivel": False, "restart_required": False, "version": VERSAO}
     appimage_path = os.environ.get("APPIMAGE") or ""
     asset_url = info.get("asset_url") or ""
+    asset_name = info.get("asset_name") or os.path.basename(asset_url)
+    sha_url = info.get("sha256sums_url") or ""
     if DRY:
         return {"ok": True, "dry": True, "restart_required": True, "version": info["ultima"]}
     if appimage_path and asset_url.startswith(f"{REPO_URL}/releases/") and os.access(os.path.dirname(appimage_path) or ".", os.W_OK):
@@ -5889,9 +6180,18 @@ def aplicar_atualizacao():
                 shutil.copyfileobj(resp, f)
             if os.path.getsize(tmp) < 100_000:
                 raise RuntimeError("Arquivo baixado parece incompleto.")
+            sha_ok = False
+            if sha_url.startswith(f"{REPO_URL}/releases/"):
+                sreq = urllib.request.Request(sha_url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+                with urllib.request.urlopen(sreq, timeout=20) as sresp:
+                    sha_txt = sresp.read().decode("utf-8", "replace")
+                ok_h, msg_h = _verificar_sha256_arquivo(tmp, asset_name, sha_txt)
+                if not ok_h:
+                    raise RuntimeError(msg_h)
+                sha_ok = True
             os.chmod(tmp, 0o755)
             os.replace(tmp, appimage_path)
-            return {"ok": True, "restart_required": True, "version": info["ultima"]}
+            return {"ok": True, "restart_required": True, "version": info["ultima"], "sha256_verified": sha_ok}
         except Exception as e:  # noqa: BLE001
             try:
                 if os.path.exists(tmp):
@@ -6036,6 +6336,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, opcoes_prontas_config())
             if u.path == "/api/history":
                 return self._send(200, resumo_historico())
+            if u.path == "/api/audit":
+                return self._send(200, auditoria_markdown())
+            if u.path == "/api/bg/status":
+                return self._send(200, bg_status())
             if u.path == "/api/preview":
                 c = CATS.get(q.get("key", [""])[0])
                 if not c:
@@ -6185,6 +6489,12 @@ class H(BaseHTTPRequestHandler):
                 CLEAN_LOCK.release()
         if u.path == "/api/config":
             return self._send(200, gravar_config(corpo))
+        if u.path == "/api/history/undo":
+            return self._send(200, desfazer_lote_historico(corpo.get("t")))
+        if u.path == "/api/bg/scan-now":
+            return self._send(200, executar_analise_segundo_plano(forcar=True))
+        if u.path == "/api/bg/dismiss":
+            return self._send(200, bg_dispensar())
         if u.path == "/api/snap/open":
             return self._send(200, snap_abrir())
         if u.path == "/api/snap/count":
@@ -8957,7 +9267,7 @@ let S={view:"home",disks:[],disk:"/",cats:[],folders:[],sizes:{},sel:new Set(),s
 S.hd={disks:null,dev:"",st:{state:"idle"},err:"",savedMode:"",follow:true};
 S.iso=null;
 S.phone={adbOk:true,devices:null,mdns:[],serial:"",tab:"overview",overview:null,apps:null,appFilter:"user",appQ:"",trash:null,trashSel:new Set(),scan:{state:"idle"},scanRes:null,scanTab:"folders",scanDups:true,scanSel:new Set(),scanSz:{},msg:"",msgOk:true,busy:false,wifiAddr:"",pairAddr:"",pairCode:""};
-S.cfgPresets=null;S.cfgShowPkg=false;S.cfgShowDir=false;
+S.cfgPresets=null;S.cfgShowPkg=false;S.cfgShowDir=false;S.bg={recs:[],last_run:0};S.bgMsg="";
 const curDisk=()=>S.disks.find(d=>d.mount===S.disk)||S.disks[0];
 const DIAS=[1,2,3,7,14,30,60,90,180,365];
 function themePref(){return "escuro"}
@@ -9169,7 +9479,8 @@ Object.assign(I18N,{
 "Minha pasta pessoal":"My home folder","(mais demorado)":"(takes longer)","Última verificação:":"Last scan:","hoje":"today","arquivos":"files","Estimativa desta vez:":"Estimate this time:","alguns segundos":"a few seconds","~alguns segundos":"~a few seconds",
 "Atualizar SMART":"Refresh SMART","Mais opções ▾":"More options ▾","Mais detalhes técnicos ▾":"More technical details ▾","Ocultar detalhes técnicos ▴":"Hide technical details ▴","Ver histórico de autotestes":"View self-test history","Disco saudável — nenhum sinal de falha detectado.":"Healthy disk — no signs of failure detected.","Teste de superfície bloco a bloco":"Block-by-block surface test","Requer pacote nativo":"Requires native package","Como ativar ▾":"How to enable ▾","Teste de superfície":"Surface test","Iniciar verificação":"Start check","Básico (~1 min)":"Basic (~1 min)",
 "Dispositivos":"Devices","Celular":"Phone","Celular (Android)":"Phone (Android)","Conectado via ADB":"Connected via ADB","USB ou Wi-Fi (ADB)":"USB or Wi-Fi (ADB)","Conectar celular Android":"Connect Android phone","Como conectar?":"How to connect?","Conectar Wi-Fi":"Connect Wi-Fi","Atualizar":"Refresh","Parear pela 1ª vez (Android 11+ com código de 6 dígitos)":"Pair for the first time (Android 11+ with 6-digit code)","Parear":"Pair","ADB não encontrado neste computador":"ADB not found on this computer","Verificar novamente":"Check again","Lixeira do celular":"Phone trash","Desconectar Wi-Fi":"Disconnect Wi-Fi","Bateria":"Battery","Carregando":"Charging","Descarregando":"Discharging","Completa":"Full","Limpeza rápida: Miniaturas da galeria":"Quick cleanup: Gallery thumbnails","Limpar miniaturas":"Clean thumbnails","Principais pastas do armazenamento interno":"Largest internal storage folders","Usuário":"User","Protegido":"Protected","Buscar aplicativo ou pacote...":"Search app or package...","Verificação profunda do celular":"Phone deep scan","Procurar duplicados":"Find duplicates","Pastas":"Folders","Arquivos grandes":"Large files","Duplicados":"Duplicates","Lixo provável":"Likely junk","Selecionar cópias extras (manter mais antiga)":"Select extra copies (keep oldest)","Selecionar cópias extras (manter mais recente)":"Select extra copies (keep newest)","Mover para lixeira":"Move to trash","A lixeira do celular está vazia.":"Phone trash is empty.","Como conectar seu celular Android":"How to connect your Android phone","Ativado":"Enabled","Desativado":"Disabled",
-"Opções prontas ▾":"Quick options ▾","Ocultar opções prontas ▴":"Hide quick options ▴","Registro histórico (somente leitura)":"Historical record (read-only)","Celular bloqueado:":"Phone locked:","Celulares detectados automaticamente na rede Wi-Fi (mDNS):":"Phones automatically discovered on Wi-Fi (mDNS):"
+"Opções prontas ▾":"Quick options ▾","Ocultar opções prontas ▴":"Hide quick options ▴","Registro histórico (somente leitura)":"Historical record (read-only)","Celular bloqueado:":"Phone locked:","Celulares detectados automaticamente na rede Wi-Fi (mDNS):":"Phones automatically discovered on Wi-Fi (mDNS):",
+"Simular":"Simulate","Exportar relatório":"Export report","Histórico e auditoria":"History & audit","Histórico e auditoria local":"Local history & audit","Exportar auditoria (.md)":"Export audit (.md)","Desfazer lote":"Undo batch","Segundo plano, análises e atualizações":"Background, analysis & updates","Análises automáticas em segundo plano":"Automatic background analysis","Notificações do sistema":"System notifications","Iniciar minimizado com o sistema":"Start minimized with system","Analisar agora":"Analyze now","Guia de boas-vindas":"Welcome guide","Bem-vindo ao Linux Clean Space":"Welcome to Linux Clean Space","Entendi, começar":"Got it, get started","Recomendações da análise em segundo plano":"Background analysis recommendations","Dispensar":"Dismiss","Revisar":"Review"
 });
 Object.assign(I18N_ES,{
 "Estado geral":"Estado general","Capacidade":"Capacidad","em uso":"en uso","Sistema (/)":"Sistema (/)","Armazenamento":"Almacenamiento",
@@ -9184,6 +9495,7 @@ Object.assign(I18N_ES,{
 "Atualizar SMART":"Actualizar SMART","Mais opções ▾":"Más opciones ▾","Mais detalhes técnicos ▾":"Más detalles técnicos ▾","Ocultar detalhes técnicos ▴":"Ocultar detalles técnicos ▴","Ver histórico de autotestes":"Ver historial de autopruebas","Disco saudável — nenhum sinal de falha detectado.":"Disco saludable — sin señales de fallo detectadas.","Teste de superfície bloco a bloco":"Prueba de superficie bloque a bloque","Requer pacote nativo":"Requiere paquete nativo","Como ativar ▾":"Cómo activar ▾","Teste de superfície":"Prueba de superficie","Iniciar verificação":"Iniciar verificación","Básico (~1 min)":"Básico (~1 min)",
 "Dispositivos":"Dispositivos","Celular":"Teléfono","Celular (Android)":"Teléfono (Android)","Conectado via ADB":"Conectado por ADB","USB ou Wi-Fi (ADB)":"USB o Wi-Fi (ADB)","Conectar celular Android":"Conectar teléfono Android","Como conectar?":"¿Cómo conectar?","Conectar Wi-Fi":"Conectar Wi-Fi","Atualizar":"Actualizar","Parear pela 1ª vez (Android 11+ com código de 6 dígitos)":"Emparejar por primera vez (Android 11+ con código de 6 dígitos)","Parear":"Emparejar","ADB não encontrado neste computador":"ADB no encontrado en este equipo","Verificar novamente":"Comprobar de nuevo","Lixeira do celular":"Papelera del teléfono","Desconectar Wi-Fi":"Desconectar Wi-Fi","Bateria":"Batería","Carregando":"Cargando","Descarregando":"Descargando","Completa":"Completa","Limpeza rápida: Miniaturas da galeria":"Limpieza rápida: Miniaturas de la galería","Limpar miniaturas":"Limpiar miniaturas","Principais pastas do armazenamento interno":"Carpetas principales del almacenamiento interno","Usuário":"Usuario","Protegido":"Protegido","Buscar aplicativo ou pacote...":"Buscar aplicación o paquete...","Verificação profunda do celular":"Análisis profundo del teléfono","Procurar duplicados":"Buscar duplicados","Pastas":"Carpetas","Arquivos grandes":"Archivos grandes","Duplicados":"Duplicados","Lixo provável":"Basura probable","Selecionar cópias extras (manter mais antiga)":"Seleccionar copias extra (mantener más antigua)","Selecionar cópias extras (manter mais recente)":"Seleccionar copias extra (mantener más reciente)","Mover para lixeira":"Mover a la papelera","A lixeira do celular está vazia.":"La papelera del teléfono está vacía.","Como conectar seu celular Android":"Cómo conectar tu teléfono Android","Ativado":"Activado","Desativado":"Desactivado",
 "Opções prontas ▾":"Opciones rápidas ▾","Ocultar opções prontas ▴":"Ocultar opciones rápidas ▴","Registro histórico (somente leitura)":"Registro histórico (solo lectura)","Celular bloqueado:":"Teléfono bloqueado:","Celulares detectados automaticamente na rede Wi-Fi (mDNS):":"Teléfonos detectados automáticamente en Wi-Fi (mDNS):",
+"Simular":"Simular","Exportar relatório":"Exportar informe","Histórico e auditoria":"Historial y auditoría","Histórico e auditoria local":"Historial y auditoría local","Exportar auditoria (.md)":"Exportar auditoría (.md)","Desfazer lote":"Deshacer lote","Segundo plano, análises e atualizações":"Segundo plano, análisis y actualizaciones","Análises automáticas em segundo plano":"Análisis automáticos en segundo plano","Notificações do sistema":"Notificaciones del sistema","Iniciar minimizado com o sistema":"Iniciar minimizado con el sistema","Analisar agora":"Analizar ahora","Guia de boas-vindas":"Guía de bienvenida","Bem-vindo ao Linux Clean Space":"Bienvenido a Linux Clean Space","Entendi, começar":"Entendido, empezar","Recomendações da análise em segundo plano":"Recomendaciones del análisis en segundo plano","Dispensar":"Descartar","Revisar":"Revisar",
 "Atualizar e salvar SMART":"Actualizar y guardar SMART","Autoteste rápido (~2 min)":"Autoprueba rápida (~2 min)","Diagnóstico completo (smartctl)":"Diagnóstico completo (smartctl)","Como ativar testes de superfície bloco a bloco (opcional)":"Cómo activar pruebas de superficie bloque a bloque (opcional)","Zona de perigo — diagnóstico e isolamento de blocos defeituosos":"Zona de peligro — diagnóstico y aislamiento de bloques defectuosos","Abrir":"Abrir","item(ns)":"elemento(s)",
 "Toque em ver dentro › para ver o que cada bolha guarda.":"Toca ver dentro › para ver qué guarda cada burbuja.",
 "Marcar o que é seguro":"Marcar lo seguro","Recria sozinho":"Se recrea solo","Veja antes de apagar":"Revisa antes de borrar",
@@ -9614,9 +9926,9 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   const sw=lst?`<div class="vsw-wrap"><span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:"";
   const bubH=(CD.length||bubs.length)?`<div class="bub card"><div class="clean-head"><div class="bh">${head}</div>${sw}</div>${cta}${S.vlist?"":(bubs.length?mosaicHtml:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
   const lstH="";
-  h+=bubH+trashHint()+histHtml()+lstH;
+  h+=bgRecsHtml()+bubH+trashHint()+histHtml()+lstH;
   const keys=[...S.sel],est=keys.reduce((a,k)=>a+selSize(k),0);
-  if(keys.length)h+=`<div class="actionbar"><div class="in"><span class="grow mut small"><span class="fw600">${fmt(est)}</span> para liberar · ${keys.length} ${keys.length===1?"escolhida":"escolhidas"} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</span><button class="btn" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar</button><button class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div></div>`;
+  if(keys.length)h+=`<div class="actionbar"><div class="in"><span class="grow mut small"><span class="fw600">${fmt(est)}</span> para liberar · ${keys.length} ${keys.length===1?"escolhida":"escolhidas"} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</span><button class="btn" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar</button><button class="btn" data-a="simbar" ${S.cleaning?"disabled":""}>Simular</button><button class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div></div>`;
   h+=sheet;
   $("#app").innerHTML=h;syncAppIcons($("#app"));S.pop=null;cntAnim(sk.length?sEst:0);
   document.querySelectorAll('input[data-ind="1"]').forEach(e=>{e.indeterminate=true});
@@ -10635,7 +10947,16 @@ function renderHd(){syncSide();
 async function saveCfg(){
   const seq=(S._cfgSeq=(S._cfgSeq||0)+1);
   const pe=document.getElementById("protcfg"),ex=document.getElementById("exclcfg");
-  const corpo={dias_sem_uso:S.cfg.dias_sem_uso,tema:themePref(),idioma:langPref(),segundo_plano:!!S.cfg.segundo_plano};
+  const corpo={
+    dias_sem_uso:S.cfg.dias_sem_uso,tema:themePref(),idioma:langPref(),
+    segundo_plano:!!S.cfg.segundo_plano,
+    analise_segundo_plano:S.cfg.analise_segundo_plano!==false,
+    notificacoes:S.cfg.notificacoes!==false,
+    alerta_disco_pct:S.cfg.alerta_disco_pct||85,
+    intervalo_analise_h:S.cfg.intervalo_analise_h||6,
+    iniciar_com_sistema:!!S.cfg.iniciar_com_sistema,
+    boas_vindas_visto:!!S.cfg.boas_vindas_visto,
+  };
   if(pe)corpo.protegidos_extra=pe.value.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean);
   if(ex)corpo.exclusoes=ex.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
   try{const r=await post("/api/config",corpo);if(seq!==S._cfgSeq)return;S.cfg=Object.assign({},S.cfg,r);applyTheme(S.cfg.tema);applyLang(S.cfg.idioma);S.usoDias=S.cfg.dias_sem_uso;S.cfgMsg="✓ Configurações salvas e valendo agora.";announce(S.cfgMsg)}
@@ -10664,7 +10985,21 @@ function renderSettings(){syncSide();
   let h=`<div class="crumb"><span>Sistema</span><i>›</i>Configurações</div>`;
   h+=`<h3>Idioma</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🌐</span><span class="nm" style="font-size:14.5px;font-weight:600">Idioma</span></span><div class="segctl" role="group" aria-label="Idioma">${[["pt","🇧🇷 PT"],["en","🇺🇸 EN"],["es","🇪🇸 ES"]].map(x=>`<button type="button" data-a="langset" data-v="${x[0]}" class="${langPref()===x[0]?"on":""}" aria-pressed="${langPref()===x[0]}" style="font-size:15px;padding:7px 16px">${x[1]}</button>`).join("")}</div></div><div class="desc" style="margin-top:6px">Português é o padrão. English e Español traduzem a interface na hora e a escolha fica salva para a próxima abertura.</div></div>`;
   const bgOn=!!S.cfg.segundo_plano;
-  h+=`<h3>Segundo plano e atualizações</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🔔</span><span class="nm" style="font-size:14.5px;font-weight:600">Manter ativo em segundo plano</span></span><span style="display:inline-flex;align-items:center;gap:10px"><span class="small ${bgOn?"ok":"mut"}" style="font-weight:600">${bgOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgOn?" on":""}" data-a="togglebg" role="switch" aria-checked="${bgOn}" aria-label="Manter ativo em segundo plano"><i></i></button></span></div><div class="desc" style="margin-top:6px">Quando ativado, fechar a janela mantém o ícone do aplicativo na bandeja do sistema (painel) e continua verificando atualizações do repositório a cada 30 minutos.</div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn" data-a="updchecknow">Verificar atualizações agora</button>${S.updStatus?`<span class="mut small" role="status">${esc(S.updStatus)}</span>`:""}</div></div>`;
+  const bgScanOn=S.cfg.analise_segundo_plano!==false;
+  const bgNotifOn=S.cfg.notificacoes!==false;
+  const bgAutoOn=!!S.cfg.iniciar_com_sistema;
+  const bgPct=S.cfg.alerta_disco_pct||85;
+  const bgInt=S.cfg.intervalo_analise_h||6;
+  const bgSub=bgOn?`<div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:12px">
+    <div class="top" style="align-items:center"><div><div class="nm" style="font-size:13.5px;font-weight:600">Análises automáticas em segundo plano</div><div class="desc">Checagem leve de espaço em disco, caches seguros, órfãos e SMART. Nunca apaga nada sozinho.</div></div><span style="display:inline-flex;align-items:center;gap:8px"><span class="small ${bgScanOn?"ok":"mut"}" style="font-weight:600">${bgScanOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgScanOn?" on":""}" data-a="togglebgscan" role="switch" aria-checked="${bgScanOn}" aria-label="Análises automáticas em segundo plano"><i></i></button></span></div>
+    <div class="top" style="align-items:center"><div><div class="nm" style="font-size:13.5px;font-weight:600">Notificações do sistema</div><div class="desc">Envia avisos discretos (com intervalo anti-spam de 24h) quando houver recomendação.</div></div><span style="display:inline-flex;align-items:center;gap:8px"><span class="small ${bgNotifOn?"ok":"mut"}" style="font-weight:600">${bgNotifOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgNotifOn?" on":""}" data-a="togglebgnotif" role="switch" aria-checked="${bgNotifOn}" aria-label="Notificações do sistema"><i></i></button></span></div>
+    <div class="top" style="align-items:center"><div><div class="nm" style="font-size:13.5px;font-weight:600">Iniciar minimizado com o sistema</div><div class="desc">Cria entrada em <code>~/.config/autostart</code> para iniciar na bandeja ao ligar o PC.</div></div><span style="display:inline-flex;align-items:center;gap:8px"><span class="small ${bgAutoOn?"ok":"mut"}" style="font-weight:600">${bgAutoOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgAutoOn?" on":""}" data-a="toggleautostart" role="switch" aria-checked="${bgAutoOn}" aria-label="Iniciar minimizado com o sistema"><i></i></button></span></div>
+    <div class="row" style="gap:16px;flex-wrap:wrap;align-items:center">
+      <label class="row" style="gap:8px;font-size:13px"><span>Avisar quando disco passar de</span><select class="sel" id="bgpctcfg">${[75,80,85,90,95].map(n=>`<option value="${n}"${n===bgPct?" selected":""}>${n}%</option>`).join("")}</select></label>
+      <label class="row" style="gap:8px;font-size:13px"><span>Frequência</span><select class="sel" id="bgintcfg">${[[1,"A cada 1 hora"],[6,"A cada 6 horas"],[12,"A cada 12 horas"],[24,"1 vez por dia"]].map(x=>`<option value="${x[0]}"${x[0]===bgInt?" selected":""}>${x[1]}</option>`).join("")}</select></label>
+    </div>
+  </div>`:"";
+  h+=`<h3>Segundo plano, análises e atualizações</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🔔</span><span class="nm" style="font-size:14.5px;font-weight:600">Manter ativo em segundo plano</span></span><span style="display:inline-flex;align-items:center;gap:10px"><span class="small ${bgOn?"ok":"mut"}" style="font-weight:600">${bgOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgOn?" on":""}" data-a="togglebg" role="switch" aria-checked="${bgOn}" aria-label="Manter ativo em segundo plano"><i></i></button></span></div><div class="desc" style="margin-top:6px">Interruptor principal: mantém o ícone na bandeja do sistema, checa atualizações a cada 30 min e habilita análises leves com recomendações.</div>${bgSub}<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn" data-a="bgscannow">Analisar agora</button><button type="button" class="btn" data-a="updchecknow">Verificar atualizações agora</button>${S.bgMsg?`<span class="mut small" role="status">${esc(S.bgMsg)}</span>`:""}${S.updStatus?`<span class="mut small" role="status">${esc(S.updStatus)}</span>`:""}</div></div>`;
   h+=`<h3>Aplicativos</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🕐</span><span class="nm" style="font-size:14.5px;font-weight:600">Considerar aplicativo sem uso após</span></span><select class="sel" id="dayscfg">${DIAS.map(n=>`<option value="${n}"${n===S.cfg.dias_sem_uso?" selected":""}>${n} dia${n>1?"s":""}</option>`).join("")}</select></div><div class="desc" style="margin-top:6px">Define o filtro “Não usado há N dias” na aba Aplicativos.</div><div class="tip" style="margin-top:10px">O último uso é estimado a partir de processos em execução, atalhos, histórico do terminal e arquivos na pasta pessoal. Dependências herdam o uso dos aplicativos que precisam delas.</div></div>`;
   const _protList=(S.cfg.protegidos_extra||[]).map(x=>x.trim()).filter(Boolean);
   const _exclList=(S.cfg.exclusoes||[]).map(x=>x.trim()).filter(Boolean);
@@ -10672,7 +11007,7 @@ function renderSettings(){syncSide();
   const _pkgChips=S.cfgShowPkg?`<div class="chips tight mt8">${(_pr.packages||[]).length?_pr.packages.map(p=>`<button type="button" class="chip${_protList.includes(p)?" on":""}" data-a="togglepresetpkg" data-v="${esc(p)}">${esc(p)}</button>`).join(""):`<span class="mut small">Carregando opções...</span>`}</div>`:"";
   const _dirChips=S.cfgShowDir?`<div class="chips tight mt8">${(_pr.folders||[]).length?_pr.folders.map(f=>`<button type="button" class="chip${_exclList.includes(f)?" on":""}" data-a="togglepresetdir" data-v="${esc(f)}">${esc(f)}</button>`).join(""):`<span class="mut small">Carregando opções...</span>`}</div>`:"";
   h+=`<h3>Proteções pessoais</h3><div class="card"><div class="row between" style="gap:8px;flex-wrap:wrap"><label class="nm" for="protcfg" style="font-size:14.5px;font-weight:600">Pacotes protegidos (um por linha ou separados por vírgula)</label><button type="button" class="btn sm" data-a="cfgpresetpkg" aria-expanded="${!!S.cfgShowPkg}">${S.cfgShowPkg?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_pkgChips}<textarea id="protcfg" rows="3" placeholder="ex: neovim, docker, postgresql" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_protList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Pacotes listados aqui não podem ser removidos nem como dependência de outro pacote.</div><div class="row between" style="gap:8px;flex-wrap:wrap;margin-top:14px"><label class="nm" for="exclcfg" style="font-size:14.5px;font-weight:600">Pastas ignoradas na verificação profunda (uma por linha)</label><button type="button" class="btn sm" data-a="cfgpresetdir" aria-expanded="${!!S.cfgShowDir}">${S.cfgShowDir?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_dirChips}<textarea id="exclcfg" rows="3" placeholder="ex: ~/Work&#10;~/Projetos" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_exclList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Essas pastas não entram na varredura nem nas sugestões de limpeza. Caminhos relativos ou de sistema são ignorados.</div></div>`;
-  h+=`<h3>Dados</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🗂️</span><span class="nm" style="font-size:14.5px;font-weight:600">Configurações e históricos</span></span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="opendata">Abrir pasta</button><button class="btn" data-a="cfgreset" title="Limpar proteções e pastas ignoradas e voltar aos valores padrão">Voltar ao padrão</button></div></div><div class="desc" style="margin-top:6px">Armazenados em <code>~/.local/share/linux-clean-space</code> (somente seu usuário). Remover essa pasta restaura o padrão.</div>${S.cfgMsg?`<div class="sn-res" role="status" style="margin-top:8px">${esc(S.cfgMsg)}</div>`:""}</div>`;
+  h+=`<h3>Dados</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🗂️</span><span class="nm" style="font-size:14.5px;font-weight:600">Configurações e históricos</span></span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="opendata">Abrir pasta</button><button class="btn" data-a="showwelcome">Guia de boas-vindas</button><button class="btn" data-a="cfgreset" title="Limpar proteções e pastas ignoradas e voltar aos valores padrão">Voltar ao padrão</button></div></div><div class="desc" style="margin-top:6px">Armazenados em <code>~/.local/share/linux-clean-space</code> (somente seu usuário). Remover essa pasta restaura o padrão.</div>${S.cfgMsg?`<div class="sn-res" role="status" style="margin-top:8px">${esc(S.cfgMsg)}</div>`:""}</div>`;
   h+=`<div class="savebar" id="savebar" hidden><button class="btn pri" id="savecfgbtn" data-a="savecfg" disabled>Salvar configurações</button><button class="btn" data-a="cfgundo">Desfazer</button><span class="mut small" id="cfgstate" role="status">Alterações não salvas</span></div>`;
   h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic danger">🗑️</span><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar Linux Clean Space</span></span><button class="btn danger" data-a="selfuninstall">Desinstalar…</button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div><div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><div class="nm" style="font-size:13.5px;font-weight:600;margin-bottom:6px">Limpeza rápida do sistema</div><div class="desc" style="margin-bottom:10px">Remove apenas caches e arquivos temporários recriáveis do sistema, sempre com confirmação antes de apagar.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="sysquickclean" data-v="cache">Apagar cache do sistema</button><button class="btn" data-a="sysquickclean" data-v="temp">Apagar temporários do sistema</button><button class="btn pri" data-a="sysquickclean" data-v="both">Apagar cache e temporários</button></div></div></div>`;
   h+=`<h3>Sobre</h3><div class="card about">
@@ -11131,7 +11466,7 @@ function cleanModal(){
     return `<div class="pvi"><button class="pvh" data-a="prevtoggle" data-v="${esc(c.key)}"><span class="caret">${open?"▾":"▸"}</span><span class="pvn">${esc(c.nome)}${c.root?` <span class="badge">pede senha</span>`:""}${c.lixeira?` <span class="badge okb">lixeira · restaurável</span>`:` <span class="badge warn">apaga de vez</span>`}${c.risco==="confira"?` <span class="badge warn">revisar</span>`:""}${S.subex[c.key]&&S.subex[c.key].size?` <span class="badge">${onlyOf(c.key).length} de ${(S.det[c.key]||[]).filter(x=>x.id).length} itens</span>`:""}</span><span class="pvz">${fmt(selSize(c.key))}</span></button>${body}</div>`}).join("");
   h+=`</div><div class="tip mt10">Dica: feche navegadores antes de limpar caches. Alguns apps podem demorar mais na próxima abertura.${S.dry?" <span class=\"fw600\">Modo simulação:</span> nada será apagado.":""}</div>`;
   if(S.cmSim)h+=`<div class="banner mt10" role="status">${S.cmSim.running?`<span class="spin"></span> Simulando...`:esc(S.cmSim.msg)}</div>`;
-  h+=`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn" data-a="simclean" ${S.cmSim&&S.cmSim.running?"disabled":""}>Simular (não apaga)</button><button class="btn ${warn?"danger":"pri"}" data-a="confirmclean">Limpar selecionados</button></div>`;
+  h+=`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn" data-a="exportprev" title="Salvar relatório em Markdown antes de apagar">Exportar relatório</button><button class="btn" data-a="simclean" ${S.cmSim&&S.cmSim.running?"disabled":""}>Simular (não apaga)</button><button class="btn ${warn?"danger":"pri"}" data-a="confirmclean">Limpar selecionados</button></div>`;
   modal(h);
   const m2=document.querySelector(".modal");if(m2)m2.scrollTop=st;
 }
@@ -11146,16 +11481,56 @@ async function runSimClean(){
   S.cmSim={running:false,msg:errs.length?`Simulação concluída com avisos: ~${fmt(total)} seriam liberados (${errs[0]}). Nada foi apagado.`:`Simulação concluída: cerca de ${fmt(total)} seriam liberados. Nada foi apagado.`};
   cleanModal();
 }
+function dlText(nome,conteudo){
+  const blob=new Blob([conteudo],{type:"text/markdown;charset=utf-8"});
+  const u=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=u;a.download=nome;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),1000);
+}
+function exportPreviewReport(){
+  const ks=(S.cmKeys||[]).map(k=>S.cats.find(c=>c.key===k)).filter(Boolean);
+  const tot=ks.reduce((a,c)=>a+selSize(c.key),0);
+  const lines=[
+    "# Relatório pré-limpeza — Linux Clean Space v"+VERSAO,
+    "Data: "+new Date().toLocaleString("pt-BR"),
+    "Modo: "+(S.dry?"Simulação (--dry-run)":"Normal (prévia antes da exclusão)"),
+    "Espaço estimado a liberar: "+fmt(tot),
+    "",
+    "| Categoria | Destino | Risco | Estimativa |",
+    "|---|---|---|---|",
+    ...ks.map(c=>`| ${c.nome} | ${c.lixeira?"Lixeira (restaurável)":"Definitivo"} | ${c.risco==="confira"?"Revisar":"Seguro"} | ${fmt(selSize(c.key))} |`),
+    "",
+    "_Gerado antes de qualquer exclusão. Nenhum documento pessoal entra na limpeza automática._"
+  ];
+  dlText("relatorio-pre-limpeza.md",lines.join("\n"));
+  announce("Relatório pré-limpeza exportado.");
+}
+function welcomeModal(){
+  modal(`<h4>Bem-vindo ao Linux Clean Space</h4>
+    <div class="mut">Antes de começar, conheça as travas de segurança do aplicativo:</div>
+    <ol class="ph-step-list">
+      <li><b>Nada pessoal é apagado automaticamente</b><small>Documentos, fotos e configurações ficam fora da limpeza — apenas caches e temporários recriáveis entram por padrão.</small></li>
+      <li><b>Lixeira restaurável</b><small>Arquivos do usuário vão para a aba <b>Lixeira</b> (no PC e no celular), permitindo restaurar depois ou desfazer por lote no histórico.</small></li>
+      <li><b>Modo simulação sempre à mão</b><small>Use o botão <b>Simular</b> ao lado de <b>Limpar agora</b> (ou abra com <code>--dry-run</code>) para testar sem apagar nada de verdade.</small></li>
+    </ol>
+    <div class="btns" style="margin-top:16px"><button class="btn pri" data-a="closewelcome">Entendi, começar</button></div>`);
+}
+async function loadBgStatus(){try{S.bg=await api("/api/bg/status")}catch(e){}if(S.view==="home")renderHome()}
+function bgRecsHtml(){
+  const recs=(S.bg&&S.bg.recs)||[];
+  if(!recs.length)return "";
+  return `<div class="card" style="border-color:var(--accb);background:color-mix(in srgb,var(--acc) 6%,var(--card))"><div class="row between mb8"><b style="font-size:14px">Recomendações da análise em segundo plano</b><button type="button" class="link" data-a="bgdismiss">Dispensar</button></div>${recs.map(r=>`<div class="row between" style="padding:7px 0;border-top:1px solid var(--line);gap:10px;flex-wrap:wrap"><div><b style="font-size:13px">${esc(r.title)}</b><div class="mut small">${esc(r.desc)}</div></div><button type="button" class="btn sm" data-a="bgreview" data-v="${esc(r.action||"home")}">Revisar</button></div>`).join("")}</div>`;
+}
 async function loadHist(){try{S.hist=await api("/api/history")}catch(e){}if(S.view==="home")renderHome()}
 function histHtml(){
   const H=S.hist;if(!H||H.error)return "";
-  if(H.n&&!S.histFull)return `<div class="trow"><span class="ti">${svg("pulse")}</span><span class="tx"><b>Histórico de limpezas</b><small>${fmt(H.total)} liberados · ${H.n} ${H.n===1?"limpeza":"limpezas"} · ${fmt(H.mes)} neste mês</small></span><button type="button" class="link" data-a="histfull">Ver detalhes</button></div>`;
+  if(H.n&&!S.histFull)return `<div class="trow"><span class="ti">${svg("pulse")}</span><span class="tx"><b>Histórico e auditoria</b><small>${fmt(H.total)} liberados · ${H.n} ${H.n===1?"limpeza":"limpezas"} · ${fmt(H.mes)} neste mês</small></span><button type="button" class="link" data-a="histfull">Ver detalhes</button></div>`;
   const dt=t=>{const d=new Date(t*1000);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"short"})+" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})};
-  let h=`<div class="card hist"><div class="ht2"><b>Histórico de limpezas</b>${H.n?`<button class="link" style="margin:0" data-a="histtoggle">${S.histOpen?"Ocultar lista":"Ver lista"}</button>`:""}</div>`;
+  let h=`<div class="card hist"><div class="ht2"><b>Histórico e auditoria local</b><div class="row" style="gap:10px">${H.n?`<button class="link" style="margin:0" data-a="exportaudit">Exportar auditoria (.md)</button><button class="link" style="margin:0" data-a="histtoggle">${S.histOpen?"Ocultar lista":"Ver lista"}</button>`:""}</div></div>`;
   const bars=H.n?(()=>{const L=H.items.slice(0,12).reverse(),mx=Math.max(1,...L.map(x=>x.freed));return `<div class="tile tchart"><div class="bars" role="img" aria-label="Espaço liberado nas últimas ${L.length} limpezas">${L.map((x,i)=>`<i class="${i===L.length-1?"n":""}" title="${esc(x.nome)}: ${fmt(x.freed)}" style="height:${Math.max(6,Math.round(x.freed/mx*100))}%"></i>`).join("")}</div><span>últimas ${L.length} ${L.length===1?"limpeza":"limpezas"}</span></div>`})():"";
   h+=`<div class="tiles${H.n?" w4":""}"><div class="tile"><b>${fmt(H.total)}</b><span>liberados no total</span></div><div class="tile"><b>${fmt(H.mes)}</b><span>neste mês</span></div><div class="tile"><b>${H.n}</b><span>${H.n===1?"limpeza":"limpezas"}</span></div>${bars}</div>`;
   if(!H.n)h+=`<div class="mut small" style="margin-top:10px">Quando você limpar algo, o registro aparece aqui.</div>`;
-  if(S.histOpen&&H.n)h+=`<div class="hl">${H.items.map(x=>`<div><span class="hd">${dt(x.t)}</span><span class="hn" title="${esc(x.nome)}">${esc(x.nome)}</span><span class="hz">${fmt(x.freed)}</span></div>`).join("")}</div>`;
+  if(S.histOpen&&H.n)h+=`<div class="hl">${H.items.map(x=>`<div><span class="hd">${dt(x.t)}</span><span class="hn" title="${esc(x.nome)}">${esc(x.nome)}</span><span class="hz">${fmt(x.freed)}</span>${/lixeira/i.test(x.nome||"")?`<button type="button" class="link" style="margin:0;font-size:11.5px" data-a="undobatch" data-v="${x.t}">Desfazer lote</button>`:""}</div>`).join("")}</div>`;
   return h+(H.n?`<button type="button" class="link" data-a="histfull" style="margin:10px 0 0">Recolher</button>`:"")+`</div>`;
 }
 
@@ -11288,6 +11663,18 @@ document.addEventListener("click",async ev=>{
   else if(a==="cfgpresetdir"){S.cfgShowDir=!S.cfgShowDir;if(S.cfgShowDir&&!S.cfgPresets){api("/api/config/presets").then(r=>{S.cfgPresets=r;if(S.view==="settings")renderSettings()}).catch(()=>{})}renderSettings()}
   else if(a==="togglepresetpkg"){const pe=document.getElementById("protcfg");if(pe){const cur=pe.value.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean);const nxt=cur.includes(v)?cur.filter(x=>x!==v):cur.concat([v]);pe.value=nxt.join("\n");S.cfg.protegidos_extra=nxt;pe.dispatchEvent(new Event("input",{bubbles:true}));el.classList.toggle("on",nxt.includes(v))}}
   else if(a==="togglepresetdir"){const ex=document.getElementById("exclcfg");if(ex){const cur=ex.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);const nxt=cur.includes(v)?cur.filter(x=>x!==v):cur.concat([v]);ex.value=nxt.join("\n");S.cfg.exclusoes=nxt;ex.dispatchEvent(new Event("input",{bubbles:true}));el.classList.toggle("on",nxt.includes(v))}}
+  else if(a==="simbar"){if(!S.sel.size)return;S.cmKeys=[...S.sel];S.cmOpen=new Set();S.prev={};S.cmSim=null;cleanModal();runSimClean()}
+  else if(a==="exportprev"){exportPreviewReport()}
+  else if(a==="exportaudit"){try{const r=await api("/api/audit");if(r&&r.markdown)dlText("auditoria-linux-clean-space.md",r.markdown);announce("Log de auditoria exportado.")}catch(e){}}
+  else if(a==="undobatch"){const r=await post("/api/history/undo",{t:+v});if(r.ok){modal(`<h4 class="ok">✓ Lote restaurado${r.dry?" (simulação)":""}</h4><div class="mut">${r.restored||0} item(ns) devolvido(s) às pastas originais.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);loadTrash();loadHist()}else{modal(`<h4>Não foi possível desfazer</h4><div class="mut">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
+  else if(a==="togglebgscan"){S.cfg.analise_segundo_plano=!(S.cfg.analise_segundo_plano!==false);saveCfg();renderSettings()}
+  else if(a==="togglebgnotif"){S.cfg.notificacoes=!(S.cfg.notificacoes!==false);saveCfg();renderSettings()}
+  else if(a==="toggleautostart"){S.cfg.iniciar_com_sistema=!S.cfg.iniciar_com_sistema;saveCfg();renderSettings()}
+  else if(a==="bgscannow"){S.bgMsg="Analisando...";if(S.view==="settings")renderSettings();const r=await post("/api/bg/scan-now",{});S.bg={recs:r.recs||[],last_run:r.last_run||0};S.bgMsg=(r.recs&&r.recs.length)?`${r.recs.length} recomendação(ões) encontrada(s).`:"Tudo em ordem — nenhuma recomendação agora.";if(S.view==="settings")renderSettings();if(S.view==="home")renderHome()}
+  else if(a==="bgdismiss"){await post("/api/bg/dismiss",{});S.bg.recs=[];renderHome()}
+  else if(a==="bgreview"){S.view=v||"home";render();if(S.view==="apps"&&!S.apps)loadApps();if(S.view==="hd")hdInit()}
+  else if(a==="showwelcome"){welcomeModal()}
+  else if(a==="closewelcome"){modal("");if(!S.cfg.boas_vindas_visto){S.cfg.boas_vindas_visto=true;post("/api/config",{boas_vindas_visto:true}).catch(()=>{})}}
   else if(a==="phpair"){const pa=(document.getElementById("phpairaddr")||{}).value||S.phone.pairAddr,pc=(document.getElementById("phpaircode")||{}).value||S.phone.pairCode;S.phone.pairAddr=pa;S.phone.pairCode=pc;S.phone.busy=true;S.phone.msg="Pareando...";S.phone.msgOk=true;renderPhone();const r=await post("/api/phone/pair",{addr:pa,code:pc});S.phone.busy=false;S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.message||"Pareado! Agora informe o IP:porta principal e clique em Conectar Wi-Fi."):(r.error||"Falha no pareamento.");renderPhone()}
   else if(a==="phdisconnect"){const r=await post("/api/phone/disconnect",{serial:S.phone.serial});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?"Wi-Fi desconectado.":"Não foi possível desconectar.";S.phone.overview=null;S.phone.apps=null;S.phone.trash=null;await phonePollDevices(false)}
   else if(a==="phthumbs"){const sz=(S.phone.overview&&S.phone.overview.thumbs_bytes)||0;modal(`<h4>Limpar miniaturas da galeria?</h4><div class="mut">Isto remove <b>${fmt(sz)}</b> de miniaturas recriáveis em <code>DCIM/.thumbnails</code> e <code>Pictures/.thumbnails</code>. Suas fotos e vídeos originais não serão tocados.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn pri" data-a="phconfirmthumbs">Limpar miniaturas</button></div>`)}
@@ -11467,6 +11854,8 @@ document.addEventListener("change",ev=>{
   else if(id==="trashsort"){S.trashSort=ev.target.value;renderTrash()}
   else if(id==="usodias"){S.usoDias=+ev.target.value;S.uf="old";renderApps()}
   else if(id==="dayscfg"){S.cfg.dias_sem_uso=+ev.target.value;saveCfg()}
+  else if(id==="bgpctcfg"){S.cfg.alerta_disco_pct=+ev.target.value;saveCfg()}
+  else if(id==="bgintcfg"){S.cfg.intervalo_analise_h=+ev.target.value;saveCfg()}
 });
 const __splashStart=Date.now();
 function hideSplash(){
@@ -11494,7 +11883,8 @@ async function checkUpdates(force){
     applyTheme(S.cfg.tema);applyLang(S.cfg.idioma);S.usoDias=S.cfg.dias_sem_uso;
     S.disks=(await api("/api/disks")).disks;S.disk=(S.disks.find(d=>d.mount==="/")||S.disks[0]||{}).mount;
     const c=await api("/api/cats");S.cats=c.cats;S.folders=c.folders;render();
-    loadApps();scanPoll();loadTrash();phonePollDevices(true);
+    loadApps();scanPoll();loadTrash();loadBgStatus();phonePollDevices(true);
+    if(!S.cfg.boas_vindas_visto&&!S.dry){setTimeout(()=>{if(!document.querySelector(".modalbg"))welcomeModal()},1600)}
     setInterval(()=>{phonePollDevices(true);if(S.view==="phone"&&S.phone.serial&&S.phone.tab==="overview")phoneLoadOverviewSilent()},6000);
     loadSizes(S.cats.map(x=>x.key).concat(S.folders.map(x=>x.key)));
   }catch(e){
