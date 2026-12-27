@@ -87,7 +87,9 @@ Sets the "unused" threshold for applications (30, 60, 90, 180, or 365 days), ope
 - **Android phone via ADB (no root):** new **Devices › Phone** section supporting USB and Wi-Fi (mDNS auto-discovery, first-time pairing, and *How to connect?* guide) with 4 tabs (*Overview*, *Apps* User/System, *Deep scan* with duplicates, and *Phone trash* with `.nomedia`).
 - **Manually installed apps:** detects apps in `~/.local/share/applications`, source badges, **Open** button, and safe removal to Trash with preview.
 - **Background mode & updates:** **Keep running in background** toggle with system tray icon (`AyatanaAppIndicator3`), `GitHub ↗` shortcut, and automatic checks every 30 minutes for new repository releases.
-- **Uninstall preview:** before removing an app, Linux Clean Space shows which exclusive dependencies leave with it, which ones stay, and lets you choose the scope.
+- **Uninstall preview:** before removing an app, Linux Clean Space shows which exclusive dependencies leave with it, which ones stay, and lets you opt in (unchecked by default) to also move the app's data, caches, and runners to Trash.
+- **Gaming Dependencies (Proton-GE, Wine, Vulkan, lib32):** dedicated tab under *Installed apps* that auto-detects Proton-GE and optional runners (Steam, Bottles, Heroic, Lutris) with source, real usage per launcher, older/duplicate versions, and incomplete downloads.
+- **Incomplete Downloads & Protected Items:** Overview category for stalled downloads (>24h, moved to Trash) and a unified **Protected** modal in Overview and Settings to manage protections in one click.
 - **Simple and Advanced modes** in the application list, with search (including tokens such as `tamanho:>100mb` and `estado:orfao`) and filters tucked behind the **Filters** button.
 
 ## Safety by default
@@ -98,34 +100,34 @@ Sets the "unused" threshold for applications (30, 60, 90, 180, or 365 days), ope
 - **Simulation mode alongside clean.** The **Simulate** button sits right next to **Clean now** (and inside the confirmation modal), and launching with `--dry-run` shows a permanent yellow banner on every screen without deleting anything.
 - **Risky categories separated & essential packages protected.** Orphan packages and unused runtimes require explicit review; kernel, systemd, pacman, NVIDIA drivers, Plasma, and GRUB are blocked.
 - **Local audit log & verified updates.** Inspectable/exportable local history of what was cleaned and **SHA-256** verification before applying AppImage updates.
-- **Automatically tested.** Over **120 automated tests** (`unittest`) cover deletion paths, trash, `--dry-run`, protected packages/folders, HTTP API, and UI navigation — always in an isolated `HOME`.
+- **Automatically tested.** **152 automated tests** (`unittest`) cover deletion paths, profile detection, trash, batch undo, `--dry-run`, protected packages/folders, HTTP API, and UI navigation — always in an isolated `HOME`.
 - **Local-only, zero telemetry.** HTTP server listens only on `127.0.0.1` with a per-session token, `Host`/`Origin` checks, and private permissions (`0700`/`0600`).
 
 ![Simulation mode (--dry-run) in Linux Clean Space](assets/screenshots/en/dry-run.png)
 
 ## Installation
 
-Choose the format that fits your distribution. The files below are the exact names published in the `v1.2.0` release.
+Choose the format that fits your distribution. The files below are the exact names published in the `v1.3.0` release.
 
 | System | File | Guide |
 |---|---|---|
-| Arch Linux / CachyOS | `linux-clean-space-1.2.0-1-any.pkg.tar.zst` or PKGBUILD | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.2.0_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
-| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.2.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Arch Linux / CachyOS | `linux-clean-space-1.3.0-1-any.pkg.tar.zst` or PKGBUILD | [Arch Linux](docs/installation/arch.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.3.0_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
+| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.3.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage or source code (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
 
 ```bash
-sudo pacman -U linux-clean-space-1.2.0-1-any.pkg.tar.zst
+sudo pacman -U linux-clean-space-1.3.0-1-any.pkg.tar.zst
 linux-clean-space
 ```
 
 To build from the published PKGBUILD:
 
 ```bash
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.2.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.2.0/linux-clean-space.install
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.3.0/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.3.0/linux-clean-space.install
 makepkg -si
 ```
 
@@ -133,7 +135,7 @@ makepkg -si
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.2.0_all.deb
+sudo apt install ./linux-clean-space_1.3.0_all.deb
 linux-clean-space
 ```
 
@@ -142,8 +144,8 @@ The package uses the distribution's `python3-webview` (Ubuntu 24.04 and Debian 1
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.2.0-x86_64.AppImage
-./Linux-Clean-Space-1.2.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.3.0-x86_64.AppImage
+./Linux-Clean-Space-1.3.0-x86_64.AppImage
 ```
 
 The AppImage includes the application code and pywebview, but uses the system's Python, PyGObject, GTK 3, and WebKitGTK 4.1. See the required packages in the [AppImage guide](docs/installation/appimage.md).
@@ -226,6 +228,7 @@ The suite covers cleanup paths, safety blocks, the HTTP API, authentication, set
 - [Architecture and security](docs/development/architecture.md)
 - [Tests and limitations](docs/development/testing.md)
 - [Packaging](packaging/README.md)
+- [Version 1.3.0 release notes](docs/release-notes/v1.3.0.md)
 - [Version 1.2.0 release notes](docs/release-notes/v1.2.0.md)
 - [Version 1.1.0 release notes](docs/release-notes/v1.1.0.md)
 - [Version 1.0.0 release notes](docs/release-notes/v1.0.0.md)
