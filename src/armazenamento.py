@@ -1362,6 +1362,103 @@ def steam_shader_caches():
                    if os.path.isdir(p)})
 
 
+class DownloadsIncompletosCat(Cat):
+    """Arquivos de download interrompidos/parciais há mais de 24h em ~/Downloads e pastas de runners."""
+    _INCOMP_RE = re.compile(r"(\.part|\.crdownload|\.download|\.aria2|\.\$\$\d+(?:\$PART)?|\.(?:tar\.gz|tar\.xz|zip)\.tmp)$", re.I)
+    icon = "download"
+    risco = "seguro"
+    restauravel = True
+
+    def __init__(self):
+        super().__init__(
+            "incompletos",
+            "Downloads incompletos",
+            "Downloads interrompidos há mais de 24h (~/Downloads e launchers de jogos). Movidos para a Lixeira.",
+        )
+
+    def referencia(self):
+        return str(HOME)
+
+    def _arquivos(self):
+        limite = time.time() - 86400
+        raizes = [(HOME / "Downloads", "Downloads")]
+        for r, lbl, _lch in _game_runner_roots():
+            raizes.append((r, lbl))
+        vistos_dir, arqs = set(), []
+        for raiz, lbl in raizes:
+            if not raiz.is_dir():
+                continue
+            try:
+                rr = str(raiz.resolve())
+            except OSError:
+                continue
+            if rr in vistos_dir:
+                continue
+            vistos_dir.add(rr)
+            try:
+                for ent in raiz.iterdir():
+                    if not ent.is_file() or ent.is_symlink():
+                        continue
+                    if not self._INCOMP_RE.search(ent.name):
+                        continue
+                    try:
+                        st = ent.stat()
+                    except OSError:
+                        continue
+                    if st.st_mtime > limite or st.st_size <= 0:
+                        continue
+                    arqs.append((ent, st.st_size, lbl))
+            except OSError:
+                continue
+        return arqs
+
+    def tamanho(self):
+        return sum(sz for _p, sz, _l in self._arquivos())
+
+    def detalhes(self):
+        grupos = {}
+        for p, sz, lbl in self._arquivos():
+            m = re.match(r"^(.+?\.(?:tar\.gz|tar\.xz|tar\.zst|zip))\.\$\$\d+", p.name, re.I)
+            chave = (str(p.parent), m.group(1) if m else p.name, lbl)
+            g = grupos.setdefault(chave, {"size": 0, "n": 0})
+            g["size"] += sz
+            g["n"] += 1
+        out = []
+        for (pasta, nome, lbl), g in grupos.items():
+            rot = f"{nome} ({g['n']} partes)" if g["n"] > 1 else nome
+            out.append({"nome": f"{rot} · {lbl}", "size": g["size"], "caminho": pasta})
+        out.sort(key=lambda x: x["size"], reverse=True)
+        return out[:30]
+
+    def previa(self, only=None):
+        itens = self.detalhes()
+        return {"items": [{"nome": x["nome"], "size": x["size"], "caminho": x.get("caminho", ""), "risco": "seguro"}
+                          for x in itens[:20]],
+                "mais": max(0, len(itens) - 20),
+                "nota": "Apenas downloads parados há mais de 24h. Movidos para a Lixeira."}
+
+    def limpar(self, only=None):
+        arqs = self._arquivos()
+        if DRY:
+            return sum(sz for _p, sz, _l in arqs)
+        movidos, total = [], 0
+        self.ultimos_itens_lixeira = []
+        for p, sz, _lbl in arqs:
+            try:
+                dest, inf, tam = mover_limpeza_para_lixeira(str(p))
+                movidos.append((str(p), dest, inf, tam, "", None))
+                total += int(tam)
+            except (RuntimeError, OSError):
+                pass
+        if movidos:
+            _historico_lixeira_add_muitos(movidos)
+            self.ultimos_itens_lixeira = [
+                {"id": _trash_id(inf), "orig": o, "trash": str(d), "size": int(t)}
+                for o, d, inf, t, _s, _g in movidos
+            ]
+        return total
+
+
 def montar_categorias():
     shaders_home = steam_shader_caches()
     cats = [
@@ -1412,6 +1509,7 @@ def montar_categorias():
                                         sorted(set(sh)), icon="folder"))
             except ValueError:
                 pass
+    cats.append(DownloadsIncompletosCat())
     if tem("pacman"):
         cats.append(OrfaosCat())
     if os.path.isdir(CoredumpCat.DIR):
@@ -11540,16 +11638,26 @@ function unModal(){
       :(r.kind==="flatpak"
         ?`<b>O runtime deve ficar.</b> Ele é compartilhado com outros aplicativos Flatpak, então só o aplicativo será removido.`
         :`<b>Nenhuma dependência exclusiva.</b> As dependências deste aplicativo são compartilhadas com o sistema ou outros programas, então devem ficar. Só o aplicativo sai.`);
+    const choicesHtml=excl.length
+      ?`<div class="un-choices" role="radiogroup" aria-label="O que remover">`
+        +`<button type="button" class="un-choice${choice==="com"?" on":""}" data-a="unchoice" data-v="com" role="radio" aria-checked="${choice==="com"}"><b><span class="dot"></span>App + dependências exclusivas <span class="un-badge">Recomendado</span></b><small>Remove o aplicativo e o que só ele usa. Dependências compartilhadas e do sistema ficam.</small><span class="un-free">Libera ${fmt(sizeCom)}</span></button>`
+        +`<button type="button" class="un-choice${choice==="so"?" on":""}" data-a="unchoice" data-v="so" role="radio" aria-checked="${choice==="so"}"><b><span class="dot"></span>Só o aplicativo</b><small>Mantém todas as dependências instaladas. As exclusivas podem aparecer depois como órfãs.</small><span class="un-free">Libera ${fmt(sizeSo)}</span></button>`
+        +`</div>`
+      :"";
+    const dataBox=u.data_size>0
+      ?`<label class="chk mt10" style="padding:12px 14px;border-radius:12px;border:1.5px solid ${u.removeData?"var(--accb)":"color-mix(in srgb,var(--warn) 48%,var(--line))"};background:${u.removeData?"color-mix(in srgb,var(--acc) 12%,var(--card2))":"color-mix(in srgb,var(--warn) 7%,var(--card2))"};align-items:flex-start;gap:12px;cursor:pointer">`
+        +`<input type="checkbox" data-a="unremdata" ${u.removeData?"checked":""} style="margin-top:3px;transform:scale(1.15)">`
+        +`<span style="flex:1;min-width:0"><div class="row between" style="gap:8px;align-items:center;flex-wrap:wrap"><b>Incluir dados, caches e runners do aplicativo</b><span class="badge ${u.removeData?"okb":"warn"}" style="font-size:12px;padding:3px 9px;font-weight:700">+ ${fmt(u.data_size)}</span></div>`
+        +`<div class="mut small" style="margin-top:4px">${(u.data_dirs||[]).length?(u.data_dirs.map(d=>`<code>${esc(prettyPath(d.path))}</code>`).join(" · ")):`<code>~/.var/app/${esc(r.id)}</code>`}</div>`
+        +`<div class="small" style="margin-top:4px;color:var(--ok)"><b>Vai para a Lixeira</b> — dá para restaurar depois se precisar de algum save ou configuração.</div></span></label>`
+      :"";
     h=`<div class="un-wrap">${unHead(r,esc(r.sub||r.id)+" · revisar antes de desinstalar")}`
       +`<div class="un-sum"><div><b>${fmt(chosenSize)}</b><span>espaço liberado na opção escolhida</span></div><div><b>${num(sai.length)}</b><span>${sai.length===1?"pacote sai":"pacotes saem"}</span></div><div><b>${num(mantidas.length)}</b><span>dependências ficam no sistema</span></div></div>`
       +`<div class="un-rec">${svg("shield")}<div>${rec}</div></div>`
-      +`<div class="un-choices" role="radiogroup" aria-label="O que remover">`
-      +`<button type="button" class="un-choice${choice==="com"?" on":""}" data-a="unchoice" data-v="com" role="radio" aria-checked="${choice==="com"}"><b><span class="dot"></span>App + dependências exclusivas ${excl.length?`<span class="un-badge">Recomendado</span>`:""}</b><small>${excl.length?"Remove o aplicativo e o que só ele usa. Dependências compartilhadas e do sistema ficam.":"Não há dependência exclusiva: na prática, remove só o aplicativo e mantém as compartilhadas."}</small><span class="un-free">Libera ${fmt(sizeCom)}</span></button>`
-      +`<button type="button" class="un-choice${choice==="so"?" on":""}" data-a="unchoice" data-v="so" role="radio" aria-checked="${choice==="so"}"><b><span class="dot"></span>Só o aplicativo</b><small>Mantém todas as dependências instaladas.${excl.length?" As exclusivas podem aparecer depois como órfãs.":""}</small><span class="un-free">Libera ${fmt(sizeSo)}</span></button>`
-      +`</div>`
+      +choicesHtml
+      +dataBox
       +`<details class="un-sec" open><summary>Sai junto <span>${num(sai.length)} · ${fmt(chosenSize)}</span></summary>${unList(sai,"Nada sai junto.")}</details>`
       +`<details class="un-sec"${mantidas.length&&mantidas.length<=8?" open":""}><summary>Fica no sistema <span>${num(mantidas.length)} dependências compartilhadas</span></summary>${unList(mantidas,"Nenhuma dependência compartilhada.")}</details>`
-      +(u.data_size>0?`<label class="chk mt12" style="padding:10px 12px;border-radius:10px;border:1px solid ${u.removeData?"var(--accb)":"var(--line)"};background:${u.removeData?"color-mix(in srgb,var(--acc) 9%,var(--card2))":"var(--card2)"};align-items:flex-start"><input type="checkbox" data-a="unremdata" ${u.removeData?"checked":""}><span><b>Remover também dados, caches e runners deste aplicativo (${fmt(u.data_size)})</b><div class="mut small" style="margin-top:3px">${(u.data_dirs||[]).length?(u.data_dirs.map(d=>`<code>${esc(prettyPath(d.path))}</code>`).join(" · ")):`<code>~/.var/app/${esc(r.id)}</code>`} · <b>Vai para a Lixeira</b> (dá para restaurar depois se precisar).</div></span></label>`:"")
       +`<div class="tip mt10">${u.data_size>0&&u.removeData?"Os dados e runners marcados acima serão movidos para a <b>Lixeira</b> junto com a desinstalação. ":r.kind==="flatpak"?`Os dados pessoais em <code>~/.var/app</code>${u.data_size?` (${fmt(u.data_size)})`:""} continuam guardados. `:"Suas configurações na pasta pessoal não são apagadas. "}A lista do que sair fica salva para reinstalar depois.${r.kind==="pacman"?" Pode ser solicitada sua senha.":""}</div>`
       +`<div class="warnbox mt10"><b>Atenção:</b> o programa deixará de funcionar. Confira a lista acima antes de continuar.</div>`
       +`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmuninstall">Desinstalar · ${fmt(chosenSize)}</button></div></div>`;
