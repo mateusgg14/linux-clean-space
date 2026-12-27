@@ -1,6 +1,6 @@
 # Maintainer: Mateus Bastos Santos <187395472+mateusgg14@users.noreply.github.com>
 pkgname=linux-clean-space
-pkgver=1.3.0
+pkgver=1.4.0
 pkgrel=1
 pkgdesc="Storage manager and safe cleaner for Linux (local PyWebView interface)"
 arch=('any')

@@ -703,14 +703,29 @@ def esvaziar_lixeira(serial: str, ids: list[str] | None = None, dry: bool = Fals
         return {"ok": True, "dry": True, "removed": len(selecionados), "freed": freed, "errors": []}
 
     errors = []
-    for item in selecionados:
-        tpath = item.get("trash_path", "")
-        if tpath.startswith(TRASH_FILES + "/"):
-            rc, _, err = _shell(serial, f"rm -rf {shlex.quote(tpath)}", timeout=15)
-            if rc != 0:
-                errors.append(f"{item.get('name', tpath)}: {(err or 'erro').strip()}")
     if ids is None:
-        _shell(serial, f"rm -rf {shlex.quote(TRASH_FILES)}/* 2>/dev/null", timeout=15)
+        cmd = (
+            f"rm -rf {shlex.quote(TRASH_FILES)} && "
+            f"mkdir -p {shlex.quote(TRASH_FILES)} && "
+            f"touch {shlex.quote(TRASH_DIR + '/.nomedia')}"
+        )
+        rc, _, err = _shell(serial, cmd, timeout=30)
+        if rc != 0:
+            msg = (err or "falha ao esvaziar a lixeira no celular").strip()
+            return {"ok": False, "error": msg, "dry": False, "removed": 0, "freed": 0, "errors": [msg]}
+        _salvar_meta_lixeira(serial, [])
+        return {"ok": True, "dry": False, "removed": len(selecionados), "freed": freed, "errors": []}
+
+    alvos = [item.get("trash_path", "") for item in selecionados if item.get("trash_path", "").startswith(TRASH_FILES + "/")]
+    if alvos:
+        # Remove em lotes para ser rápido no Wi-Fi
+        for i in range(0, len(alvos), 30):
+            lote = " ".join(shlex.quote(p) for p in alvos[i:i + 30])
+            rc, _, err = _shell(serial, f"rm -rf {lote}", timeout=25)
+            if rc != 0:
+                errors.append((err or "erro ao remover itens").strip())
+    if errors and len(errors) >= max(1, (len(alvos) + 29) // 30):
+        return {"ok": False, "error": "; ".join(errors), "dry": False, "removed": 0, "freed": 0, "errors": errors}
     _salvar_meta_lixeira(serial, restantes)
     return {"ok": True, "dry": False, "removed": len(selecionados), "freed": freed, "errors": errors}
 

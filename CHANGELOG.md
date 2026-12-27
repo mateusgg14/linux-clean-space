@@ -5,6 +5,30 @@ All notable changes to Linux Clean Space are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-27
+
+Configurações redesenhadas com pílulas de status e 4 abas equilibradas, tema Claro/Escuro/Sistema polido, busca global (`Ctrl+K`), órbita 3D "Deixar tudo funcionando", mostradores visuais na Integridade do disco e Celular, seleção múltipla em Aplicativos, detecção de prefixos Steam `compatdata` órfãos, Duplicados redesenhados e atualização automática completa do AppImage.
+
+### Added
+
+- **Tela "Deixar tudo funcionando" em Órbita 3D:** visualização interativa de dependências essenciais e opcionais do sistema como esferas 3D orbitando o Tux (com profundidade real, pausa ao passar o mouse, painel de detalhe e instalação guiada com verificação SHA-256).
+- **Tema Claro, Escuro e Sistema:** suporte completo a tema claro (`html.lcs-light`), escuro e automático do sistema, com cards elevados, alto contraste em todos os controles e palco espacial escuro preservado na órbita 3D.
+- **Busca global rápida (`Ctrl+K`):** atalho e botão na barra lateral para pular direto para qualquer tela, ação ou aplicativo instalado.
+- **Mostradores visuais na Integridade do disco e no Celular:** barras graduadas de temperatura (faixas NVMe vs SATA/HD), tempo ligado, vida útil restante NVMe, badges de setores/autoteste, gráfico donut multicolorido e barras de armazenamento/bateria no Celular.
+- **Seleção múltipla em Aplicativos instalados e Dependências de jogos:** checkboxes por linha com barra fixa de remoção em lote e botão **Selecionar sem uso** para runners/Protons ociosos.
+- **Detecção de prefixos Steam `compatdata` órfãos:** identifica pastas de prefixo de jogos já desinstalados da Steam e permite movê-las com segurança para a Lixeira.
+- **Botão flutuante `↓` em modais longos** para rolar rapidamente até o fim de listas extensas.
+- **165 testes automatizados** (`unittest`), incluindo `test_deps.py`, `test_settings_topo.py` e `test_manual_remocao.py`.
+
+### Changed
+
+- **Configurações redesenhadas:** topo compacto com logo da distro e pílulas clicáveis (`Sistema OK`, `Aplicativo OK`, `Discos OK`, `Atualizado`), card de Idioma + Tema em 2 linhas limpas sem quebra vertical, e consolidação de 6 para **4 abas equilibradas** (*Geral*, *Proteções*, *Deixar tudo funcionando*, *Manutenção & Sobre*) com busca compacta ao lado.
+- **Duplicados redesenhados:** layout em linhas horizontais limpas (com colapso acima de 3 cópias) e proteção automática contra seleção de prefixos Proton/Wine, `umu` e `SteamLinuxRuntime`.
+- **Teste de superfície:** grade de blocos ajustada para quadrados proporcionais (`13×13 px`).
+- **Celular (Android via ADB):** esvaziamento da lixeira em lote único rápido no ADB com indicador de carregamento, e revalidação automática de tela bloqueada ao executar ações.
+- **Atualização automática do AppImage:** ao aplicar uma nova release, o AppImage é renomeado para o novo nome de arquivo e os atalhos `.desktop` e `autostart` têm `Exec=` sincronizados automaticamente.
+- **Tradução PT / EN / ES completa** revisada para todas as telas e pílulas novas.
+
 ## [1.3.0] - 2026-12-27
 
 Dependências de jogos (com Proton-GE, runners e uso real por launcher), remoção opcional de dados/runners ao desinstalar, Downloads incompletos na Visão geral, segurança reforçada com detector de perfil, auditoria exportável, desfazer por lote, monitoramento leve em segundo plano e atualizações verificadas por SHA-256.

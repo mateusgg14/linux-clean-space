@@ -78,17 +78,18 @@ Define el límite de «sin uso» para las aplicaciones (30, 60, 90, 180 o 365 d�
 
 ### Interfaz y experiencia
 
-- **Tema oscuro** en toda la interfaz, con barra lateral plegable (solo iconos, `Ctrl+B`) y animaciones suaves que respetan la preferencia de movimiento reducido del sistema.
+- **Tema Claro, Oscuro y Sistema** en toda la interfaz, con búsqueda global rápida (`Ctrl+K`), barra lateral plegable (solo iconos, `Ctrl+B`) y animaciones suaves que respetan la preferencia de movimiento reducido del sistema.
+- **Configuración rediseñada:** encabezado compacto con logo de la distro y píldoras clicables de estado (`Sistema OK`, `Aplicación OK`, `Discos OK`, `Actualizado`), 4 pestañas equilibradas (*General*, *Protecciones*, *Dejar todo funcionando*, *Mantenimiento y Acerca de*) y órbita 3D interactiva para verificar e instalar componentes opcionales del sistema.
 - **Idiomas:** portugués (predeterminado), inglés y español, cambiables en la Configuración y aplicados al momento.
 - **Selector de discos** en tarjetas (SSD/HDD/NVMe, modelo, espacio libre y total), unidades binarias estandarizadas (`KiB/MiB/GiB/TiB`) con capacidad nominal entre paréntesis y leyenda interactiva en el gráfico de disco.
 - **Limpieza visible sin desplazarse:** acción principal arriba del pliegue, división en **Archivos pesados** (`≥ 100 MiB`) y **Archivos más ligeros** (`< 100 MiB`), selector **Mosaico / Lista** y aviso permanente cuando el modo simulación (`--dry-run`) está activo.
 - **Papelera más segura:** nada premarcado al abrir, búsqueda/ordenación y separación clara entre **Restaurar seleccionados**, **Vaciar seleccionados** y **Vaciar todo**. Las categorías de usuario van a la papelera; las de sistema se borran definitivamente y están etiquetadas como tal.
-- **Integridad del disco en vivo:** lectura SMART sin privilegios elevados mediante **UDisks2** (SATA y NVMe) con respaldo **sysfs/hwmon**, resultados guardados por disco con botón **Borrar caché** y tiempo de uso en días, meses y años.
-- **Teléfono Android vía ADB (sin root):** nueva sección **Dispositivos › Teléfono** con conexión USB o Wi-Fi (descubrimiento mDNS, emparejamiento inicial y guía *¿Cómo conectar?*) y 4 pestañas (*Resumen*, *Aplicaciones* Usuario/Sistema, *Análisis profundo* con duplicados y *Papelera del teléfono* con `.nomedia`).
+- **Integridad del disco en vivo:** lectura SMART sin privilegios elevados mediante **UDisks2** (SATA y NVMe) con respaldo **sysfs/hwmon**, indicadores visuales graduados (temperatura, tiempo encendido, vida útil NVMe), cuadrícula cuadrada en la Prueba de superficie, resultados guardados por disco con botón **Borrar caché** y tiempo de uso en días, meses y años.
+- **Teléfono Android vía ADB (sin root):** sección **Dispositivos › Teléfono** con conexión USB o Wi-Fi (descubrimiento mDNS, emparejamiento inicial y guía *¿Cómo conectar?*), gráfico circular multicolor, barras de almacenamiento/batería, actualización automática al desbloquear y 4 pestañas (*Resumen*, *Aplicaciones* Usuario/Sistema, *Análisis profundo* con duplicados y *Papelera del teléfono* con `.nomedia` y vaciado rápido por lote).
 - **Aplicaciones instaladas manualmente:** detección de apps en `~/.local/share/applications`, etiquetas de origen, botón **Abrir** y eliminación segura a la Papelera con vista previa.
 - **Segundo plano y actualizaciones:** opción **Mantener activo en segundo plano** en la bandeja del sistema (`AyatanaAppIndicator3`), botón `GitHub ↗` y comprobación automática cada 30 minutos de nuevas versiones del repositorio.
 - **Desinstalación con vista previa:** antes de eliminar una app, muestra qué dependencias exclusivas salen con ella, cuáles se quedan y permite optar (desmarcado por defecto) por mover también los datos, cachés y runners de la app a la Papelera.
-- **Dependencias de juegos (Proton-GE, Wine, Vulkan, lib32):** pestaña dedicada en *Aplicaciones instaladas* que detecta automáticamente Proton-GE y runners opcionales (Steam, Bottles, Heroic, Lutris) con origen, uso real por launcher, versiones antiguas/duplicadas y descargas incompletas.
+- **Dependencias de juegos (Proton-GE, Wine, Vulkan, lib32):** pestaña dedicada en *Aplicaciones instaladas* con selección múltiple por lote, botón **Seleccionar sin uso**, detección de **prefijos Steam `compatdata` huérfanos** y detección automática de Proton-GE y runners opcionales (Steam, Bottles, Heroic, Lutris) con origen, uso real por launcher, versiones antiguas/duplicadas y descargas incompletas.
 - **Descargas incompletas y Elementos protegidos:** categoría en Vista general para descargas detenidas por más de 24h (movidas a la Papelera) y modal **Protegidos** en Vista general y Configuración para gestionar protecciones en un clic.
 - **Modos Simple y Avanzado** en la lista de aplicaciones, con búsqueda (incluidos tokens como `tamanho:>100mb` y `estado:orfao`) y filtros recogidos detrás del botón **Filtros**.
 
@@ -100,34 +101,34 @@ Define el límite de «sin uso» para las aplicaciones (30, 60, 90, 180 o 365 d�
 - **Modo simulación al mismo nivel que limpiar.** El botón **Simular** aparece junto a **Limpiar ahora** (y en la confirmación), y abrir con `--dry-run` muestra un aviso amarillo permanente en todas las pantallas sin borrar nada.
 - **Categorías de riesgo separadas y paquetes esenciales protegidos.** Los paquetes huérfanos y runtimes sin uso exigen revisión; kernel, systemd, pacman, controladores NVIDIA, Plasma y GRUB están bloqueados.
 - **Auditoría local y actualizaciones verificadas.** Registro local consultable/exportable y verificación **SHA-256** antes de aplicar actualizaciones del AppImage.
-- **Probado automáticamente.** **152 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, API HTTP y navegación de la interfaz — siempre en un `HOME` aislado.
+- **Probado automáticamente.** **165 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, API HTTP y navegación de la interfaz — siempre en un `HOME` aislado.
 - **Local y sin telemetría.** Servidor HTTP solo en `127.0.0.1` con token por sesión, validación de `Host`/`Origin` y permisos privados (`0700`/`0600`).
 
 ![Modo simulación (--dry-run) en Linux Clean Space](assets/screenshots/es/dry-run.png)
 
 ## Instalación
 
-Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.3.0`.
+Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.4.0`.
 
 | Sistema | Archivo | Guía |
 |---|---|---|
-| Arch Linux / CachyOS | `linux-clean-space-1.3.0-1-any.pkg.tar.zst` o PKGBUILD | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.3.0_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
-| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.3.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Arch Linux / CachyOS | `linux-clean-space-1.4.0-1-any.pkg.tar.zst` o PKGBUILD | [Arch Linux](docs/installation/arch.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.4.0_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
+| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.4.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage o código fuente (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
 
 ```bash
-sudo pacman -U linux-clean-space-1.3.0-1-any.pkg.tar.zst
+sudo pacman -U linux-clean-space-1.4.0-1-any.pkg.tar.zst
 linux-clean-space
 ```
 
 Para compilar desde el PKGBUILD publicado:
 
 ```bash
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.3.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.3.0/linux-clean-space.install
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.4.0/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.4.0/linux-clean-space.install
 makepkg -si
 ```
 
@@ -135,7 +136,7 @@ makepkg -si
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.3.0_all.deb
+sudo apt install ./linux-clean-space_1.4.0_all.deb
 linux-clean-space
 ```
 
@@ -144,8 +145,8 @@ El paquete usa `python3-webview` de la distribución (Ubuntu 24.04 y Debian 13 y
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.3.0-x86_64.AppImage
-./Linux-Clean-Space-1.3.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.4.0-x86_64.AppImage
+./Linux-Clean-Space-1.4.0-x86_64.AppImage
 ```
 
 El AppImage incluye el código de la aplicación y pywebview, pero usa el Python, PyGObject, GTK 3 y WebKitGTK 4.1 del sistema. Consulta los paquetes necesarios en la [guía del AppImage](docs/installation/appimage.md).
@@ -228,6 +229,7 @@ La suite cubre rutas de limpieza, bloqueos de seguridad, API HTTP, autenticació
 - [Arquitectura y seguridad](docs/development/architecture.md)
 - [Pruebas y limitaciones](docs/development/testing.md)
 - [Empaquetado](packaging/README.md)
+- [Notas de la versión 1.4.0](docs/release-notes/v1.4.0.md)
 - [Notas de la versión 1.3.0](docs/release-notes/v1.3.0.md)
 - [Notas de la versión 1.2.0](docs/release-notes/v1.2.0.md)
 - [Notas de la versión 1.1.0](docs/release-notes/v1.1.0.md)

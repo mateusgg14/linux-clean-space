@@ -12,10 +12,10 @@ class SettingsTopoTest(unittest.TestCase):
         self.assertEqual(si["ambiente"],"KDE"); self.assertIn("logo",si); self.assertTrue(si["kernel"]); self.assertEqual(si["versao"],a.VERSAO)
     def test_frontend_compacto_e_recolhivel(self):
         html=a.HTML if hasattr(a,"HTML") else Path(a.__file__).read_text()
-        for frag in ["sysbar","langslim","setsearch","settingsFold","/api/sistema","sysbar-row"]:
+        for frag in ["sysbar","langslim","setsearch","settingsFold","/api/sistema","syspills","syspill"]:
             self.assertIn(frag,html)
-        self.assertIn('if(nome==="Segundo plano, análises e atualizações")return',html)
-        for frag in ["setrail","SET_SYMBOLS","setsec","/api/sistema/logo","syslogo","funcionando","Aplicativo","Discos"]:
+        self.assertIn("SET_TAB_OF",html)
+        for frag in ["setrail","SET_SYMBOLS","setsec","/api/sistema/logo","syslogo","Aplicativo","Discos OK","Atualizado"]:
             self.assertIn(frag,html)
-        self.assertNotIn("sysring",html); self.assertIn("systrack",html); self.assertIn("com defeito",html)
+        self.assertNotIn("sysring",html); self.assertIn("com defeito",html)
 if __name__=="__main__": unittest.main()
