@@ -5130,7 +5130,8 @@ def _filtrar_reflinks(ps):
 
 _DUP_SKIP_RE = re.compile(
     r"(/compatdata/[^/]+/pfx/|/drive_c/windows/|/compatibilitytools\.d/"
-    r"|/bottles/runners/|/heroic/tools/|/lutris/runners/|/steamapps/common/Proton)",
+    r"|/bottles/runners/|/heroic/tools/|/lutris/runners/|/steamapps/common/Proton"
+    r"|/umu/|/steamrt\d*/|/SteamLinuxRuntime)",
     re.I,
 )
 
@@ -9239,7 +9240,10 @@ input[type=checkbox]{width:16px;height:16px;margin-top:6px;accent-color:var(--ac
 .app .r .sz2{font-weight:650;font-size:14px;color:var(--fg)}
 /* modal */
 .modalbg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px;z-index:20;backdrop-filter:blur(3px)}
-.modal{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;max-width:560px;width:100%;max-height:88vh;overflow:auto;box-shadow:0 24px 48px rgba(0,0,0,.32)}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;max-width:560px;width:100%;max-height:88vh;overflow:auto;box-shadow:0 24px 48px rgba(0,0,0,.32);position:relative}
+.modal-scroll-down{position:sticky;bottom:6px;margin-left:auto;margin-top:-36px;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--acc);color:#fff;border:1px solid rgba(255,255,255,.18);box-shadow:0 8px 22px rgba(0,0,0,.48);cursor:pointer;z-index:6;transition:transform .16s ease,background .16s ease}
+.modal-scroll-down:hover{background:#5c98ff;transform:translateY(2px)}
+.modal-scroll-down[hidden]{display:none}
 .modal h4{margin:0 0 10px;font-size:17px;font-weight:650;letter-spacing:-.25px;color:var(--fg)}
 .modal ul{margin:8px 0 14px;padding-left:20px;color:var(--mut)}
 .modal code,.code{display:block;background:var(--hover);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;margin:10px 0;color:var(--fg)}
@@ -12898,19 +12902,31 @@ function renderPhone(keepFocus){
 }
 
 function render(){paperCleanup();syncDryBar();const sd=$("#side");sd.__h=sideHtml();sd.innerHTML=sd.__h;({home:renderHome,apps:renderApps,scan:renderScan,trash:renderTrash,hd:renderHd,phone:renderPhone,settings:renderSettings}[S.view]||renderHome)();syncAppIcons($("#app"));if(S._animView!==S.view){S._animView=S.view;animateView()}}
+function syncModalScrollBtn(){
+  const cur=document.querySelector("#modal .modal");
+  const btn=cur&&cur.querySelector(".modal-scroll-down");
+  if(!cur||!btn)return;
+  const need=cur.scrollHeight-cur.clientHeight>40&&(cur.scrollTop+cur.clientHeight<cur.scrollHeight-28);
+  btn.hidden=!need;
+}
 function modal(html){
   const m=$("#modal");
   const dryBanner=S.dry?`<div class="drybar-modal" role="status">${svg("alert")}<span><b>Modo simulação (--dry-run)</b> — nenhuma alteração real será feita.</span></div>`:"";
+  const downBtn=`<button type="button" class="modal-scroll-down" data-a="modalbottom" title="Ir para o final" aria-label="Ir para o final" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg></button>`;
   if(!html){m.innerHTML="";return}
   const cur=m.querySelector(".modal");
   if(cur){
-    cur.innerHTML=dryBanner+html;
+    cur.innerHTML=dryBanner+html+downBtn;
     syncAppIcons(m);
+    requestAnimationFrame(syncModalScrollBtn);
     return;
   }
-  m.innerHTML=`<div class="modalbg" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Janela de diálogo">${dryBanner}${html}</div></div>`;
+  m.innerHTML=`<div class="modalbg" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Janela de diálogo">${dryBanner}${html}${downBtn}</div></div>`;
+  const box=m.querySelector(".modal");
+  if(box)box.addEventListener("scroll",syncModalScrollBtn,{passive:true});
   syncAppIcons(m);
-  const f=m.querySelector("input,select,button:not([disabled])");
+  requestAnimationFrame(syncModalScrollBtn);
+  const f=m.querySelector("input,select,button:not([disabled]):not(.modal-scroll-down)");
   if(f)setTimeout(()=>f.focus(),30);
 }
 let _senhaResolve=null;
@@ -13332,6 +13348,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="senhacontinue"){senhaResponde(true)}
   else if(a==="senhacancel"){senhaResponde(false)}
   else if(a==="closemodal"){if(_senhaResolve){senhaResponde(false);return}if((S.un&&S.un.state==="running")||(S.tr&&S.tr.state==="running")||(S.bk&&S.bk.state==="running")||isoBusy())return;S.un=null;S.tr=null;S.bk=null;S.iso=null;S.cmKeys=null;S.cmSim=null;modal("")}
+  else if(a==="modalbottom"){const cur=document.querySelector("#modal .modal");if(cur)cur.scrollTo({top:cur.scrollHeight,behavior:"smooth"})}
   else if(a==="apptab"){S.tab=v;S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
   else if(a==="setmodo"){S.modo=v==="avancado"?"avancado":"simples";if(S.view==="scan")renderScan();else if(S.view==="apps")renderApps()}
   else if(a==="togglefilters"){S.filtersOpen=!S.filtersOpen;renderApps()}
