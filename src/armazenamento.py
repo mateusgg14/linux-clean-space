@@ -2695,9 +2695,18 @@ def resumo_historico():
             pass
     agora = datetime.now()
     ini_mes = datetime(agora.year, agora.month, 1).timestamp()
+    # Marca can_undo apenas em registros enviados para a lixeira cujos itens ainda estão lá
+    trash_times = [int(e.get("when") or 0) for e in lixeira_entradas()]
+    itens = []
+    for x in reversed(h[-50:]):
+        it = dict(x)
+        nome_l = str(x.get("nome") or "").lower()
+        eh_para_lixeira = "para a lixeira" in nome_l
+        it["can_undo"] = bool(eh_para_lixeira and any(abs(tw - int(x["t"])) <= 120 for tw in trash_times))
+        itens.append(it)
     return {"total": sum(x["freed"] for x in h),
             "mes": sum(x["freed"] for x in h if x["t"] >= ini_mes),
-            "n": len(h), "dias": HIST_DIAS, "items": list(reversed(h[-50:]))}
+            "n": len(h), "dias": HIST_DIAS, "items": itens}
 
 
 def desfazer_lote_historico(t_ref: int):
@@ -2712,14 +2721,71 @@ def desfazer_lote_historico(t_ref: int):
         return {"ok": False, "error": "Nenhum item deste lote ainda está na Lixeira (pode já ter sido restaurado ou esvaziado)."}
     if DRY:
         return {"ok": True, "dry": True, "restored": len(alvo), "errors": []}
-    ok_n, erros = 0, []
+    ok_n, erros, paths_rest = 0, [], []
     for e in alvo:
         r = restaurar_lixeira(e["id"])
         if r.get("ok"):
             ok_n += 1
+            if e.get("orig"):
+                paths_rest.append(str(e["orig"]))
         else:
             erros.append(f"{e.get('name', e['id'])}: {r.get('error', 'erro')}")
+    if ok_n > 0:
+        with TAM_LOCK:
+            TAM_CACHE.clear()
+        if paths_rest:
+            invalidar_tamanhos_caminhos(paths_rest)
     return {"ok": ok_n > 0 or not erros, "dry": False, "restored": ok_n, "errors": erros}
+
+
+_LAST_EXPORT_DIR = [""]
+
+
+def exportar_relatorio_arquivo(nome: str, conteudo: str, escolher_pasta: bool = True):
+    """Salva relatório .md/.txt deixando o usuário escolher o destino (kdialog/zenity) ou em ~/Downloads."""
+    nome_seg = re.sub(r"[^A-Za-z0-9._-]+", "-", str(nome or "relatorio.md")).strip(".-") or "relatorio.md"
+    if not nome_seg.endswith((".md", ".txt")):
+        nome_seg += ".md"
+    downloads = HOME / "Downloads"
+    padrao = (downloads if downloads.is_dir() else HOME) / nome_seg
+    destino = padrao
+    if escolher_pasta:
+        escolhido = ""
+        try:
+            if tem("kdialog"):
+                r = subprocess.run(
+                    ["kdialog", "--getsavefilename", str(padrao), "*.md *.txt|Relatório Markdown/Texto"],
+                    capture_output=True, text=True, timeout=120,
+                )
+                if r.returncode != 0:
+                    return {"ok": False, "cancelled": True}
+                escolhido = (r.stdout or "").strip()
+            elif tem("zenity"):
+                r = subprocess.run(
+                    ["zenity", "--file-selection", "--save", "--confirm-overwrite", f"--filename={padrao}"],
+                    capture_output=True, text=True, timeout=120,
+                )
+                if r.returncode != 0:
+                    return {"ok": False, "cancelled": True}
+                escolhido = (r.stdout or "").strip()
+        except (OSError, subprocess.TimeoutExpired):
+            escolhido = ""
+        if escolhido:
+            try:
+                p_esc = Path(escolhido).resolve()
+                if p_esc == HOME or str(p_esc).startswith(str(HOME) + "/"):
+                    destino = p_esc
+                else:
+                    return {"ok": False, "error": "Por segurança, salve o relatório dentro da sua pasta pessoal."}
+            except OSError:
+                return {"ok": False, "error": "Caminho de destino inválido."}
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(str(conteudo or ""), encoding="utf-8")
+        _LAST_EXPORT_DIR[0] = str(destino.parent)
+        return {"ok": True, "path": str(destino), "dir": str(destino.parent)}
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def auditoria_markdown():
@@ -6491,6 +6557,18 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, gravar_config(corpo))
         if u.path == "/api/history/undo":
             return self._send(200, desfazer_lote_historico(corpo.get("t")))
+        if u.path == "/api/export-file":
+            return self._send(200, exportar_relatorio_arquivo(
+                str(corpo.get("name", "relatorio.md")),
+                str(corpo.get("content", "")),
+                escolher_pasta=bool(corpo.get("choose", True)),
+            ))
+        if u.path == "/api/open-export-dir":
+            d = _LAST_EXPORT_DIR[0]
+            if d and os.path.isdir(d) and tem("xdg-open"):
+                subprocess.Popen(["xdg-open", d], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self._send(200, {"ok": True})
+            return self._send(200, {"ok": False})
         if u.path == "/api/bg/scan-now":
             return self._send(200, executar_analise_segundo_plano(forcar=True))
         if u.path == "/api/bg/dismiss":
@@ -11421,7 +11499,21 @@ function renderPhone(keepFocus){
 }
 
 function render(){paperCleanup();syncDryBar();const sd=$("#side");sd.__h=sideHtml();sd.innerHTML=sd.__h;({home:renderHome,apps:renderApps,scan:renderScan,trash:renderTrash,hd:renderHd,phone:renderPhone,settings:renderSettings}[S.view]||renderHome)();syncAppIcons($("#app"));if(S._animView!==S.view){S._animView=S.view;animateView()}}
-function modal(html){const m=$("#modal");const dryBanner=S.dry?`<div class="drybar-modal" role="status">${svg("alert")}<span><b>Modo simulação (--dry-run)</b> — nenhuma alteração real será feita.</span></div>`:"";m.innerHTML=html?`<div class="modalbg" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Janela de diálogo">${dryBanner}${html}</div></div>`:"";if(html){syncAppIcons(m);const f=m.querySelector("input,select,button:not([disabled])");if(f)setTimeout(()=>f.focus(),30)}}
+function modal(html){
+  const m=$("#modal");
+  const dryBanner=S.dry?`<div class="drybar-modal" role="status">${svg("alert")}<span><b>Modo simulação (--dry-run)</b> — nenhuma alteração real será feita.</span></div>`:"";
+  if(!html){m.innerHTML="";return}
+  const cur=m.querySelector(".modal");
+  if(cur){
+    cur.innerHTML=dryBanner+html;
+    syncAppIcons(m);
+    return;
+  }
+  m.innerHTML=`<div class="modalbg" data-a="closemodal"><div class="modal" role="dialog" aria-modal="true" aria-label="Janela de diálogo">${dryBanner}${html}</div></div>`;
+  syncAppIcons(m);
+  const f=m.querySelector("input,select,button:not([disabled])");
+  if(f)setTimeout(()=>f.focus(),30);
+}
 function announce(msg){const l=document.getElementById("live");if(l)l.textContent=String(msg||"")}
 function prettyPath(p){const h=(S.result&&S.result.home)||(S.apps&&S.apps.home)||"";return h&&p&&(p===h||p.startsWith(h+"/"))?"~"+p.slice(h.length):(p||"")}
 function dtime(ts){if(!ts)return "—";const d=new Date(ts*1000);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"short"})+" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}
@@ -11481,7 +11573,19 @@ async function runSimClean(){
   S.cmSim={running:false,msg:errs.length?`Simulação concluída com avisos: ~${fmt(total)} seriam liberados (${errs[0]}). Nada foi apagado.`:`Simulação concluída: cerca de ${fmt(total)} seriam liberados. Nada foi apagado.`};
   cleanModal();
 }
-function dlText(nome,conteudo){
+async function dlText(nome,conteudo){
+  try{
+    const r=await post("/api/export-file",{name:nome,content:conteudo,choose:true});
+    if(r&&r.cancelled)return;
+    if(r&&r.ok){
+      modal(`<h4 class="ok">✓ Relatório salvo</h4><div class="mut">Arquivo salvo em:<br><code>${esc(r.path)}</code></div><div class="btns" style="margin-top:14px"><button class="btn" data-a="openexpdir">Abrir pasta</button><button class="btn pri" data-a="closemodal">Fechar</button></div>`);
+      return;
+    }
+    if(r&&r.error){
+      modal(`<h4>Não foi possível salvar</h4><div class="err">${esc(r.error)}</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);
+      return;
+    }
+  }catch(e){}
   const blob=new Blob([conteudo],{type:"text/markdown;charset=utf-8"});
   const u=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=u;a.download=nome;document.body.appendChild(a);a.click();a.remove();
@@ -11530,7 +11634,7 @@ function histHtml(){
   const bars=H.n?(()=>{const L=H.items.slice(0,12).reverse(),mx=Math.max(1,...L.map(x=>x.freed));return `<div class="tile tchart"><div class="bars" role="img" aria-label="Espaço liberado nas últimas ${L.length} limpezas">${L.map((x,i)=>`<i class="${i===L.length-1?"n":""}" title="${esc(x.nome)}: ${fmt(x.freed)}" style="height:${Math.max(6,Math.round(x.freed/mx*100))}%"></i>`).join("")}</div><span>últimas ${L.length} ${L.length===1?"limpeza":"limpezas"}</span></div>`})():"";
   h+=`<div class="tiles${H.n?" w4":""}"><div class="tile"><b>${fmt(H.total)}</b><span>liberados no total</span></div><div class="tile"><b>${fmt(H.mes)}</b><span>neste mês</span></div><div class="tile"><b>${H.n}</b><span>${H.n===1?"limpeza":"limpezas"}</span></div>${bars}</div>`;
   if(!H.n)h+=`<div class="mut small" style="margin-top:10px">Quando você limpar algo, o registro aparece aqui.</div>`;
-  if(S.histOpen&&H.n)h+=`<div class="hl">${H.items.map(x=>`<div><span class="hd">${dt(x.t)}</span><span class="hn" title="${esc(x.nome)}">${esc(x.nome)}</span><span class="hz">${fmt(x.freed)}</span>${/lixeira/i.test(x.nome||"")?`<button type="button" class="link" style="margin:0;font-size:11.5px" data-a="undobatch" data-v="${x.t}">Desfazer lote</button>`:""}</div>`).join("")}</div>`;
+  if(S.histOpen&&H.n)h+=`<div class="hl">${H.items.map(x=>`<div><span class="hd">${dt(x.t)}</span><span class="hn" title="${esc(x.nome)}">${esc(x.nome)}</span><span class="hz">${fmt(x.freed)}</span>${x.can_undo?`<button type="button" class="link" style="margin:0;font-size:11.5px" data-a="undobatch" data-v="${x.t}">Desfazer lote</button>`:""}</div>`).join("")}</div>`;
   return h+(H.n?`<button type="button" class="link" data-a="histfull" style="margin:10px 0 0">Recolher</button>`:"")+`</div>`;
 }
 
@@ -11663,10 +11767,11 @@ document.addEventListener("click",async ev=>{
   else if(a==="cfgpresetdir"){S.cfgShowDir=!S.cfgShowDir;if(S.cfgShowDir&&!S.cfgPresets){api("/api/config/presets").then(r=>{S.cfgPresets=r;if(S.view==="settings")renderSettings()}).catch(()=>{})}renderSettings()}
   else if(a==="togglepresetpkg"){const pe=document.getElementById("protcfg");if(pe){const cur=pe.value.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean);const nxt=cur.includes(v)?cur.filter(x=>x!==v):cur.concat([v]);pe.value=nxt.join("\n");S.cfg.protegidos_extra=nxt;pe.dispatchEvent(new Event("input",{bubbles:true}));el.classList.toggle("on",nxt.includes(v))}}
   else if(a==="togglepresetdir"){const ex=document.getElementById("exclcfg");if(ex){const cur=ex.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);const nxt=cur.includes(v)?cur.filter(x=>x!==v):cur.concat([v]);ex.value=nxt.join("\n");S.cfg.exclusoes=nxt;ex.dispatchEvent(new Event("input",{bubbles:true}));el.classList.toggle("on",nxt.includes(v))}}
-  else if(a==="simbar"){if(!S.sel.size)return;S.cmKeys=[...S.sel];S.cmOpen=new Set();S.prev={};S.cmSim=null;cleanModal();runSimClean()}
+  else if(a==="simbar"){if(!S.sel.size)return;S.cmKeys=[...S.sel];S.cmOpen=new Set();S.prev={};S.cmSim=null;runSimClean()}
   else if(a==="exportprev"){exportPreviewReport()}
-  else if(a==="exportaudit"){try{const r=await api("/api/audit");if(r&&r.markdown)dlText("auditoria-linux-clean-space.md",r.markdown);announce("Log de auditoria exportado.")}catch(e){}}
-  else if(a==="undobatch"){const r=await post("/api/history/undo",{t:+v});if(r.ok){modal(`<h4 class="ok">✓ Lote restaurado${r.dry?" (simulação)":""}</h4><div class="mut">${r.restored||0} item(ns) devolvido(s) às pastas originais.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);loadTrash();loadHist()}else{modal(`<h4>Não foi possível desfazer</h4><div class="mut">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
+  else if(a==="openexpdir"){post("/api/open-export-dir",{})}
+  else if(a==="exportaudit"){try{const r=await api("/api/audit");if(r&&r.markdown)await dlText("auditoria-linux-clean-space.md",r.markdown);announce("Log de auditoria exportado.")}catch(e){}}
+  else if(a==="undobatch"){const r=await post("/api/history/undo",{t:+v});if(r.ok){modal(`<h4 class="ok">✓ Lote restaurado${r.dry?" (simulação)":""}</h4><div class="mut">${r.restored||0} item(ns) devolvido(s) às pastas originais.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);S.cats.forEach(c=>{S.sizes[c.key]=undefined;S.det[c.key]=undefined});await loadTrash();await loadHist();await refreshDisks();await loadSizes(S.cats.map(x=>x.key));if(S.view==="home")renderHome()}else{modal(`<h4>Não foi possível desfazer</h4><div class="mut">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
   else if(a==="togglebgscan"){S.cfg.analise_segundo_plano=!(S.cfg.analise_segundo_plano!==false);saveCfg();renderSettings()}
   else if(a==="togglebgnotif"){S.cfg.notificacoes=!(S.cfg.notificacoes!==false);saveCfg();renderSettings()}
   else if(a==="toggleautostart"){S.cfg.iniciar_com_sistema=!S.cfg.iniciar_com_sistema;saveCfg();renderSettings()}

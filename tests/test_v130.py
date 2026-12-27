@@ -97,6 +97,17 @@ class V130TrustAndBackgroundTests(unittest.TestCase):
         self.assertTrue(aud["ok"])
         self.assertIn("# Log de auditoria", aud["markdown"])
 
+    def test_exportar_relatorio_arquivo_saves_safely(self):
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            (home / "Downloads").mkdir()
+            with mock.patch.object(backend, "HOME", home):
+                r = backend.exportar_relatorio_arquivo("relatorio-teste.md", "# Teste\nOK", escolher_pasta=False)
+                self.assertTrue(r["ok"])
+                p = Path(r["path"])
+                self.assertTrue(p.exists())
+                self.assertEqual(p.read_text(encoding="utf-8"), "# Teste\nOK")
+
     def test_v130_ui_markers_present_in_html(self):
         html = backend.HTML
         for marker in (
