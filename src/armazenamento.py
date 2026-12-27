@@ -9224,8 +9224,9 @@ input[type=checkbox]{width:16px;height:16px;margin-top:6px;accent-color:var(--ac
 .empty{padding:36px 20px;text-align:center;color:var(--mut);font-size:13.5px}
 /* apps */
 .app{display:flex;gap:14px;align-items:center;padding:12px 16px}
-.app-chk{width:17px;height:17px;flex:none;cursor:pointer;accent-color:var(--acc);margin:0}
-.app-chk-sp{width:17px;height:17px;flex:none;display:inline-block}
+.app-lead{display:flex;align-items:center;gap:10px}
+.app-chk{width:16px;height:16px;flex:none;cursor:pointer;accent-color:var(--acc);margin:0}
+.app-chk-sp{width:16px;height:16px;flex:none;display:inline-block}
 .aic{position:relative;width:42px;height:42px;flex:none;border-radius:10px;background:var(--hover);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:650;color:var(--mut);overflow:hidden;font-size:15px}
 .aic img{position:absolute;inset:3px;width:34px;height:34px;object-fit:contain;background:transparent;border-radius:6px}
 .aic svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -9902,7 +9903,7 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 /* Redesign pontual dos itens: Sistema > Aplicativos instalados */
-.list .card.app.app-item{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:14px;padding:15px 18px;min-height:84px;border-bottom:1px solid var(--line);background:var(--card);transition:background .15s,border-color .15s}
+.list .card.app.app-item{display:grid;grid-template-columns:68px minmax(0,1fr) auto;align-items:center;gap:14px;padding:15px 18px;min-height:84px;border-bottom:1px solid var(--line);background:var(--card);transition:background .15s,border-color .15s}
 .list .card.app.app-item:hover{background:var(--hover)}
 .app-item .aic.aic-pkg{background:var(--card2);border:1px solid var(--line);color:var(--mut)}
 .app-item .aic.aic-pkg svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7}
@@ -10088,7 +10089,7 @@ html[data-side="mini"] .nav.nav-gh .gh-arrow{display:none}
 .app-item .app-item-actions .pill{white-space:nowrap}
 .app-item .app-item-actions .btn{min-height:30px;padding:5px 12px;border-radius:9px;font-size:11.5px}
 @media(max-width:620px){
- .list .card.app.app-item{grid-template-columns:36px minmax(0,1fr);gap:10px;padding:13px 12px;min-height:0}
+ .list .card.app.app-item{grid-template-columns:60px minmax(0,1fr);gap:10px;padding:13px 12px;min-height:0}
  .app-item .aic{width:36px;height:36px}
  .app-item .app-item-heading .t{white-space:normal}
  .app-item .app-item-size-inline{display:block}
@@ -10100,7 +10101,7 @@ html[data-side="mini"] .nav.nav-gh .gh-arrow{display:none}
 .apps-summary.adv-summary{grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px;margin:10px 0}
 .apps-summary.adv-summary .asum.card{padding:9px 12px}
 .apps-summary.adv-summary .asum .ai{width:30px;height:30px;border-radius:9px}
-.list.adv-list .adv-head{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:12px;padding:8px 16px;background:var(--card2);border-bottom:1px solid var(--line);color:var(--mut);font-size:10.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
+.list.adv-list .adv-head{display:grid;grid-template-columns:68px minmax(0,1fr) auto;gap:14px;padding:8px 18px;background:var(--card2);border-bottom:1px solid var(--line);color:var(--mut);font-size:10.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
 .list.adv-list .adv-head span:last-child{text-align:right}
 .list.adv-list .card.app.app-item{grid-template-columns:34px minmax(0,1fr) auto;gap:12px;padding:9px 16px;min-height:58px}
 .list.adv-list .app-item .aic{width:34px;height:34px;border-radius:9px}
@@ -11591,7 +11592,7 @@ function renderApps(keepFocus){syncSide();
       const isChecked=!!(S.appSel&&S.appSel.has(skey));
       const chkHtml=r.lock?`<span class="app-chk-sp" aria-hidden="true"></span>`:`<input type="checkbox" class="app-chk" data-a="apppick" data-v="${i}" ${isChecked?"checked":""} aria-label="Selecionar ${esc(r.title)}">`;
       return groupHead+`<article class="card app app-item${r.isOrfao?" orf":""}${r.isOpc?" opcl":""}${inGroup?" in-group":""}${isChecked?" on":""}" data-a="appexpand" data-v="${esc(r.id)}" title="Ver detalhes de ${esc(r.title)}">
-        ${chkHtml}${icon}
+        <div class="app-lead">${chkHtml}${icon}</div>
         <div class="mid app-item-main">
           <div class="app-item-heading"><div class="t" title="${esc(r.title)}">${esc(r.title)}</div><div class="app-item-size-inline">${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div></div>
           ${meta?`<div class="s">${meta}</div>`:""}
