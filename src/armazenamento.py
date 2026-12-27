@@ -2816,6 +2816,51 @@ def protecao_de(nome, extras=None):
     return "voce" if nome in extras else ""
 
 
+_APP_DATA_ALIASES = {
+    "heroic-games-launcher-bin": [(".config", "heroic"), (".cache", "heroic")],
+    "heroic-games-launcher": [(".config", "heroic"), (".cache", "heroic")],
+    "steam": [(".local/share", "Steam"), (".cache", "Steam")],
+    "visual-studio-code-bin": [(".config", "Code"), (".cache", "Code")],
+    "code": [(".config", "Code - OSS"), (".cache", "Code - OSS")],
+    "discord": [(".config", "discord"), (".cache", "discord")],
+    "spotify": [(".config", "spotify"), (".cache", "spotify")],
+    "lutris": [(".local/share", "lutris"), (".config", "lutris"), (".cache", "lutris")],
+    "bottles": [(".local/share", "bottles"), (".cache", "bottles")],
+}
+
+
+def _pastas_dados_app(kind: str, ident: str):
+    """Lista pastas de dados/caches/runners do usuário pertencentes a um app Flatpak ou pacman."""
+    if not ident or "/" in ident or ".." in ident or "\n" in ident:
+        return []
+    candidatos = []
+    if kind == "flatpak":
+        p = HOME / ".var/app" / ident
+        if p.is_dir() and not p.is_symlink():
+            candidatos.append(p)
+    elif kind == "pacman":
+        pares = list(_APP_DATA_ALIASES.get(ident, []))
+        if not pares:
+            pares = [(".local/share", ident), (".config", ident), (".cache", ident)]
+        for base, nome in pares:
+            p = HOME / base / nome
+            if p.is_dir() and not p.is_symlink():
+                candidatos.append(p)
+    vistos, out = set(), []
+    for p in candidatos:
+        try:
+            rp = str(p.resolve())
+        except OSError:
+            continue
+        if rp in vistos or not rp.startswith(str(HOME) + "/"):
+            continue
+        vistos.add(rp)
+        sz = tamanho_dir(p)
+        if sz > 0:
+            out.append({"path": rp, "size": sz})
+    return out
+
+
 def pre_desinstalar_pacman(nome):
     pacotes = coletar_apps()["pacman"]
     if not NOME_OK.match(nome) or nome not in {p["name"] for p in pacotes}:
@@ -2881,12 +2926,15 @@ def pre_desinstalar_pacman(nome):
         mantidas.append(item(n, "mantida", motivo))
     mantidas.sort(key=lambda x: -x["size"])
     size_com = sum(por_nome.get(n, {}).get("size", 0) for n in pkgs)
+    data_dirs = _pastas_dados_app("pacman", nome)
+    data_size = sum(d["size"] for d in data_dirs)
     return {"ok": True, "pkgs": pkgs, "size": size_com,
             "app": item(nome, "aplicativo"),
             "items": [item(nome, "aplicativo")] + exclusivas,
             "deps_exclusivas": exclusivas,
             "deps_mantidas": mantidas,
             "total_deps_diretas": len([n for n in app.get("deps", []) if n in por_nome]),
+            "data_size": data_size, "data_dirs": data_dirs,
             "size_so_app": app.get("size", 0),
             "size_com_deps": size_com}
 
@@ -2914,12 +2962,14 @@ def pre_desinstalar_flatpak(ident):
                    "version": rt.get("version", ""), "branch": rt.get("branch", ""),
                    "outros": outros, "exclusivo": not outros}
     size_com = item["size"] + (rt["size"] if rt and not outros else 0)
+    data_dirs = _pastas_dados_app("flatpak", ident)
+    data_size = sum(d["size"] for d in data_dirs) if data_dirs else item.get("data_size", 0)
     return {"ok": True, "pkgs": [ident], "size": size_com,
             "app": {"name": ident, "display": item["name"], "size": item["size"],
                     "version": item.get("version", ""), "papel": "aplicativo"},
             "items": [{"name": ident, "display": item["name"], "size": item["size"],
                        "papel": "aplicativo"}],
-            "runtime": runtime, "data_size": item.get("data_size", 0),
+            "runtime": runtime, "data_size": data_size, "data_dirs": data_dirs,
             "size_so_app": item["size"], "size_com_deps": size_com}
 
 
@@ -3021,6 +3071,7 @@ def alternar_protecao_app(corpo):
 def desinstalar_app(corpo):
     tipo, ident = corpo.get("kind", ""), corpo.get("id", "")
     com_deps = corpo.get("com_deps", True) is not False
+    remover_dados = bool(corpo.get("remove_data"))
     if tipo == "pacman":
         pre = pre_desinstalar_pacman(ident)
         if not pre["ok"]:
@@ -3075,6 +3126,25 @@ def desinstalar_app(corpo):
             liberado += pre["runtime"]["size"]
     else:
         raise RuntimeError("Tipo inválido.")
+    if remover_dados and tipo in ("flatpak", "pacman"):
+        pastas = _pastas_dados_app(tipo, ident)
+        if DRY:
+            liberado += sum(d["size"] for d in pastas)
+        else:
+            movidos, total_d = [], 0
+            for d in pastas:
+                try:
+                    dest, inf, tam = mover_limpeza_para_lixeira(d["path"])
+                    movidos.append((d["path"], dest, inf, tam, "", None))
+                    total_d += int(tam)
+                except (RuntimeError, OSError):
+                    pass
+            if movidos:
+                _historico_lixeira_add_muitos(movidos)
+                registrar_limpeza("limpeza", f"Dados/runners de {ident} (para a lixeira)", total_d,
+                                  itens=[{"id": _trash_id(inf), "orig": o, "trash": str(d), "size": int(t)}
+                                         for o, d, inf, t, _s, _g in movidos])
+                liberado += total_d
     if not DRY:
         APPS_CACHE["data"] = None  # a lista é recarregada na próxima consulta
         USO["estado"] = "idle"
@@ -11437,7 +11507,8 @@ function unModal(){
   const mantidas=r.kind==="flatpak"?(u.runtime&&!u.runtime.exclusivo?[Object.assign({},u.runtime,{motivo:"Usado também por "+(u.runtime.outros||[]).join(", ")})]:[]):(u.deps_mantidas||[]);
   const sizeCom=u.size_com_deps!=null?u.size_com_deps:(u.size||r.size||0);
   const sizeSo=u.size_so_app!=null?u.size_so_app:(r.size||0);
-  const chosenSize=choice==="com"?sizeCom:sizeSo;
+  const dataAdd=(u.removeData&&u.data_size>0)?u.data_size:0;
+  const chosenSize=(choice==="com"?sizeCom:sizeSo)+dataAdd;
   const sai=choice==="com"?(u.items&&u.items.length?u.items:[{name:r.id,display:r.title,size:r.size}]):[{name:r.id,display:r.title,size:sizeSo,motivo:"Só o aplicativo"}];
   if(u.state==="loading"){
     h=`<div class="un-wrap">${unHead(r,"Verificando dependências…","un-run-ic")}<div class="mut">Conferindo o que sai junto, o que é compartilhado e o que deve ficar.</div><div class="un-skel" style="width:82%"></div><div class="un-skel" style="width:64%"></div><div class="un-skel" style="width:73%"></div><div class="un-bar"><i></i></div></div>`;
@@ -11478,7 +11549,8 @@ function unModal(){
       +`</div>`
       +`<details class="un-sec" open><summary>Sai junto <span>${num(sai.length)} · ${fmt(chosenSize)}</span></summary>${unList(sai,"Nada sai junto.")}</details>`
       +`<details class="un-sec"${mantidas.length&&mantidas.length<=8?" open":""}><summary>Fica no sistema <span>${num(mantidas.length)} dependências compartilhadas</span></summary>${unList(mantidas,"Nenhuma dependência compartilhada.")}</details>`
-      +`<div class="tip mt10">${r.kind==="flatpak"?`Os dados pessoais em <code>~/.var/app</code>${u.data_size?` (${fmt(u.data_size)})`:""} continuam guardados.`:"Suas configurações na pasta pessoal não são apagadas."} A lista do que sair fica salva para reinstalar depois. Pode ser solicitada sua senha.</div>`
+      +(u.data_size>0?`<label class="chk mt12" style="padding:10px 12px;border-radius:10px;border:1px solid ${u.removeData?"var(--accb)":"var(--line)"};background:${u.removeData?"color-mix(in srgb,var(--acc) 9%,var(--card2))":"var(--card2)"};align-items:flex-start"><input type="checkbox" data-a="unremdata" ${u.removeData?"checked":""}><span><b>Remover também dados, caches e runners deste aplicativo (${fmt(u.data_size)})</b><div class="mut small" style="margin-top:3px">${(u.data_dirs||[]).length?(u.data_dirs.map(d=>`<code>${esc(prettyPath(d.path))}</code>`).join(" · ")):`<code>~/.var/app/${esc(r.id)}</code>`} · <b>Vai para a Lixeira</b> (dá para restaurar depois se precisar).</div></span></label>`:"")
+      +`<div class="tip mt10">${u.data_size>0&&u.removeData?"Os dados e runners marcados acima serão movidos para a <b>Lixeira</b> junto com a desinstalação. ":r.kind==="flatpak"?`Os dados pessoais em <code>~/.var/app</code>${u.data_size?` (${fmt(u.data_size)})`:""} continuam guardados. `:"Suas configurações na pasta pessoal não são apagadas. "}A lista do que sair fica salva para reinstalar depois.${r.kind==="pacman"?" Pode ser solicitada sua senha.":""}</div>`
       +`<div class="warnbox mt10"><b>Atenção:</b> o programa deixará de funcionar. Confira a lista acima antes de continuar.</div>`
       +`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmuninstall">Desinstalar · ${fmt(chosenSize)}</button></div></div>`;
   }
@@ -11521,7 +11593,7 @@ async function runUninstall(){
   const u=S.un;if(!u||u.state!=="ready")return;const r=u.r;
   if(r.kind==="pacman"&&!(await pedirSenha())){unModal();return}
   S.un=Object.assign({},u,{state:"running"});unModal();
-  try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",extras:u.extras||[],com_deps:(u.choice||"com")==="com"});
+  try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",extras:u.extras||[],com_deps:(u.choice||"com")==="com",remove_data:!!u.removeData});
     S.un=x.ok?Object.assign({},u,{state:"done",freed:x.freed}):Object.assign({},u,{state:"error",error:x.error});
   }catch(e){S.un=Object.assign({},u,{state:"error",error:String(e)})}
   unModal();
@@ -13115,6 +13187,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="uninstall"){const r=S.rows[+v];if(!r||r.lock)return;startUninstall(r)}
   else if(a==="unextra"){const u=S.un,i=u&&u.items&&u.items[+v];if(!i||!i.opcional)return;const x=new Set(u.extras||[]);x.has(i.path)?x.delete(i.path):x.add(i.path);u.extras=[...x];unModal()}
   else if(a==="unchoice"){if(S.un&&S.un.state==="ready"){S.un.choice=v==="so"?"so":"com";unModal()}}
+  else if(a==="unremdata"){if(S.un&&S.un.state==="ready"){S.un.removeData=!S.un.removeData;unModal()}}
   else if(a==="confirmuninstall"){runUninstall()}
   else if(a==="unclose"){closeManual(false)}
   else if(a==="unforceclose"){closeManual(true)}
