@@ -10897,11 +10897,7 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 .deps-head{display:flex;gap:12px;align-items:center}.deps-head img{width:34px;height:34px;border-radius:9px}
 .deps-head h4{font-size:20px;margin:0;letter-spacing:-.4px}.deps-head .mut{margin-top:2px;font-size:13px}
 .deps-scene{display:grid;grid-template-columns:minmax(0,1fr) 248px;gap:18px;margin-top:16px;align-items:stretch}
-.deps-stage{position:relative;min-height:510px;border:1px solid var(--line2);border-radius:22px;overflow:hidden;background:radial-gradient(55% 55% at 50% 48%,rgba(10,132,255,.16),transparent 68%),radial-gradient(35% 35% at 50% 48%,rgba(48,209,88,.10),transparent 70%),linear-gradient(180deg,#101116,#08090b);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),var(--sh);perspective:960px}
-.deps-3d{position:absolute;left:50%;top:48%;width:0;height:0;transform-style:preserve-3d;transform:rotateX(56deg)}
-.deps-ring-track{position:absolute;left:50%;top:50%;border-radius:50%;transform:translate(-50%,-50%);border:1.5px dashed rgba(160,190,230,.28);pointer-events:none}
-.deps-ring-track.in{width:296px;height:296px}
-.deps-ring-track.out{width:464px;height:464px;border-color:rgba(45,212,191,.24)}
+.deps-stage{position:relative;min-height:500px;border:1px solid var(--line2);border-radius:22px;overflow:hidden;background:radial-gradient(58% 58% at 50% 48%,rgba(10,132,255,.16),transparent 68%),radial-gradient(36% 36% at 50% 48%,rgba(48,209,88,.10),transparent 70%),linear-gradient(180deg,#101116,#08090b);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),var(--sh)}
 .deps-stage:before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.20) .7px,transparent .8px),radial-gradient(rgba(140,190,255,.16) .6px,transparent .7px);background-size:83px 71px,127px 109px;background-position:12px 20px,44px 8px;opacity:.5}
 .deps-map{position:absolute;inset:0;width:100%;height:100%}
 .deps-orbit{fill:none;stroke:rgba(160,190,230,.22);stroke-width:1;stroke-dasharray:2 6;vector-effect:non-scaling-stroke}
@@ -10911,30 +10907,20 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 @keyframes depsLink{from{opacity:0}to{opacity:1}}
 .deps-sweep{position:absolute;left:50%;top:48%;width:78%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:conic-gradient(from 0deg,rgba(76,180,255,.20),rgba(76,180,255,.05) 42deg,transparent 78deg);filter:blur(.2px);animation:depsSweep 2.8s cubic-bezier(.3,.7,.3,1) both;pointer-events:none}
 @keyframes depsSweep{from{transform:translate(-50%,-50%) rotate(-95deg);opacity:0}18%{opacity:1}to{transform:translate(-50%,-50%) rotate(265deg);opacity:0}}
-.deps-core{position:absolute;left:0;top:0;transform:translate(-50%,-50%) rotateX(-56deg);width:128px;height:128px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(circle at 35% 25%,rgba(255,255,255,.15),transparent 42%),linear-gradient(180deg,#1b1d24,#0d0e12);border:1px solid rgba(140,190,255,.38);box-shadow:0 0 0 10px rgba(10,132,255,.06),0 0 44px rgba(10,132,255,.32),inset 0 1px 0 rgba(255,255,255,.14);transform-style:preserve-3d}
+.deps-core{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);width:128px;height:128px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.22),rgba(90,160,255,.14) 38%,rgba(19,22,30,.98) 72%,#0a0c10 100%);border:1px solid rgba(140,190,255,.42);box-shadow:0 0 0 10px rgba(10,132,255,.06),0 14px 44px rgba(10,132,255,.34),inset -8px -10px 20px rgba(0,0,0,.55),inset 4px 4px 12px rgba(255,255,255,.14);z-index:3}
 .deps-core img{width:46px;height:46px;border-radius:12px;filter:drop-shadow(0 5px 10px rgba(0,0,0,.45))}
 .deps-core b{font-size:21px;display:flex;align-items:baseline;gap:1px;line-height:1;margin-top:5px;letter-spacing:-.5px}.deps-core>b span{font-size:21px;color:var(--fg);text-transform:none;letter-spacing:-.5px;margin:0}.deps-core>span{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.8px;margin-top:3px}
 .deps-core:after{content:"";position:absolute;inset:-17px;border-radius:50%;border:1px solid rgba(76,180,255,.20);animation:depsHalo 2.4s ease-out both}
 @keyframes depsHalo{from{transform:scale(.82);opacity:.9}to{transform:scale(1.18);opacity:0}}
-.deps-node{position:absolute;z-index:4;width:58px;min-width:58px;max-width:58px;height:58px;min-height:58px;padding:0;box-sizing:border-box;transform:translate(-50%,-50%);border-radius:50%;border:1px solid var(--line2);background:radial-gradient(circle at 32% 28%,rgba(140,190,255,.16),transparent 52%),linear-gradient(180deg,rgba(38,40,48,.96),rgba(17,18,23,.96));color:#c9d4e6;display:grid;place-items:center;cursor:pointer;box-shadow:0 10px 24px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.10);transition:transform .22s cubic-bezier(.2,1.4,.3,1),border-color .2s,color .2s,box-shadow .2s;animation:depsNode .55s cubic-bezier(.2,1.35,.3,1) both;animation-delay:var(--d)}
-.deps-node svg{width:28px;height:28px;overflow:visible}
+.deps-node{position:absolute;z-index:4;width:58px;min-width:58px;max-width:58px;height:58px;min-height:58px;padding:0;box-sizing:border-box;transform:translate(-50%,-50%);border-radius:50%;border:1px solid rgba(160,200,255,.28);background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.28),rgba(120,180,255,.12) 34%,rgba(22,25,34,.96) 72%,#090b10 100%);color:#d6e4f8;display:grid;place-items:center;cursor:pointer;box-shadow:0 12px 26px rgba(0,0,0,.52),inset -6px -8px 14px rgba(0,0,0,.58),inset 3px 3px 8px rgba(255,255,255,.16);transition:border-color .2s,color .2s,box-shadow .2s;will-change:left,top,transform}
+.deps-node svg{width:27px;height:27px;overflow:visible;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))}
 .deps-node small{position:absolute;left:50%;top:calc(100% + 5px);transform:translateX(-50%);white-space:nowrap;font-size:10px;color:var(--mut);letter-spacing:.1px;text-shadow:0 2px 6px #000}
-.deps-node:hover,.deps-node:focus-visible{transform:translate(-50%,-50%) scale(1.13);border-color:rgba(140,190,255,.65);color:#fff;outline:none;z-index:6}
-.deps-node.sel{border-color:var(--acc);color:#fff;box-shadow:0 0 0 4px rgba(10,132,255,.18),0 12px 28px rgba(0,0,0,.45)}
-.deps-node.ok{color:#b9f4c7}.deps-node.miss{color:#ffb4ae;border-color:rgba(255,90,80,.55);background:radial-gradient(circle at 32% 28%,rgba(255,120,110,.20),transparent 52%),linear-gradient(180deg,rgba(74,27,27,.96),rgba(28,15,17,.96))}
-.deps-node i{position:absolute;right:1px;top:1px;width:12px;height:12px;border-radius:50%;border:2.5px solid #0b0c0f;background:var(--ok);box-shadow:0 0 12px rgba(48,209,88,.8)}
-.deps-node.miss i{background:var(--err);box-shadow:0 0 12px rgba(255,69,58,.85);animation:depsBlink 1.5s ease-in-out infinite}
-.deps-ring{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d;pointer-events:none}
-.deps-ring .deps-node{pointer-events:auto;transform-style:preserve-3d;animation:none}
-.deps-ring-in{animation:depsOrbCW 72s linear infinite}
-.deps-ring-out{animation:depsOrbCCW 108s linear infinite}
-.deps-ring-in .deps-node-spin{display:grid;place-items:center;width:100%;height:100%;transform-style:preserve-3d;animation:depsNodeIn 72s linear infinite}
-.deps-ring-out .deps-node-spin{display:grid;place-items:center;width:100%;height:100%;transform-style:preserve-3d;animation:depsNodeOut 108s linear infinite}
-.deps-stage:hover .deps-ring,.deps-stage:hover .deps-node-spin{animation-play-state:paused}
-@keyframes depsOrbCW{from{transform:rotateZ(0deg)}to{transform:rotateZ(360deg)}}
-@keyframes depsOrbCCW{from{transform:rotateZ(0deg)}to{transform:rotateZ(-360deg)}}
-@keyframes depsNodeIn{from{transform:rotateZ(0deg) rotateX(-56deg)}to{transform:rotateZ(-360deg) rotateX(-56deg)}}
-@keyframes depsNodeOut{from{transform:rotateZ(0deg) rotateX(-56deg)}to{transform:rotateZ(360deg) rotateX(-56deg)}}
+.deps-node:hover,.deps-node:focus-visible{border-color:rgba(140,190,255,.8);color:#fff;outline:none;z-index:8!important;box-shadow:0 0 0 4px rgba(76,141,255,.22),0 14px 30px rgba(0,0,0,.6),inset -6px -8px 14px rgba(0,0,0,.55),inset 3px 3px 8px rgba(255,255,255,.22)}
+.deps-node.sel{border-color:var(--acc);color:#fff;box-shadow:0 0 0 4px rgba(10,132,255,.24),0 14px 30px rgba(0,0,0,.58),inset -6px -8px 14px rgba(0,0,0,.55),inset 3px 3px 8px rgba(255,255,255,.22)}
+.deps-node.ok{color:#c4f7d0;border-color:rgba(80,220,130,.32)}
+.deps-node.miss{color:#ffc2bc;border-color:rgba(255,95,85,.62);background:radial-gradient(circle at 30% 24%,rgba(255,190,180,.28),rgba(255,90,80,.18) 36%,rgba(54,20,22,.96) 72%,#1a090b 100%)}
+.deps-node i{position:absolute;right:1px;top:1px;width:12px;height:12px;border-radius:50%;border:2.5px solid #0b0c0f;background:var(--ok);box-shadow:0 0 12px rgba(48,209,88,.85)}
+.deps-node.miss i{background:var(--err);box-shadow:0 0 12px rgba(255,69,58,.9);animation:depsBlink 1.5s ease-in-out infinite}
 @keyframes depsBlink{50%{transform:scale(1.28)}}
 @keyframes depsNode{from{opacity:0;transform:translate(-50%,-50%) scale(.35) rotate(-12deg);filter:grayscale(1)}60%{filter:none}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 .deps-legend{position:absolute;left:16px;bottom:13px;z-index:5;color:var(--faint);font-size:11px;display:flex;gap:14px}.deps-legend b{color:var(--mut);font-weight:550}
@@ -12989,6 +12975,7 @@ function renderSettings(){syncSide();
   const check=()=>{const dirty=snap()!==base;if(bar)bar.hidden=!dirty;if(btn)btn.disabled=!dirty;if(st)st.textContent=dirty?"Alterações não salvas":"Tudo salvo"};
   ["dayscfg","protcfg","exclcfg"].forEach(id=>{const e=document.getElementById(id);if(e){e.addEventListener("input",check);e.addEventListener("change",check)}});
   check();
+  depsStartOrbit3D(document);
 }
 const SYS_CACHE_KEYS=new Set(["thumbs","npm","nvcache","steamshader","cargo","gradle","go","pacman"]);
 const SYS_TEMP_KEYS=new Set(["tmp","journal","coredump"]);
@@ -13677,25 +13664,62 @@ function depsSceneHtml(d0){
   const d=depsView(d0);
   if(!d||!d.itens)return `<div class="mut" style="margin-top:16px">Não foi possível verificar agora.</div>`;
   const ess=d.itens.filter(i=>!i.opcional),opc=d.itens.filter(i=>i.opcional),sel=depsSelected(d);
-  const mkBtns=(arr,rPx,off,baseIdx)=>arr.map((i,x)=>{
-    const a=(off+x*360/Math.max(arr.length,1))*Math.PI/180;
-    const dx=Math.round(rPx*Math.cos(a)),dy=Math.round(rPx*Math.sin(a));
-    return `<button type="button" class="deps-node ${i.ok?"ok":"miss"} ${sel&&sel.id===i.id?"sel":""}" data-depsnode="${esc(i.id)}" title="${esc(i.titulo)}" aria-label="${esc(i.titulo)}: ${i.ok?"Pronto":"Falta"}" style="left:${dx}px;top:${dy}px;--d:${250+(baseIdx+x)*110}ms"><span class="deps-node-spin">${depsSymbol(i.id)}<i></i></span></button>`;
+  const mkBtns=(arr,ring,off)=>arr.map((i,x)=>{
+    const ang=(off+x*360/Math.max(arr.length,1))*Math.PI/180;
+    const rx=ring===0?29:43,ry=ring===0?20:33;
+    const xPct=(50+rx*Math.cos(ang)).toFixed(2),yPct=(48+ry*Math.sin(ang)).toFixed(2);
+    return `<button type="button" class="deps-node ${i.ok?"ok":"miss"} ${sel&&sel.id===i.id?"sel":""}" data-depsnode="${esc(i.id)}" data-ring="${ring}" data-ang="${ang.toFixed(4)}" title="${esc(i.titulo)}" aria-label="${esc(i.titulo)}: ${i.ok?"Pronto":"Falta"}" style="left:${xPct}%;top:${yPct}%">${depsSymbol(i.id)}<i></i></button>`;
   }).join("");
   const prontos=d.itens.filter(i=>i.ok).length;
-  return `<div class="deps-scene"><div class="deps-stage" role="group" aria-label="Verificando as peças do sistema">
+  return `<div class="deps-scene"><div class="deps-stage" data-depsstage role="group" aria-label="Verificando as peças do sistema">
+    <svg class="deps-map" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><ellipse class="deps-orbit" cx="50" cy="48" rx="29" ry="20"/><ellipse class="deps-orbit outer" cx="50" cy="48" rx="43" ry="33"/></svg>
     <div class="deps-sweep"></div>
-    <div class="deps-3d">
-      <div class="deps-ring-track in" aria-hidden="true"></div>
-      <div class="deps-ring-track out" aria-hidden="true"></div>
-      <div class="deps-core"><img src="/logo.svg" alt=""><b><span data-depscount>${prontos}</span>/${d.itens.length}</b><span>prontos</span></div>
-      <div class="deps-ring deps-ring-in">${mkBtns(ess,148,-90,0)}</div>
-      <div class="deps-ring deps-ring-out">${mkBtns(opc,232,-67.5,ess.length)}</div>
-    </div>
+    <div class="deps-core"><img src="/logo.svg" alt=""><b><span data-depscount>${prontos}</span>/${d.itens.length}</b><span>prontos</span></div>
+    ${mkBtns(ess,0,-90)}${mkBtns(opc,1,-67.5)}
     <div class="deps-legend"><span><b>Anel interno</b> Essencial</span><span><b>anel externo</b> Opcional</span></div></div>
     <aside class="deps-panel ${sel&&!sel.ok?"miss":""}" data-depspanel>${sel?depsPanelHtml(sel):""}</aside></div>`;
 }
+let _depsRaf=null;
+function depsStartOrbit3D(root){
+  if(_depsRaf){cancelAnimationFrame(_depsRaf);_depsRaf=null}
+  const stage=(root||document).querySelector("[data-depsstage]");
+  if(!stage)return;
+  const nodes=[...stage.querySelectorAll("[data-depsnode]")];
+  if(!nodes.length)return;
+  const reduced=window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches;
+  let paused=false,lastT=performance.now(),phaseIn=0,phaseOut=0;
+  stage.addEventListener("mouseenter",()=>{paused=true});
+  stage.addEventListener("mouseleave",()=>{paused=false;lastT=performance.now()});
+  const layout=(now)=>{
+    if(!document.body.contains(stage)){_depsRaf=null;return}
+    const dt=Math.min(0.1,(now-lastT)/1000);lastT=now;
+    if(!paused&&!reduced){phaseIn+=dt*0.14;phaseOut-=dt*0.09}
+    const w=stage.clientWidth||600,h=stage.clientHeight||500;
+    const cx=w*0.5,cy=h*0.48;
+    const rxIn=Math.min(w*0.29,245),ryIn=Math.min(h*0.20,98);
+    const rxOut=Math.min(w*0.43,365),ryOut=Math.min(h*0.33,162);
+    const eIn=stage.querySelector(".deps-orbit:not(.outer)"),eOut=stage.querySelector(".deps-orbit.outer");
+    if(eIn){eIn.setAttribute("rx",(rxIn/w*100).toFixed(2));eIn.setAttribute("ry",(ryIn/h*100).toFixed(2))}
+    if(eOut){eOut.setAttribute("rx",(rxOut/w*100).toFixed(2));eOut.setAttribute("ry",(ryOut/h*100).toFixed(2))}
+    for(const el of nodes){
+      const ring=+el.dataset.ring,base=parseFloat(el.dataset.ang)||0;
+      const a=base+(ring===0?phaseIn:phaseOut);
+      const rx=ring===0?rxIn:rxOut,ry=ring===0?ryIn:ryOut;
+      const x=cx+rx*Math.cos(a),y=cy+ry*Math.sin(a);
+      const depth=Math.sin(a),k=(depth+1)/2;
+      const sc=0.80+0.30*k,br=0.74+0.30*k;
+      el.style.left=x.toFixed(1)+"px";
+      el.style.top=y.toFixed(1)+"px";
+      el.style.transform=`translate(-50%,-50%) scale(${sc.toFixed(3)})`;
+      el.style.filter=`brightness(${br.toFixed(2)})`;
+      el.style.zIndex=depth>=0?"5":"2";
+    }
+    if(!reduced)_depsRaf=requestAnimationFrame(layout);
+  };
+  _depsRaf=requestAnimationFrame(layout);
+}
 function depsAnimate(root){
+  depsStartOrbit3D(root);
   const scope=root||document,el=scope.querySelector("[data-depscount]");if(!el||!S.deps)return;
   const d=depsView(S.deps),total=d.itens.filter(i=>i.ok).length;
   el.textContent=total;
@@ -13968,15 +13992,15 @@ document.addEventListener("click",async ev=>{
   else if(a==="phdupnew"){phoneDupSelect(false)}
   else if(a==="phjunkall"){const lj=(S.phone.scanRes&&S.phone.scanRes.lixo)||[];const on=lj.length>0&&lj.every(x=>S.phone.scanSel.has(x.path));lj.forEach(x=>{if(on)S.phone.scanSel.delete(x.path);else{S.phone.scanSel.add(x.path);S.phone.scanSz[x.path]=x.size}});renderPhone()}
   else if(a==="phmovetrash"){const n=S.phone.scanSel.size;const tot=[...S.phone.scanSel].reduce((a,p)=>a+(S.phone.scanSz[p]||0),0);modal(`<h4>Mover para a lixeira do celular?</h4><div class="mut"><b>${n}</b> arquivo(s) (${fmt(tot)}) serão movidos para a lixeira restaurável do celular. Você poderá restaurá-los depois na aba <b>Lixeira do celular</b>.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn pri" data-a="phconfirmmove">Mover para lixeira</button></div>`)}
-  else if(a==="phconfirmmove"){modal("");await phoneSyncStatusBeforeAction();const paths=[...S.phone.scanSel];const r=await post("/api/phone/trash/move",{serial:S.phone.serial,paths});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: ${r.moved} arquivo(s) iriam para a lixeira.`:`${r.moved} arquivo(s) movidos para a lixeira do celular.`):(r.error||"Erro ao mover.");if(r.ok&&!r.dry)phonePruneMovedPaths(paths);S.phone.scanSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
+  else if(a==="phconfirmmove"){const ser=S.phone.serial;const paths=[...S.phone.scanSel];modal(`<h4>Movendo para a lixeira…</h4><div class="mut"><span class="spin"></span> Aguarde enquanto os arquivos são movidos no celular.</div>`);await phoneSyncStatusBeforeAction();const useSer=S.phone.serial||ser;const r=await post("/api/phone/trash/move",{serial:useSer,paths});modal("");S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: ${r.moved} arquivo(s) iriam para a lixeira.`:`${r.moved} arquivo(s) movidos para a lixeira do celular.`):(r.error||"Erro ao mover.");if(r.ok&&!r.dry)phonePruneMovedPaths(paths);S.phone.scanSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
   else if(a==="phtrashpick"){if(S.phone.trashSel.has(v))S.phone.trashSel.delete(v);else S.phone.trashSel.add(v);renderPhone()}
   else if(a==="phtrashall"){const its=(S.phone.trash&&S.phone.trash.items)||[];const on=its.length>0&&its.every(i=>S.phone.trashSel.has(i.id));its.forEach(i=>{if(on)S.phone.trashSel.delete(i.id);else S.phone.trashSel.add(i.id)});renderPhone()}
   else if(a==="phtrashrestore"){const ids=[...S.phone.trashSel];modal(`<h4>Restaurar itens da lixeira?</h4><div class="mut"><b>${ids.length}</b> item(ns) serão devolvidos às pastas originais no celular.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn pri" data-a="phconfirmrestore">Restaurar</button></div>`)}
-  else if(a==="phconfirmrestore"){modal("");await phoneSyncStatusBeforeAction();const r=await post("/api/phone/trash/restore",{serial:S.phone.serial,ids:[...S.phone.trashSel]});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: ${r.restored} item(ns) seriam restaurados.`:`${r.restored} item(ns) restaurados.`):(r.error||"Erro ao restaurar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
+  else if(a==="phconfirmrestore"){const ser=S.phone.serial;const ids=[...S.phone.trashSel];modal(`<h4>Restaurando itens…</h4><div class="mut"><span class="spin"></span> Devolvendo arquivos às pastas originais no celular.</div>`);await phoneSyncStatusBeforeAction();const useSer=S.phone.serial||ser;const r=await post("/api/phone/trash/restore",{serial:useSer,ids});modal("");S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: ${r.restored} item(ns) seriam restaurados.`:`${r.restored} item(ns) restaurados.`):(r.error||"Erro ao restaurar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
   else if(a==="phtrashemptysel"){const ids=[...S.phone.trashSel];modal(`<h4>Apagar selecionados de vez?</h4><div class="mut"><b>${ids.length}</b> item(ns) da lixeira do celular serão apagados permanentemente, sem volta.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="phconfirmemptysel">Esvaziar selecionados</button></div>`)}
-  else if(a==="phconfirmemptysel"){modal("");await phoneSyncStatusBeforeAction();const r=await post("/api/phone/trash/empty",{serial:S.phone.serial,ids:[...S.phone.trashSel]});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Esvaziado · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao esvaziar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
+  else if(a==="phconfirmemptysel"){const ser=S.phone.serial;const ids=[...S.phone.trashSel];modal(`<h4>Esvaziando selecionados…</h4><div class="mut"><span class="spin"></span> Apagando arquivos selecionados na lixeira do celular.</div>`);await phoneSyncStatusBeforeAction();const useSer=S.phone.serial||ser;const r=await post("/api/phone/trash/empty",{serial:useSer,ids});modal("");S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Esvaziado · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao esvaziar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
   else if(a==="phtrashemptyall"){const tr=S.phone.trash||{count:0,total:0};modal(`<h4>Esvaziar toda a lixeira do celular?</h4><div class="mut">Todos os <b>${tr.count||0}</b> item(ns) (${fmt(tr.total||0)}) serão apagados permanentemente, sem volta.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="phconfirmemptyall">Esvaziar tudo</button></div>`)}
-  else if(a==="phconfirmemptyall"){modal("");await phoneSyncStatusBeforeAction();const r=await post("/api/phone/trash/empty",{serial:S.phone.serial});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Lixeira do celular esvaziada · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao esvaziar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
+  else if(a==="phconfirmemptyall"){const ser=S.phone.serial;modal(`<h4>Esvaziando toda a lixeira…</h4><div class="mut"><span class="spin"></span> Removendo todos os itens da lixeira do celular.</div>`);await phoneSyncStatusBeforeAction();const useSer=S.phone.serial||ser;const r=await post("/api/phone/trash/empty",{serial:useSer});modal("");S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Lixeira do celular esvaziada · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao esvaziar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
   else if(a==="hdsel"){S.hd.dev=v;S.hd.follow=false;S.hd.err="";S.hd.savedMode="";S.hd.smartHist=null;S.hd.smartMsg="";S.hd.moreOpen=false;S.hd.st={state:"idle"};renderHd();hdPoll();hdLoadHealth(v,false);smartHist(true)}
   else if(a==="hddetails"){S.hd.showDetails=!S.hd.showDetails;renderHd()}
   else if(a==="hdmore"){S.hd.moreOpen=!S.hd.moreOpen;renderHd()}
