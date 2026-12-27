@@ -467,7 +467,7 @@ def _detectar_perfil(pasta, max_depth=3):
                 return True
             if prof < max_depth:
                 try:
-                    if e.is_dir(follow_symlinks=False):
+                    if e.is_dir() and not e.is_symlink():
                         fila.append((e.path, prof + 1))
                 except OSError:
                     pass
@@ -837,7 +837,7 @@ class ArquivosCat(Cat):
                 if stat.S_ISSOCK(st.st_mode) or stat.S_ISFIFO(st.st_mode):
                     continue
                 if any(ex.startswith(caminho.rstrip("/") + "/") for ex in self._excl_todas()):
-                    if e.is_dir(follow_symlinks=False):
+                    if e.is_dir() and not e.is_symlink():
                         mover_conteudo(caminho)
                     continue
                 mover(caminho)
@@ -4792,7 +4792,7 @@ def _contar(raiz, ctx):
             with os.scandir(d) as it:
                 for e in it:
                     try:
-                        if e.is_dir(follow_symlinks=False):
+                        if e.is_dir() and not e.is_symlink():
                             if e.path not in ctx.excl and e.name != ".snapshots":
                                 pilha.append(e.path)
                             continue
@@ -6071,7 +6071,7 @@ def esvaziar_lixeira(ids=None, confirmacao=None):
                 total += _tamanho_lixeira(e)
                 if DRY:
                     continue
-                if e.is_dir(follow_symlinks=False):
+                if e.is_dir() and not e.is_symlink():
                     shutil.rmtree(e)
                 else:
                     e.unlink()
@@ -7529,7 +7529,7 @@ class H(BaseHTTPRequestHandler):
                     try:
                         for e in os.scandir(PASTAS[key]["path"]):
                             try:
-                                if e.is_dir(follow_symlinks=False):
+                                if e.is_dir() and not e.is_symlink():
                                     det.append((e.name + "/", tamanho_dir(e.path)))
                                 else:
                                     det.append((e.name, e.stat(follow_symlinks=False).st_blocks * 512))
