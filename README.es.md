@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Versión" src="https://img.shields.io/badge/versión-1.2.0-blue.svg"></a>
+  <a href="https://github.com/mateusgg14/linux-clean-space/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mateusgg14/linux-clean-space/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Release" src="https://img.shields.io/github/v/release/mateusgg14/linux-clean-space?label=release&color=blue"></a>
   <a href="LICENSE"><img alt="Licencia" src="https://img.shields.io/badge/licencia-MIT-green.svg"></a>
   <img alt="Plataforma" src="https://img.shields.io/badge/plataforma-Linux-orange.svg">
   <img alt="Hecho con IA" src="https://img.shields.io/badge/hecho%20con-IA-purple.svg">
@@ -91,13 +92,16 @@ Define el límite de «sin uso» para las aplicaciones (30, 60, 90, 180 o 365 d�
 
 ## Seguridad por defecto
 
-- **Nada personal se borra automáticamente.** Las cachés y los temporales son recreables; los documentos, las fotos, la configuración y los archivos del sistema quedan fuera de las categorías de limpieza.
-- **Las categorías de riesgo quedan separadas.** Los paquetes huérfanos y los runtimes Flatpak sin uso exigen selección explícita y revisión.
-- **Los paquetes esenciales están protegidos.** La desinstalación rechaza el kernel, systemd, pacman, los controladores NVIDIA, Plasma, GRUB y otros componentes críticos.
-- **Toda limpieza pide confirmación.** La app muestra la lista y el espacio estimado antes de actuar.
-- **Servidor local con token.** La interfaz HTTP escucha solo en `127.0.0.1`, exige un token por sesión y valida `Host` y `Origin`.
-- **Datos privados del usuario.** La configuración y los historiales están en `~/.local/share/linux-clean-space` con permiso `0700`; los archivos internos usan `0600`.
-- **Sin telemetría.** La aplicación no hace peticiones a servicios externos.
+- **Nada personal se borra automáticamente.** Las cachés y los temporales son recreables; los documentos, las fotos, la configuración y los archivos del sistema quedan fuera de la limpieza.
+- **Confirmación e informe previo.** Cada limpieza muestra la lista, el destino (*Papelera* o *Definitivo*), el espacio estimado y permite exportar un informe `.md` antes de actuar.
+- **Papelera restaurable (PC y teléfono).** Los archivos del usuario van a la papelera (con deshacer por lote en el historial y `.nomedia` en la papelera del teléfono) y se restauran en un clic.
+- **Modo simulación al mismo nivel que limpiar.** El botón **Simular** aparece junto a **Limpiar ahora** (y en la confirmación), y abrir con `--dry-run` muestra un aviso amarillo permanente en todas las pantallas sin borrar nada.
+- **Categorías de riesgo separadas y paquetes esenciales protegidos.** Los paquetes huérfanos y runtimes sin uso exigen revisión; kernel, systemd, pacman, controladores NVIDIA, Plasma y GRUB están bloqueados.
+- **Auditoría local y actualizaciones verificadas.** Registro local consultable/exportable y verificación **SHA-256** antes de aplicar actualizaciones del AppImage.
+- **Probado automáticamente.** Más de **120 pruebas automatizadas** (`unittest`) cubren rutas de borrado, papelera, `--dry-run`, bloqueos de seguridad, API HTTP y navegación de la interfaz — siempre en un `HOME` aislado.
+- **Local y sin telemetría.** Servidor HTTP solo en `127.0.0.1` con token por sesión, validación de `Host`/`Origin` y permisos privados (`0700`/`0600`).
+
+![Modo simulación (--dry-run) en Linux Clean Space](assets/screenshots/es/dry-run.png)
 
 ## Instalación
 

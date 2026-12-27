@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Version" src="https://img.shields.io/badge/version-1.2.0-blue.svg"></a>
+  <a href="https://github.com/mateusgg14/linux-clean-space/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mateusgg14/linux-clean-space/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Release" src="https://img.shields.io/github/v/release/mateusgg14/linux-clean-space?label=release&color=blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Linux-orange.svg">
   <img alt="Made with AI" src="https://img.shields.io/badge/made%20with-AI-purple.svg">
@@ -91,13 +92,16 @@ Sets the "unused" threshold for applications (30, 60, 90, 180, or 365 days), ope
 
 ## Safety by default
 
-- **Nothing personal is deleted automatically.** Caches and temporary files are recreatable; documents, photos, settings, and system files stay out of the cleanup categories.
-- **Risky categories stay separate.** Orphan packages and unused Flatpak runtimes require explicit selection and review.
-- **Essential packages are protected.** Uninstalling refuses the kernel, systemd, pacman, NVIDIA drivers, Plasma, GRUB, and other critical components.
-- **Every cleanup asks for confirmation.** The app shows the list and the estimated space before acting.
-- **Local server with a token.** The HTTP interface listens only on `127.0.0.1`, requires a per-session token, and validates `Host` and `Origin`.
-- **Private user data.** Settings and history live in `~/.local/share/linux-clean-space` with `0700` permission; internal files use `0600`.
-- **No telemetry.** The application makes no requests to external services.
+- **Nothing personal is deleted automatically.** Caches and temporary files are recreatable; documents, photos, settings, and system files stay out of cleanup categories.
+- **Confirmation and pre-cleanup report.** Every cleanup shows the file list, destination (*Trash* or *Permanent*), estimated space, and lets you export a `.md` report before acting.
+- **Restorable trash (PC and phone).** User files move to trash (with batch undo in history and `.nomedia` on Android phone trash) and can be restored in one click.
+- **Simulation mode alongside clean.** The **Simulate** button sits right next to **Clean now** (and inside the confirmation modal), and launching with `--dry-run` shows a permanent yellow banner on every screen without deleting anything.
+- **Risky categories separated & essential packages protected.** Orphan packages and unused runtimes require explicit review; kernel, systemd, pacman, NVIDIA drivers, Plasma, and GRUB are blocked.
+- **Local audit log & verified updates.** Inspectable/exportable local history of what was cleaned and **SHA-256** verification before applying AppImage updates.
+- **Automatically tested.** Over **120 automated tests** (`unittest`) cover deletion paths, trash, `--dry-run`, protected packages/folders, HTTP API, and UI navigation — always in an isolated `HOME`.
+- **Local-only, zero telemetry.** HTTP server listens only on `127.0.0.1` with a per-session token, `Host`/`Origin` checks, and private permissions (`0700`/`0600`).
+
+![Simulation mode (--dry-run) in Linux Clean Space](assets/screenshots/en/dry-run.png)
 
 ## Installation
 

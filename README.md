@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Versão" src="https://img.shields.io/badge/versão-1.2.0-blue.svg"></a>
+  <a href="https://github.com/mateusgg14/linux-clean-space/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mateusgg14/linux-clean-space/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Release" src="https://img.shields.io/github/v/release/mateusgg14/linux-clean-space?label=release&color=blue"></a>
   <a href="LICENSE"><img alt="Licença" src="https://img.shields.io/badge/licença-MIT-green.svg"></a>
   <img alt="Plataforma" src="https://img.shields.io/badge/plataforma-Linux-orange.svg">
   <img alt="Feito com IA" src="https://img.shields.io/badge/feito%20com-IA-purple.svg">
@@ -92,12 +93,15 @@ Define o limite de “sem uso” para aplicativos (30, 60, 90, 180 ou 365 dias),
 ## Segurança por padrão
 
 - **Nada pessoal é apagado automaticamente.** Caches e temporários são recriáveis; documentos, fotos, configurações e arquivos do sistema ficam fora das categorias de limpeza.
-- **Categorias de risco ficam separadas.** Pacotes órfãos e runtimes Flatpak sem uso exigem seleção explícita e revisão.
-- **Pacotes essenciais são protegidos.** A desinstalação recusa kernel, systemd, pacman, drivers NVIDIA, Plasma, GRUB e outros componentes críticos.
-- **Toda limpeza pede confirmação.** O app mostra a lista e o espaço estimado antes de agir.
-- **Servidor local com token.** A interface HTTP escuta apenas em `127.0.0.1`, exige um token por sessão e valida `Host` e `Origin`.
-- **Dados privados do usuário.** Configurações e históricos ficam em `~/.local/share/linux-clean-space` com permissão `0700`; arquivos internos usam `0600`.
-- **Sem telemetria.** O aplicativo não faz requisições para serviços externos.
+- **Confirmação e relatório pré-limpeza.** Toda limpeza mostra a lista, o destino (*Lixeira* ou *Definitivo*), o espaço estimado e permite exportar um relatório `.md` antes de agir.
+- **Lixeira restaurável (PC e celular).** Arquivos do usuário vão para a lixeira (com desfazer por lote no histórico e `.nomedia` na lixeira do celular) e podem ser restaurados com um clique.
+- **Modo simulação no mesmo nível de limpar.** O botão **Simular** fica ao lado de **Limpar agora** (e no modal de confirmação), e abrir com `--dry-run` exibe um selo amarelo permanente em todas as telas sem apagar nada.
+- **Categorias de risco separadas e pacotes essenciais protegidos.** Pacotes órfãos e runtimes sem uso exigem revisão; kernel, systemd, pacman, drivers NVIDIA, Plasma e GRUB são bloqueados.
+- **Auditoria local e atualizações verificadas.** Registro local consultável/exportável do que foi limpo e verificação de **SHA-256** antes de aplicar atualizações do AppImage.
+- **Testado automaticamente.** Mais de **120 testes automatizados** (`unittest`) cobrem caminhos de exclusão, lixeira, `--dry-run`, bloqueio de pacotes/pastas protegidas, API HTTP e navegação da interface — sempre em `HOME` isolado.
+- **Local e sem telemetria.** Servidor HTTP apenas em `127.0.0.1` com token por sessão, validação de `Host`/`Origin` e permissões privadas (`0700`/`0600`).
+
+![Modo simulação (--dry-run) no Linux Clean Space](assets/screenshots/dry-run.png)
 
 ## Instalação
 
