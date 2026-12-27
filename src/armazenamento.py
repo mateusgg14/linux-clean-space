@@ -981,7 +981,7 @@ def montar_categorias():
     cats = [
         ArquivosCat("cache", "Cache de aplicativos",
                     "~/.cache (menos miniaturas). Pode incluir caches grandes de dev/navegador; expanda para escolher apps",
-                    [HOME / ".cache"], icon="folder", excl=[HOME / ".cache/thumbnails"], sub_sel=True),
+                    [HOME / ".cache"], icon="folder", excl=[HOME / ".cache/thumbnails", HOME / ".cache/spicetify"], sub_sel=True),
         ArquivosCat("thumbs", "Miniaturas", "Prévias de imagens e vídeos do gerenciador de arquivos",
                     [HOME / ".cache/thumbnails"], icon="image"),
         ArquivosCat("tmp", "Arquivos temporários (/tmp)", "Seus arquivos em /tmp parados há mais de 3 dias",
@@ -6575,6 +6575,10 @@ class H(BaseHTTPRequestHandler):
                 subprocess.Popen(["xdg-open", d], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self._send(200, {"ok": True})
             return self._send(200, {"ok": False})
+        if u.path == "/api/refresh-sizes":
+            with _TAM_LOCK:
+                _TAM_CACHE.clear()
+            return self._send(200, {"ok": True})
         if u.path == "/api/bg/scan-now":
             return self._send(200, executar_analise_segundo_plano(forcar=True))
         if u.path == "/api/bg/dismiss":
@@ -10007,7 +10011,7 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     const bt=sel?(part?"✓ Marcado em parte · tocar para tirar":"✓ Marcado · tocar para tirar"):"Marcar para limpar";
     return `<div class="bdet card b-${cl}"><div class="bdh"><span class="bdo">${svg(c.icon)}</span><div class="bdm"><div class="be">${sel?"Marcado para limpar":"Ainda não marcado"}${stt?" · ":""}${stt}</div><div class="bdt">${esc(fn(c))}<span class="bsz">${part?fmt(selSize(c.key))+" de "+fmt(sz):fmt(sz)}</span></div><div class="bdd">${esc(FRD[c.key]||c.desc||"")}</div></div></div>${k==="confira"?`<div class="bdw">Cuidado: isto pode afetar algo que você usa. Confira os itens antes.</div>`:""}${c.root?`<div class="bdw">Vai pedir a sua senha.</div>`:""}${c.lixeira?`<div class="bdw">Vai para a lixeira: dá para restaurar depois na aba Lixeira.</div>`:`<div class="bdw">Apaga de vez, sem volta: não dá para restaurar.</div>`}<div class="bda"><button type="button" class="btn${sel?" pri":""} bdb" data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}>${bt}</button><button type="button" class="bdl" data-a="details" data-v="${esc(c.key)}" aria-expanded="${op}">${op?(c.sub?"Fechar a lista de apps ▴":"Fechar os itens ▴"):(c.sub?"Ver os apps ▾":"Ver os itens ▾")}</button></div>${op&&c.sub?`<div class="bdh2">Marque só os apps que quiser limpar:</div>`:""}${rows}</div>`};
   const sheet=fc?`<div class="sheetbg" data-a="closefocus"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(fn(fc[0]))}"><div class="sgrip"></div><button type="button" class="sx" data-a="closefocus" aria-label="Fechar">✕</button>${dtl(fc)}</div>`:"";
-  const sw=lst?`<div class="vsw-wrap"><span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:"";
+  const sw=lst?`<div class="vsw-wrap"><button type="button" class="btn sm" data-a="refreshhome" ${S.cleaning?"disabled":""} title="Recalcular discos, caches e pastas agora">Atualizar</button><span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:`<div class="vsw-wrap"><button type="button" class="btn sm" data-a="refreshhome" ${S.cleaning?"disabled":""} title="Recalcular discos, caches e pastas agora">Atualizar</button></div>`;
   const bubH=(CD.length||bubs.length)?`<div class="bub card"><div class="clean-head"><div class="bh">${head}</div>${sw}</div>${cta}${S.vlist?"":(bubs.length?mosaicHtml:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
   const lstH="";
   h+=bgRecsHtml()+bubH+trashHint()+histHtml()+lstH;
@@ -11777,6 +11781,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="simbar"){if(!S.sel.size)return;S.cmKeys=[...S.sel];S.cmOpen=new Set();S.prev={};S.cmSim=null;runSimClean()}
   else if(a==="exportprev"){exportPreviewReport()}
   else if(a==="openexpdir"){post("/api/open-export-dir",{})}
+  else if(a==="refreshhome"){if(S.cleaning)return;await post("/api/refresh-sizes",{});S.sizes={};S.det={};renderHome();await refreshDisks();await loadTrash();await loadHist();await loadSizes(S.cats.map(x=>x.key).concat(S.folders.map(x=>x.key)));if(S.focus)loadDet(S.focus);announce("Tamanhos atualizados.")}
   else if(a==="exportaudit"){try{const r=await api("/api/audit");if(r&&r.markdown)await dlText("auditoria-linux-clean-space.md",r.markdown);announce("Log de auditoria exportado.")}catch(e){}}
   else if(a==="undobatch"){const r=await post("/api/history/undo",{t:+v});if(r.ok){modal(`<h4 class="ok">✓ Lote restaurado${r.dry?" (simulação)":""}</h4><div class="mut">${r.restored||0} item(ns) devolvido(s) às pastas originais.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);S.cats.forEach(c=>{S.sizes[c.key]=undefined;S.det[c.key]=undefined});await loadTrash();await loadHist();await refreshDisks();await loadSizes(S.cats.map(x=>x.key));if(S.view==="home")renderHome()}else{modal(`<h4>Não foi possível desfazer</h4><div class="mut">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
   else if(a==="togglebgscan"){S.cfg.analise_segundo_plano=!(S.cfg.analise_segundo_plano!==false);saveCfg();renderSettings()}
