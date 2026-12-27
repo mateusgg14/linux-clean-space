@@ -3395,6 +3395,7 @@ CONFIG_PADRAO = {
     "intervalo_analise_h": 6,
     "iniciar_com_sistema": False,
     "boas_vindas_visto": False,
+    "deps_dispensado": False,
     "protegidos_extra": [],
     "apps_protegidos": [],
     "exclusoes": [],
@@ -3545,6 +3546,8 @@ def ler_config():
             cfg["iniciar_com_sistema"] = d["iniciar_com_sistema"]
         if isinstance(d.get("boas_vindas_visto"), bool):
             cfg["boas_vindas_visto"] = d["boas_vindas_visto"]
+        if isinstance(d.get("deps_dispensado"), bool):
+            cfg["deps_dispensado"] = d["deps_dispensado"]
         cfg["protegidos_extra"] = _lista_protegidos(d.get("protegidos_extra"))
         cfg["apps_protegidos"] = _lista_apps_protegidos(d.get("apps_protegidos"))
         cfg["exclusoes"] = _lista_caminhos_config(d.get("exclusoes"), 200)
@@ -3648,6 +3651,8 @@ def gravar_config(novo):
         _sync_autostart(False)
     if isinstance(novo.get("boas_vindas_visto"), bool):
         cfg["boas_vindas_visto"] = novo["boas_vindas_visto"]
+    if isinstance(novo.get("deps_dispensado"), bool):
+        cfg["deps_dispensado"] = novo["deps_dispensado"]
     if "protegidos_extra" in novo:
         cfg["protegidos_extra"] = _lista_protegidos(novo.get("protegidos_extra"))
         APPS_CACHE["data"] = None  # a proteção muda o que aparece como removível
@@ -7416,6 +7421,249 @@ def aplicar_atualizacao():
     return {"ok": True, "manual": True, "restart_required": False, "url": info.get("url"), "version": info["ultima"]}
 
 
+# ======================================================================
+# "Deixar tudo funcionando": checklist de dependências + instalação
+# ======================================================================
+DEPS_INSTALL = {"state": "idle", "etapa": "", "erro": "", "ok": False}
+DEPS_LOCK = threading.Lock()
+
+# id, título, descrição, comando (None = helper), pacote arch, pacote debian, opcional
+_DEPS_DEF = [
+    ("helper", "Teste de superfície e isolamento de blocos",
+     "Auxiliar privilegiado do pacote nativo (/usr/lib/linux-clean-space)", None, None, None, False),
+    ("pkexec", "Senha do sistema (polkit)", "Janela de senha para tarefas de administrador",
+     "pkexec", "polkit", "pkexec", False),
+    ("smartctl", "Saúde do disco (SMART)", "Temperatura, setores ruins e autotestes",
+     "smartctl", "smartmontools", "smartmontools", False),
+    ("flatpak", "Aplicativos Flatpak", "Listar, limpar cache e desinstalar Flatpak",
+     "flatpak", "flatpak", "flatpak", False),
+    ("adb", "Celular Android", "Ver e limpar o celular conectado",
+     "adb", "android-tools", "adb", False),
+    ("lsblk", "Lista de discos", "Identificar HDs, SSDs e partições",
+     "lsblk", "util-linux", "util-linux", False),
+    ("udisksctl", "Saúde via UDisks2", "Leitura de saúde sem senha",
+     "udisksctl", "udisks2", "udisks2", False),
+    ("journalctl", "Logs do sistema", "Limpeza do journal com limite",
+     "journalctl", "systemd", "systemd-journal-remote", True),
+    ("paccache", "Cache do pacman com segurança", "Manter 2 versões para voltar atrás",
+     "paccache", "pacman-contrib", None, True),
+    ("snapper", "Snapshots do sistema", "Limpar snapshots antigos mantendo os recentes",
+     "snapper", "snapper", "snapper", True),
+    ("badblocks", "Isolamento de blocos ruins", "Ferramentas ext4 do isolamento",
+     "badblocks", "e2fsprogs", "e2fsprogs", False),
+]
+
+
+def _distro_info():
+    info = {}
+    try:
+        for ln in open("/etc/os-release", encoding="utf-8", errors="replace").readlines():
+            if "=" in ln:
+                k, v = ln.rstrip("\n").split("=", 1)
+                info[k] = v.strip().strip('"')
+    except OSError:
+        pass
+    ids = (info.get("ID", "") + " " + info.get("ID_LIKE", "")).lower()
+    if any(x in ids for x in ("arch", "cachyos", "manjaro", "endeavour")):
+        formato = "arch"
+    elif any(x in ids for x in ("debian", "ubuntu", "mint", "pop")):
+        formato = "debian"
+    else:
+        formato = "outro"
+    return {"id": info.get("ID", ""), "nome": info.get("PRETTY_NAME", "Linux"), "formato": formato}
+
+
+def dependencias_status():
+    """Checklist verde/vermelho do que falta para o app ficar totalmente funcional."""
+    distro = _distro_info()
+    itens = []
+    for dep_id, titulo, desc, cmd, pkg_arch, pkg_deb, opcional in _DEPS_DEF:
+        if dep_id == "helper":
+            ok = _helper_disponivel(HELPER_BIN_HD) and _helper_disponivel(HELPER_BIN_ISO)
+        elif dep_id == "paccache" and not tem("pacman"):
+            continue  # sem pacman, paccache não se aplica
+        else:
+            ok = tem(cmd)
+        itens.append({"id": dep_id, "titulo": titulo, "desc": desc, "ok": bool(ok),
+                      "opcional": bool(opcional),
+                      "pacote": pkg_arch if distro["formato"] == "arch" else pkg_deb})
+    faltam = [i for i in itens if not i["ok"] and not i["opcional"]]
+    faltam_opc = [i for i in itens if not i["ok"] and i["opcional"]]
+    with DEPS_LOCK:
+        instalacao = dict(DEPS_INSTALL)
+    return {"ok": True, "itens": itens, "faltam": len(faltam),
+            "faltam_opcionais": len(faltam_opc), "tudo_ok": not faltam,
+            "distro": distro, "appimage": bool(os.environ.get("APPIMAGE")),
+            "instalacao": instalacao, "dry": DRY}
+
+
+def _deps_etapa(etapa, state="running", erro="", ok=False):
+    with DEPS_LOCK:
+        DEPS_INSTALL.update({"state": state, "etapa": etapa, "erro": erro, "ok": ok})
+
+
+def _assets_release_oficial():
+    import urllib.request
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{REPO_SLUG}/releases/latest",
+        headers={"Accept": "application/vnd.github+json",
+                 "User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        rel = json.loads(resp.read().decode("utf-8", "replace"))
+    assets = []
+    for a in (rel.get("assets") or []):
+        nome = str(a.get("name") or "")
+        url = str(a.get("browser_download_url") or "")
+        if nome and url.startswith(f"{REPO_URL}/releases/"):
+            assets.append({"nome": nome, "url": url})
+    return str(rel.get("tag_name") or ""), assets
+
+
+def _escolher_pacote_nativo(assets, formato):
+    """Escolhe o pacote nativo certo da release oficial (nunca de outro lugar)."""
+    sufixo = {"arch": ".pkg.tar.zst", "debian": ".deb"}.get(formato)
+    if not sufixo:
+        return None, None
+    pacote = next((a for a in assets if a["nome"].endswith(sufixo)), None)
+    sha = next((a for a in assets if a["nome"] in ("SHA256SUMS", "SHA256SUMS.txt")), None)
+    if pacote is None and formato == "arch":
+        # A release oficial nem sempre publica .pkg.tar.zst; o tarball de
+        # fontes oficial (com SHA conferido) traz helper + policy.
+        pacote = next((a for a in assets if a["nome"].endswith(".tar.gz")), None)
+    return pacote, sha
+
+
+def _instalar_helper_do_tarball(caminho_tar):
+    """Instala só o auxiliar privilegiado + policy a partir do tarball oficial.
+
+    O conteúdo já teve o SHA-256 conferido contra a release oficial.
+    Extração segura (sem caminhos fora da pasta) e instalação via pkexec.
+    """
+    import tarfile
+    base = tempfile.mkdtemp(prefix="lcs-helper-")
+    with tarfile.open(caminho_tar, "r:gz") as tf:
+        for m in tf.getmembers():
+            nome = m.name.replace("\\", "/")
+            if nome.startswith("/") or ".." in nome.split("/"):
+                raise RuntimeError("O pacote oficial veio com caminho estranho; não instalei.")
+        tf.extractall(base, filter="data")
+    helper = policy = None
+    for raiz, _dirs, arqs in os.walk(base):
+        for arq in arqs:
+            caminho = os.path.join(raiz, arq)
+            if arq == "helper.py" and os.path.basename(raiz) == "src":
+                helper = caminho
+            elif arq == "io.github.mateusgg14.linux-clean-space.policy":
+                policy = caminho
+    if not helper or not policy:
+        raise RuntimeError("O pacote oficial não trouxe o auxiliar; não instalei nada.")
+    script = os.path.join(base, "instalar-helper.py")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(
+            "import os, shutil, sys\n"
+            "helper, policy = sys.argv[1], sys.argv[2]\n"
+            "os.makedirs('/usr/lib/linux-clean-space', exist_ok=True)\n"
+            "shutil.copyfile(helper, '/usr/lib/linux-clean-space/helper')\n"
+            "os.chmod('/usr/lib/linux-clean-space/helper', 0o755)\n"
+            "for nome, modo in (('helper-hd', 'hd'), ('helper-iso', 'iso')):\n"
+            "    alvo = '/usr/lib/linux-clean-space/' + nome\n"
+            "    with open(alvo, 'w') as fh:\n"
+            "        fh.write('#!/bin/sh\\nexec /usr/bin/python3 /usr/lib/linux-clean-space/helper ' + modo + ' \"$@\"\\n')\n"
+            "    os.chmod(alvo, 0o755)\n"
+            "os.makedirs('/usr/share/polkit-1/actions', exist_ok=True)\n"
+            "shutil.copyfile(policy, '/usr/share/polkit-1/actions/io.github.mateusgg14.linux-clean-space.policy')\n"
+            "os.chmod('/usr/share/polkit-1/actions/io.github.mateusgg14.linux-clean-space.policy', 0o644)\n"
+        )
+    como_root([sys.executable or "/usr/bin/python3", script, helper, policy])
+
+
+def _baixar(url, destino):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+    with urllib.request.urlopen(req, timeout=120) as resp, open(destino, "wb") as f:
+        shutil.copyfileobj(resp, f)
+
+
+def instalar_dependencias():
+    """Instala o que falta: pacote nativo da release oficial (SHA-256) + pacotes da distro.
+
+    Só roda quando a pessoa clica em "Instalar o que falta" e confirma a senha.
+    """
+    st = dependencias_status()
+    if st["tudo_ok"] and not st["faltam_opcionais"]:
+        _deps_etapa("Tudo já está funcionando.", state="done", ok=True)
+        return {"ok": True, "ja_ok": True}
+    formato = st["distro"]["formato"]
+    if formato not in ("arch", "debian"):
+        msg = ("Não reconheci sua distribuição para instalar automaticamente. "
+               "Instale o pacote nativo da página oficial da release.")
+        _deps_etapa("", state="error", erro=msg)
+        return {"ok": False, "error": msg, "manual": True, "url": f"{REPO_URL}/releases"}
+    if DRY:
+        _deps_etapa("Simulação: baixaria o pacote oficial, conferiria o SHA-256 e instalaria.",
+                    state="done", ok=True)
+        return {"ok": True, "dry": True}
+    try:
+        falta_helper = any(i["id"] == "helper" and not i["ok"] for i in st["itens"])
+        if falta_helper:
+            _deps_etapa("Procurando o pacote certo na release oficial...")
+            _tag, assets = _assets_release_oficial()
+            pacote, sha = _escolher_pacote_nativo(assets, formato)
+            if not pacote:
+                raise RuntimeError("A release oficial não tem pacote para sua distribuição ainda.")
+            if not sha:
+                raise RuntimeError("A release oficial não tem SHA256SUMS; não instalo sem conferir.")
+            _deps_etapa(f"Baixando {pacote['nome']}...")
+            tmpdir = tempfile.mkdtemp(prefix="lcs-deps-")
+            destino = os.path.join(tmpdir, pacote["nome"])
+            _baixar(pacote["url"], destino)
+            if os.path.getsize(destino) < 10_000:
+                raise RuntimeError("O pacote baixado parece incompleto.")
+            _deps_etapa("Conferindo o SHA-256...")
+            sha_txt_path = os.path.join(tmpdir, "SHA256SUMS")
+            _baixar(sha["url"], sha_txt_path)
+            ok_h, msg_h = _verificar_sha256_arquivo(
+                destino, pacote["nome"], open(sha_txt_path, encoding="utf-8", errors="replace").read())
+            if not ok_h:
+                raise RuntimeError(msg_h)
+            _deps_etapa("Instalando o auxiliar do sistema (o Linux vai pedir sua senha)...")
+            if destino.endswith(".tar.gz"):
+                _instalar_helper_do_tarball(destino)
+            elif formato == "arch":
+                como_root(["pacman", "-U", "--noconfirm", destino])
+            else:
+                como_root(["apt-get", "install", "-y", destino])
+        pacotes = sorted({i["pacote"] for i in st["itens"]
+                          if not i["ok"] and i["pacote"]})
+        if pacotes:
+            _deps_etapa("Instalando pacotes da sua distribuição: " + ", ".join(pacotes) + "...")
+            if formato == "arch":
+                como_root(["pacman", "-S", "--needed", "--noconfirm"] + pacotes)
+            else:
+                como_root(["apt-get", "install", "-y"] + pacotes)
+        depois = dependencias_status()
+        if depois["tudo_ok"]:
+            _deps_etapa("Pronto: tudo funcionando.", state="done", ok=True)
+            return {"ok": True, "status": depois}
+        msg = f"Ainda falta(m) {depois['faltam']} item(ns). Veja o checklist."
+        _deps_etapa("", state="error", erro=msg)
+        return {"ok": False, "error": msg, "status": depois}
+    except Exception as e:  # noqa: BLE001
+        msg = str(e) or "Não foi possível instalar."
+        _deps_etapa("", state="error", erro=msg)
+        return {"ok": False, "error": msg}
+
+
+def iniciar_instalacao_deps():
+    with DEPS_LOCK:
+        if DEPS_INSTALL["state"] == "running":
+            return {"ok": True, "ja_rodando": True}
+        DEPS_INSTALL.update({"state": "running", "etapa": "Começando...", "erro": "", "ok": False})
+    threading.Thread(target=instalar_dependencias, daemon=True).start()
+    return {"ok": True}
+
+
+
 class H(BaseHTTPRequestHandler):
     server_version = "LinuxCleanSpace"
 
@@ -7586,6 +7834,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, hd_status(q.get("dev", [""])[0]))
             if u.path == "/api/hd/health":
                 return self._send(200, hd_smart_rapido(q.get("dev", [""])[0]))
+            if u.path == "/api/deps/status":
+                return self._send(200, dependencias_status())
             if u.path == "/api/update/check":
                 return self._send(200, verificar_atualizacao(q.get("force", ["0"])[0] == "1"))
             if u.path == "/api/hd/parts":
@@ -7844,6 +8094,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, abrir_github(str(corpo.get("url", ""))))
         if u.path == "/api/update/apply":
             return self._send(200, aplicar_atualizacao())
+        if u.path == "/api/deps/install":
+            return self._send(200, iniciar_instalacao_deps())
         if u.path == "/api/app-protect":
             return self._send(200, alternar_protecao_app(corpo))
         if u.path == "/api/app-lookup":
@@ -10497,6 +10749,55 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 .senha-wrap .btns{justify-content:center}
 @media (prefers-reduced-motion:reduce){.senha-tux img,.senha-lock{animation:none}}
 
+
+/* Deixar tudo funcionando — constelação orbital própria */
+.modal:has(.deps-wrap){max-width:940px}
+.deps-wrap{animation:depsIn .4s cubic-bezier(.2,.9,.3,1) both}
+@keyframes depsIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.deps-head{display:flex;gap:12px;align-items:center}.deps-head img{width:34px;height:34px;border-radius:9px}
+.deps-head h4{font-size:20px;margin:0;letter-spacing:-.4px}.deps-head .mut{margin-top:2px;font-size:13px}
+.deps-scene{display:grid;grid-template-columns:minmax(0,1fr) 248px;gap:18px;margin-top:16px;align-items:stretch}
+.deps-stage{position:relative;min-height:470px;border:1px solid var(--line2);border-radius:22px;overflow:hidden;background:radial-gradient(55% 55% at 50% 48%,rgba(10,132,255,.16),transparent 68%),radial-gradient(35% 35% at 50% 48%,rgba(48,209,88,.10),transparent 70%),linear-gradient(180deg,#101116,#08090b);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),var(--sh)}
+.deps-stage:before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.20) .7px,transparent .8px),radial-gradient(rgba(140,190,255,.16) .6px,transparent .7px);background-size:83px 71px,127px 109px;background-position:12px 20px,44px 8px;opacity:.5}
+.deps-map{position:absolute;inset:0;width:100%;height:100%}
+.deps-orbit{fill:none;stroke:rgba(160,190,230,.22);stroke-width:1;stroke-dasharray:2 6;vector-effect:non-scaling-stroke}
+.deps-orbit.outer{stroke:rgba(45,212,191,.18)}
+.deps-link{stroke:rgba(120,170,255,.20);stroke-width:1;stroke-dasharray:3 5;vector-effect:non-scaling-stroke;opacity:0;animation:depsLink .5s ease both;animation-delay:var(--d)}
+.deps-link.miss{stroke:rgba(255,90,80,.38)}
+@keyframes depsLink{from{opacity:0}to{opacity:1}}
+.deps-sweep{position:absolute;left:50%;top:48%;width:78%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:conic-gradient(from 0deg,rgba(76,180,255,.20),rgba(76,180,255,.05) 42deg,transparent 78deg);filter:blur(.2px);animation:depsSweep 2.8s cubic-bezier(.3,.7,.3,1) both;pointer-events:none}
+@keyframes depsSweep{from{transform:translate(-50%,-50%) rotate(-95deg);opacity:0}18%{opacity:1}to{transform:translate(-50%,-50%) rotate(265deg);opacity:0}}
+.deps-core{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);width:132px;height:132px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(circle at 35% 25%,rgba(255,255,255,.13),transparent 42%),linear-gradient(180deg,#1b1d24,#0d0e12);border:1px solid rgba(140,190,255,.35);box-shadow:0 0 0 10px rgba(10,132,255,.06),0 0 44px rgba(10,132,255,.28),inset 0 1px 0 rgba(255,255,255,.12);z-index:3}
+.deps-core img{width:46px;height:46px;border-radius:12px;filter:drop-shadow(0 5px 10px rgba(0,0,0,.45))}
+.deps-core b{font-size:21px;display:flex;align-items:baseline;gap:1px;line-height:1;margin-top:5px;letter-spacing:-.5px}.deps-core>b span{font-size:21px;color:var(--fg);text-transform:none;letter-spacing:-.5px;margin:0}.deps-core>span{font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.8px;margin-top:3px}
+.deps-core:after{content:"";position:absolute;inset:-17px;border-radius:50%;border:1px solid rgba(76,180,255,.20);animation:depsHalo 2.4s ease-out both}
+@keyframes depsHalo{from{transform:scale(.82);opacity:.9}to{transform:scale(1.18);opacity:0}}
+.deps-node{position:absolute;z-index:4;width:58px;min-width:58px;max-width:58px;height:58px;min-height:58px;padding:0;box-sizing:border-box;transform:translate(-50%,-50%);border-radius:19px;border:1px solid var(--line2);background:linear-gradient(180deg,rgba(38,40,48,.96),rgba(17,18,23,.96));color:#c9d4e6;display:grid;place-items:center;cursor:pointer;box-shadow:0 10px 24px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.08);transition:transform .22s cubic-bezier(.2,1.4,.3,1),border-color .2s,color .2s,box-shadow .2s;animation:depsNode .55s cubic-bezier(.2,1.35,.3,1) both;animation-delay:var(--d)}
+.deps-node svg{width:29px;height:29px;overflow:visible}
+.deps-node small{position:absolute;left:50%;top:calc(100% + 5px);transform:translateX(-50%);white-space:nowrap;font-size:10px;color:var(--mut);letter-spacing:.1px;text-shadow:0 2px 6px #000}
+.deps-node:hover,.deps-node:focus-visible{transform:translate(-50%,-50%) scale(1.13);border-color:rgba(140,190,255,.65);color:#fff;outline:none;z-index:6}
+.deps-node.sel{border-color:var(--acc);color:#fff;box-shadow:0 0 0 4px rgba(10,132,255,.18),0 12px 28px rgba(0,0,0,.45)}
+.deps-node.ok{color:#b9f4c7}.deps-node.miss{color:#ffb4ae;border-color:rgba(255,90,80,.55);background:linear-gradient(180deg,rgba(74,27,27,.96),rgba(28,15,17,.96))}
+.deps-node i{position:absolute;right:-3px;top:-3px;width:13px;height:13px;border-radius:50%;border:3px solid #0b0c0f;background:var(--ok);box-shadow:0 0 12px rgba(48,209,88,.8)}
+.deps-node.miss i{background:var(--err);box-shadow:0 0 12px rgba(255,69,58,.85);animation:depsBlink 1.5s ease-in-out infinite}
+@keyframes depsBlink{50%{transform:scale(1.28)}}
+@keyframes depsNode{from{opacity:0;transform:translate(-50%,-50%) scale(.35) rotate(-12deg);filter:grayscale(1)}60%{filter:none}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+.deps-legend{position:absolute;left:16px;bottom:13px;z-index:5;color:var(--faint);font-size:11px;display:flex;gap:14px}.deps-legend b{color:var(--mut);font-weight:550}
+.deps-panel{border:1px solid var(--line2);border-radius:22px;padding:20px;background:linear-gradient(180deg,var(--card2),var(--card3));display:flex;flex-direction:column;min-height:470px;box-shadow:var(--sh)}
+.deps-panel-k{font-size:10.5px;letter-spacing:1px;text-transform:uppercase;color:var(--faint)}
+.deps-panel-sym{width:76px;height:76px;border-radius:24px;display:grid;place-items:center;margin:18px 0 16px;color:#d8e7ff;background:radial-gradient(circle at 30% 20%,rgba(120,190,255,.28),transparent 55%),#171a21;border:1px solid rgba(140,190,255,.30);box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 14px 30px rgba(0,0,0,.32)}
+.deps-panel-sym svg{width:43px;height:43px;overflow:visible}.deps-panel.miss .deps-panel-sym{color:#ffc1bb;border-color:rgba(255,90,80,.4)}
+.deps-panel h5{font-size:19px;line-height:1.25;margin:0;letter-spacing:-.3px}.deps-panel p{color:var(--mut);font-size:13px;line-height:1.55;margin:8px 0 0}
+.deps-panel-status{margin-top:auto;padding-top:18px}.deps-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--oks);color:var(--okfg);border:1px solid var(--okb)}
+.deps-pill.miss{background:var(--errs);color:var(--errsfg);border-color:var(--errb)}.deps-pill i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.deps-panel-hint{color:var(--faint);font-size:11.5px;line-height:1.5;margin-top:12px}
+.deps-state{display:flex;gap:12px;align-items:center;border-radius:14px;padding:14px 16px;margin-top:14px;font-size:13.5px;line-height:1.5;animation:depsIn .35s ease both}
+.deps-state.run{background:var(--accs);border:1px solid var(--accb)}.deps-state.err{background:var(--errs);border:1px solid var(--errb);color:var(--errsfg)}.deps-state.done{background:var(--oks);border:1px solid var(--okb);color:var(--okfg)}
+.deps-actions{display:flex;gap:9px;align-items:center;margin-top:16px;flex-wrap:wrap}.deps-actions .sp{flex:1}.deps-actions .btn svg{width:15px;height:15px;vertical-align:-2px;margin-right:6px}
+.deps-note{display:flex;gap:8px;align-items:center;color:var(--faint);font-size:12px;margin-top:12px}.deps-note svg{width:14px;height:14px}
+.deps-wrap .setic svg{width:17px;height:17px;color:var(--acc)}
+@media(max-width:760px){.deps-scene{grid-template-columns:1fr}.deps-stage{min-height:430px}.deps-panel{min-height:0}.deps-node{width:50px;height:50px;border-radius:16px}.deps-node svg{width:25px;height:25px}.deps-node small{display:none}}
+@media (prefers-reduced-motion:reduce){.deps-wrap,.deps-node,.deps-link,.deps-sweep,.deps-core:after,.deps-node.miss i,.deps-state{animation:none}.deps-sweep{display:none}}
 </style></head><body>
 <div id="splash" aria-hidden="true">
   <div class="splash-inner">
@@ -11024,6 +11325,12 @@ Object.assign(I18N,{"Desfazer esta limpeza":"Undo this cleanup","Desfazer":"Undo
 Object.assign(I18N_ES,{"Desfazer esta limpeza":"Deshacer esta limpieza","Desfazer":"Deshacer","Esta limpeza já foi desfeita":"Esta limpieza ya fue deshecha","Restaurar os itens desta limpeza?":"¿Restaurar los elementos de esta limpieza?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"Vuelven de la papelera a su lugar original. Si ya hay algo allí, ese elemento se queda en la papelera.","Itens restaurados":"Elementos restaurados","Segure para esvaziar tudo":"Mantén presionado para vaciar todo","Digite ESVAZIAR para liberar o botão":"Escribe ESVAZIAR para habilitar el botón","Maiores itens":"Elementos más grandes","Mais recentes":"Más recientes","Parecem perfil de app":"Parecen perfiles de app","Confira: pode ter login, extensões ou dados do app.":"Revisa: puede tener inicios de sesión, extensiones o datos de la app.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"Ya hice copia de lo importante en esta partición (o no hay nada importante en ella)","Prévia da partição":"Vista previa de la partición","Rótulo":"Etiqueta","Sem rótulo":"Sin etiqueta","Montagem":"Punto de montaje","Não montada":"No montada","Pastas principais":"Carpetas principales","Nenhuma pasta visível (ou partição não montada)":"Ninguna carpeta visible (o partición no montada)","Espaço livre":"Espacio libre","Tamanho":"Tamaño","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"Entendido: hay un perfil de app en esta limpieza y solo se limpiará la caché real; el perfil se queda.","Aguardando a prévia para conferir perfil...":"Esperando la vista previa para revisar perfiles...","Cópia que fica":"Copia que se queda","Vai para a lixeira":"Va a la papelera","Apagar esta cópia":"Borrar esta copia","Pasta":"Carpeta","Caminho completo":"Ruta completa","Comparar cópias lado a lado":"Comparar copias lado a lado","modificado":"modificado","Dependências de jogos":"Deps. de juegos","Protegidos":"Protegidos","Ver protegidos":"Ver protegidos","Itens protegidos":"Elementos protegidos","Caches e pastas protegidas":"Cachés y carpetas protegidas","Aplicativos protegidos":"Aplicaciones protegidas","Pacotes protegidos":"Paquetes protegidos","Downloads incompletos":"Descargas incompletas","Download incompleto":"Descarga incompleta","Protons e runners":"Protons y runners","Bibliotecas e sistema":"Bibliotecas y sistema","Incluir dados, caches e runners do aplicativo":"Incluir datos, cachés y runners de la app","Verificar atualizações":"Buscar actualizaciones","Ver histórico ▾":"Ver historial ▾","Recolher ▴":"Contraer ▴","Ver lista ▾":"Ver lista ▾","Ocultar lista ▴":"Ocultar lista ▴","Exportar auditoria (.md)":"Exportar auditoría (.md)","Desfazer lote":"Deshacer lote","Versão mais antiga":"Versión más antigua","Duplicado":"Duplicado","Nenhuma garrafa criada":"Sin botellas creadas","Nenhuma garrafa usa":"Ninguna botella lo usa","Nenhum jogo configurado":"Sin juegos configurados","Nenhum jogo usa":"Ningún juego lo usa","Padrão da Steam":"Predeterminado de Steam","Histórico e auditoria local":"Historial y auditoría local","Atualizar":"Actualizar","Simular":"Simular"});
 I18N_RE.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" item(s) still in the trash"]);
 I18N_RE_ES.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" elemento(s) aún en la papelera"]);
+
+
+Object.assign(I18N,{"Deixar tudo funcionando":"Make everything work","Instalar o que falta":"Install what's missing","Agora não":"Not now","Reverificar":"Re-check","Tudo funcionando":"Everything working","Falta instalar":"Needs installing","Opcional":"Optional","Instalando...":"Installing...","Feche e continue usando o app; dá para instalar depois nas Configurações.":"Close and keep using the app; you can install later in Settings.","Algumas funções precisam de peças do sistema. Veja o que já está pronto e o que falta:":"Some features need system pieces. See what is ready and what is missing:","O pacote vem só da release oficial e o SHA-256 é conferido antes de instalar.":"The package comes only from the official release and its SHA-256 is checked before installing.","Teste de superfície e isolamento de blocos":"Surface test and bad-block isolation","Auxiliar privilegiado do pacote nativo (/usr/lib/linux-clean-space)":"Privileged helper from the native package (/usr/lib/linux-clean-space)","Senha do sistema (polkit)":"System password (polkit)","Saúde do disco (SMART)":"Disk health (SMART)","Aplicativos Flatpak":"Flatpak apps","Celular Android":"Android phone","Lista de discos":"Disk list","Saúde via UDisks2":"Health via UDisks2","Logs do sistema":"System logs","Cache do pacman com segurança":"Safe pacman cache","Snapshots do sistema":"System snapshots","Isolamento de blocos ruins":"Bad-block isolation"});
+Object.assign(I18N_ES,{"Deixar tudo funcionando":"Dejar todo funcionando","Instalar o que falta":"Instalar lo que falta","Agora não":"Ahora no","Reverificar":"Volver a comprobar","Tudo funcionando":"Todo funcionando","Falta instalar":"Falta instalar","Opcional":"Opcional","Instalando...":"Instalando...","Feche e continue usando o app; dá para instalar depois nas Configurações.":"Cierra y sigue usando la app; puedes instalarlo después en Configuración.","Algumas funções precisam de peças do sistema. Veja o que já está pronto e o que falta:":"Algunas funciones necesitan piezas del sistema. Mira lo que ya está listo y lo que falta:","O pacote vem só da release oficial e o SHA-256 é conferido antes de instalar.":"El paquete viene solo de la release oficial y se comprueba el SHA-256 antes de instalar.","Teste de superfície e isolamento de blocos":"Prueba de superficie y aislamiento de bloques","Auxiliar privilegiado do pacote nativo (/usr/lib/linux-clean-space)":"Auxiliar privilegiado del paquete nativo (/usr/lib/linux-clean-space)","Senha do sistema (polkit)":"Contraseña del sistema (polkit)","Saúde do disco (SMART)":"Salud del disco (SMART)","Aplicativos Flatpak":"Aplicaciones Flatpak","Celular Android":"Móvil Android","Lista de discos":"Lista de discos","Saúde via UDisks2":"Salud vía UDisks2","Logs do sistema":"Registros del sistema","Cache do pacman com segurança":"Caché de pacman con seguridad","Snapshots do sistema":"Instantáneas del sistema","Isolamento de blocos ruins":"Aislamiento de bloques defectuosos"});
+I18N_RE.push([/^Falta(m)? (\d+) item\(ns\) para ficar tudo funcionando\.$/,(m,a,n)=>`${n} item(s) still needed for everything to work.`]);
+I18N_RE_ES.push([/^Falta(m)? (\d+) item\(ns\) para ficar tudo funcionando\.$/,(m,a,n)=>`Falta(n) ${n} elemento(s) para que todo funcione.`]);
 
 function langPref(){const i=S.cfg&&S.cfg.idioma;return i==="en"||i==="es"?i:"pt"}
 function trText(t){
@@ -12407,6 +12714,7 @@ function renderSettings(){syncSide();
   const _dirChips=S.cfgShowDir?`<div class="chips tight mt8">${(_pr.folders||[]).length?_pr.folders.map(f=>`<button type="button" class="chip${_exclList.includes(f)?" on":""}" data-a="togglepresetdir" data-v="${esc(f)}">${esc(f)}</button>`).join(""):`<span class="mut small">Carregando opções...</span>`}</div>`:"";
   const _protN=protectedCount();
   h+=`<h3>Proteções pessoais</h3><div class="card"><div class="row between" style="gap:8px;flex-wrap:wrap;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)"><div><div class="nm" style="font-size:14.5px;font-weight:600">Itens protegidos (${_protN})</div><div class="desc">Veja tudo o que você marcou como protegido (caches, pastas, aplicativos e pacotes) e remova a proteção quando quiser.</div></div><button type="button" class="btn sm pri" data-a="openprot">Ver protegidos${_protN?` (${_protN})`:""}</button></div><div class="row between" style="gap:8px;flex-wrap:wrap"><label class="nm" for="protcfg" style="font-size:14.5px;font-weight:600">Pacotes protegidos (um por linha ou separados por vírgula)</label><button type="button" class="btn sm" data-a="cfgpresetpkg" aria-expanded="${!!S.cfgShowPkg}">${S.cfgShowPkg?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_pkgChips}<textarea id="protcfg" rows="3" placeholder="ex: neovim, docker, postgresql" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_protList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Pacotes listados aqui não podem ser removidos nem como dependência de outro pacote.</div><div class="row between" style="gap:8px;flex-wrap:wrap;margin-top:14px"><label class="nm" for="exclcfg" style="font-size:14.5px;font-weight:600">Pastas ignoradas na verificação profunda (uma por linha)</label><button type="button" class="btn sm" data-a="cfgpresetdir" aria-expanded="${!!S.cfgShowDir}">${S.cfgShowDir?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_dirChips}<textarea id="exclcfg" rows="3" placeholder="ex: ~/Work&#10;~/Projetos" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_exclList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Essas pastas não entram na varredura nem nas sugestões de limpeza. Caminhos relativos ou de sistema são ignorados.</div></div>`;
+  h+=depsSettingsHtml();
   h+=`<h3>Dados</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">🗂️</span><span class="nm" style="font-size:14.5px;font-weight:600">Configurações e históricos</span></span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="opendata">Abrir pasta</button><button class="btn" data-a="showwelcome">Guia de boas-vindas</button><button class="btn" data-a="cfgreset" title="Limpar proteções e pastas ignoradas e voltar aos valores padrão">Voltar ao padrão</button></div></div><div class="desc" style="margin-top:6px">Armazenados em <code>~/.local/share/linux-clean-space</code> (somente seu usuário). Remover essa pasta restaura o padrão.</div>${S.cfgMsg?`<div class="sn-res" role="status" style="margin-top:8px">${esc(S.cfgMsg)}</div>`:""}</div>`;
   h+=`<div class="savebar" id="savebar" hidden><button class="btn pri" id="savecfgbtn" data-a="savecfg" disabled>Salvar configurações</button><button class="btn" data-a="cfgundo">Desfazer</button><span class="mut small" id="cfgstate" role="status">Alterações não salvas</span></div>`;
   h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic danger">🗑️</span><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar Linux Clean Space</span></span><button class="btn danger" data-a="selfuninstall">Desinstalar…</button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div><div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><div class="nm" style="font-size:13.5px;font-weight:600;margin-bottom:6px">Limpeza rápida do sistema</div><div class="desc" style="margin-bottom:10px">Remove apenas caches e arquivos temporários recriáveis do sistema, sempre com confirmação antes de apagar.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="sysquickclean" data-v="cache">Apagar cache do sistema</button><button class="btn" data-a="sysquickclean" data-v="temp">Apagar temporários do sistema</button><button class="btn pri" data-a="sysquickclean" data-v="both">Apagar cache e temporários</button></div></div></div>`;
@@ -12991,6 +13299,129 @@ function protectedModal(){
   }
   modal(`<h4>Itens protegidos (${total})</h4><div class="mut">Estes caches, pastas e aplicativos são ignorados nas limpezas e protegidos contra remoção acidental.</div>${body}<div class="btns" style="margin-top:16px"><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
 }
+
+Object.assign(I18N,{"Pronto":"Ready","Falta":"Missing","Essencial":"Essential","prontos":"ready","Falta 1 item essencial para ficar completo.":"1 essential item is missing to be complete.","Tudo funcionando neste computador.":"Everything is working on this computer.","Não deu certo desta vez":"It did not work this time","Nada foi apagado. Você pode tentar de novo ou fechar e instalar depois nas Configurações.":"Nothing was deleted. You can try again or close and install later in Settings.","Entendi, começar":"Got it, start","Verificando as peças do sistema":"Checking the system pieces","Anel interno":"Inner ring","anel externo":"outer ring","Toque em um ponto para ver o detalhe.":"Tap a point to see its detail.","Não foi possível verificar agora.":"Could not check right now."});
+Object.assign(I18N_ES,{"Pronto":"Listo","Falta":"Falta","Essencial":"Esencial","prontos":"listos","Falta 1 item essencial para ficar completo.":"Falta 1 elemento esencial para estar completo.","Tudo funcionando neste computador.":"Todo funciona en este equipo.","Não deu certo desta vez":"No salió bien esta vez","Nada foi apagado. Você pode tentar de novo ou fechar e instalar depois nas Configurações.":"No se borró nada. Puedes intentarlo de nuevo o cerrar e instalar después en Configuración.","Entendi, começar":"Entendido, empezar","Verificando as peças do sistema":"Comprobando las piezas del sistema","Anel interno":"Anillo interno","anel externo":"anillo externo","Toque em um ponto para ver o detalhe.":"Toca un punto para ver el detalle.","Não foi possível verificar agora.":"No se pudo comprobar ahora."});
+Object.assign(I18N,{"Simular falta":"Simulate missing","Sair da simulação":"Exit simulation","Modo de teste: simulação":"Test mode: simulation","Nada foi apagado nem instalado de verdade. É só para testar a tela.":"Nothing was really deleted or installed. This is only to test the screen.","Instalar o que falta (simulação)":"Install what's missing (simulation)","Simulação concluída: nada foi instalado de verdade.":"Simulation complete: nothing was really installed.","Procurando o pacote certo (simulação)...":"Finding the right package (simulation)...","Conferindo o SHA-256 (simulação)...":"Checking SHA-256 (simulation)...","Instalando o auxiliar (simulação, sem senha)...":"Installing the helper (simulation, no password)..."});
+Object.assign(I18N_ES,{"Simular falta":"Simular falta","Sair da simulação":"Salir de la simulación","Modo de teste: simulação":"Modo de prueba: simulación","Nada foi apagado nem instalado de verdade. É só para testar a tela.":"No se borró ni instaló nada de verdad. Es solo para probar la pantalla.","Instalar o que falta (simulação)":"Instalar lo que falta (simulación)","Simulação concluída: nada foi instalado de verdade.":"Simulación completada: no se instaló nada de verdad.","Procurando o pacote certo (simulação)...":"Buscando el paquete correcto (simulación)...","Conferindo o SHA-256 (simulação)...":"Comprobando el SHA-256 (simulación)...","Instalando o auxiliar (simulação, sem senha)...":"Instalando el auxiliar (simulación, sin contraseña)..."});
+async function loadDeps(){try{S.deps=await api("/api/deps/status")}catch(e){S.deps=null}return S.deps}
+/* Símbolos autorais desta tela: traço 1.7, cantos vivos, um gesto por peça. */
+const DEPS_SYMBOLS={
+helper:'<path d="M12 3.5 19 6v5c0 4.6-2.8 7.8-7 9.5C7.8 18.8 5 15.6 5 11V6l7-2.5Z"/><circle cx="12" cy="10.2" r="2.1"/><path d="M12 12.3v3.4M8.2 6.2 12 4.8l3.8 1.4"/>',
+pkexec:'<path d="M5 11a7 7 0 0 1 14 0v4.5"/><path d="M8 11a4 4 0 0 1 8 0v5.5a3 3 0 0 1-3 3"/><path d="M11 11v6.5"/><circle cx="5" cy="18" r="1.4"/><path d="M19 15.5v2"/>',
+smartctl:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4v3M17.8 7.2 15.6 9.4M4.8 15.5h3.4l1.5-2.4 2 4 1.6-1.6h5.9"/>',
+flatpak:'<path d="M12 3.5 20 7.7v8.6L12 20.5 4 16.3V7.7l8-4.2Z"/><path d="M4 7.7 12 12l8-4.3M12 12v8.5"/><path d="m8 5.6 8 4.2"/>',
+adb:'<rect x="7" y="3.5" width="10" height="17" rx="2.5"/><path d="M10.5 17.5h3M12 7v4M9.5 9.5 12 7l2.5 2.5"/><path d="M3.5 8.5a5 5 0 0 1 0 7M20.5 8.5a5 5 0 0 1 0 7"/>',
+lsblk:'<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V6M5 12v6c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8v-6"/><circle cx="16.5" cy="15" r=".8" fill="currentColor"/>',
+udisksctl:'<path d="M12 20s-7-4.3-7-9.2C5 7.6 7.2 5.5 9.6 5.5c1 0 1.9.5 2.4 1.2.5-.7 1.4-1.2 2.4-1.2 2.4 0 4.6 2.1 4.6 5.3C19 15.7 12 20 12 20Z"/><path d="M7.5 12h2.4l1.2-2 1.7 3.6 1.2-1.6h2.5"/>',
+journalctl:'<path d="M6 3.5h9L19 7v13.5H6v-17Z"/><path d="M15 3.5V7h4M9 11h7M9 14.5h7M9 18h4"/><path d="M6 7.5H3.8v13H17"/>',
+paccache:'<path d="M4 8.5 12 4l8 4.5-8 4.5-8-4.5Z"/><path d="m4 13 8 4.5 8-4.5M4 17.5l8 4.5 8-4.5"/><path d="M17.5 4.5v4M15.8 6.8l1.7 1.7 1.7-1.7"/>',
+snapper:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5 15 9M19.4 8l-6.2 1M18 16.5l-5-3.8M12 20.5 9 15M4.6 16l6.2-1M6 7.5l5 3.8"/><circle cx="12" cy="12" r="2.4"/>',
+badblocks:'<path d="M4 5h16v14H4zM4 9.7h16M4 14.3h16M9.3 5v4.7M14.7 5v4.7M6.7 9.7v4.6M12 9.7v4.6M17.3 9.7v4.6M9.3 14.3V19M14.7 14.3V19"/><path d="m15.8 16.6 4.7 4.7M20.5 16.6l-4.7 4.7"/>'};
+function depsSymbol(id){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DEPS_SYMBOLS[id]||DEPS_SYMBOLS.badblocks}</svg>`}
+function depsHeadHtml(sub){return `<div class="deps-head"><img src="/logo.svg" alt=""><div><h4>Deixar tudo funcionando</h4><div class="mut">${sub}</div></div></div>`}
+function depsSelected(d){const miss=d.itens.find(i=>!i.ok);return d.itens.find(i=>i.id===S.depsSel)||miss||d.itens[0]}
+function depsView(d){
+  if(!d||!d.itens||!S.depsSim)return d;
+  const itens=d.itens.map(i=>Object.assign({},i));
+  const alvo=itens.find(i=>i.id==="helper")||itens.find(i=>!i.opcional)||itens[0];
+  if(alvo&&!S.depsSimDone)alvo.ok=false;
+  const faltam=itens.filter(i=>!i.ok).length;
+  return Object.assign({},d,{itens,faltam,tudo_ok:faltam===0,instalacao:S.depsSimInst||{}});
+}
+function depsSimBanner(){return S.depsSim?`<div class="deps-state run" role="status"><div><b>Modo de teste: simulação</b><div class="mut">Nada foi apagado nem instalado de verdade. É só para testar a tela.</div></div></div>`:""}
+function depsPanelHtml(i){
+  return `<div class="deps-panel-k">${i.opcional?"Opcional":"Essencial"} · ${i.ok?"Pronto":"Falta instalar"}</div>
+  <div class="deps-panel-sym">${depsSymbol(i.id)}</div><h5>${esc(i.titulo)}</h5><p>${esc(i.desc)}</p>
+  <div class="deps-panel-status"><span class="deps-pill ${i.ok?"":"miss"}"><i></i>${i.ok?"Pronto":"Falta"}</span>
+  <div class="deps-panel-hint">Toque em um ponto para ver o detalhe.</div></div>`;
+}
+function depsSceneHtml(d0){
+  const d=depsView(d0);
+  if(!d||!d.itens)return `<div class="mut" style="margin-top:16px">Não foi possível verificar agora.</div>`;
+  const ess=d.itens.filter(i=>!i.opcional),opc=d.itens.filter(i=>i.opcional),sel=depsSelected(d);
+  const pos=(arr,r,off)=>arr.map((i,x)=>{const a=(off+x*360/Math.max(arr.length,1))*Math.PI/180;return{i,x:50+r*Math.cos(a),y:48+r*.82*Math.sin(a),a}});
+  const nodes=pos(ess,31,-90).concat(pos(opc,43,-67.5));
+  const links=nodes.map((n,x)=>`<line class="deps-link ${n.i.ok?"":"miss"}" x1="50" y1="48" x2="${n.x}" y2="${n.y}" style="--d:${250+x*130}ms"/>`).join("");
+  const btns=nodes.map((n,x)=>`<button type="button" class="deps-node ${n.i.ok?"ok":"miss"} ${sel&&sel.id===n.i.id?"sel":""}" data-depsnode="${esc(n.i.id)}" title="${esc(n.i.titulo)}" aria-label="${esc(n.i.titulo)}: ${n.i.ok?"Pronto":"Falta"}" style="left:${n.x}%;top:${n.y}%;--d:${250+x*130}ms">${depsSymbol(n.i.id)}<i></i></button>`).join("");
+  const prontos=d.itens.filter(i=>i.ok).length;
+  return `<div class="deps-scene"><div class="deps-stage" role="group" aria-label="Verificando as peças do sistema">
+    <svg class="deps-map" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><ellipse class="deps-orbit" cx="50" cy="48" rx="31" ry="25.4"/><ellipse class="deps-orbit outer" cx="50" cy="48" rx="43" ry="35.3"/>${links}</svg>
+    <div class="deps-sweep"></div>
+    <div class="deps-core"><img src="/logo.svg" alt=""><b><span data-depscount>${prontos}</span>/${d.itens.length}</b><span>prontos</span></div>
+    ${btns}<div class="deps-legend"><span><b>Anel interno</b> Essencial</span><span><b>anel externo</b> Opcional</span></div></div>
+    <aside class="deps-panel ${sel&&!sel.ok?"miss":""}" data-depspanel>${sel?depsPanelHtml(sel):""}</aside></div>`;
+}
+function depsAnimate(root){
+  const scope=root||document,el=scope.querySelector("[data-depscount]");if(!el||!S.deps)return;
+  const d=depsView(S.deps),total=d.itens.filter(i=>i.ok).length;
+  el.textContent=total;
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  let n=0;el.textContent="0";
+  const tick=()=>{n++;el.textContent=Math.min(n,total);if(n<total)setTimeout(tick,130);else el.textContent=total};
+  setTimeout(tick,380);setTimeout(()=>{el.textContent=total},380+total*130+400);
+}
+function depsSelect(id,root){
+  if(!S.deps||!S.deps.itens)return;S.depsSel=id;const i=depsView(S.deps).itens.find(x=>x.id===id);if(!i)return;
+  const scope=root||document,p=scope.querySelector("[data-depspanel]");
+  scope.querySelectorAll("[data-depsnode]").forEach(b=>b.classList.toggle("sel",b.dataset.depsnode===id));
+  if(p){p.classList.toggle("miss",!i.ok);p.innerHTML=depsPanelHtml(i)}
+}
+document.addEventListener("click",ev=>{const b=ev.target&&typeof ev.target.closest==="function"&&ev.target.closest("[data-depsnode]");if(b)depsSelect(b.dataset.depsnode,typeof b.closest==="function"?b.closest(".deps-wrap"):null)});
+document.addEventListener("mouseover",ev=>{const b=ev.target&&typeof ev.target.closest==="function"&&ev.target.closest("[data-depsnode]");if(b&&S.depsSel!==b.dataset.depsnode)depsSelect(b.dataset.depsnode,typeof b.closest==="function"?b.closest(".deps-wrap"):null)});
+function depsStateHtml(inst){
+  if(!inst)return"";
+  if(inst.state==="running")return `<div class="deps-state run"><span class="spin"></span><div style="flex:1"><b>Instalando...</b><div class="mut">${esc(inst.etapa||"Instalando...")}</div><div class="bar thin mt8"><div class="ind"></div></div></div></div>`;
+  if(inst.state==="error"&&inst.erro)return `<div class="deps-state err"><div><b>Não deu certo desta vez</b><div>${esc(inst.erro)}</div><div class="mut small mt8">Nada foi apagado. Você pode tentar de novo ou fechar e instalar depois nas Configurações.</div></div></div>`;
+  if(inst.state==="done"&&inst.ok)return `<div class="deps-state done"><div><b>${esc(inst.etapa||"Tudo funcionando")}</b></div></div>`;
+  return"";
+}
+function depsActionsHtml(d0,rodando,fechar){
+  const d=depsView(d0);
+  return `<div class="deps-note">${svg("lock")}<span>O pacote vem só da release oficial e o SHA-256 é conferido antes de instalar.</span></div>
+    <div class="deps-actions">${fechar?`<button class="btn" data-a="depslater">Agora não</button>`:""}
+      ${S.depsSim?`<button class="btn" data-a="depssimexit">Sair da simulação</button>`:`<button class="btn" data-a="depssim">Simular falta</button>`}<span class="sp"></span>
+      <button class="btn" data-a="depsrecheck" ${rodando?"disabled":""}>${svg("refresh")}Reverificar</button>
+      ${d&&!d.tudo_ok?`<button class="btn pri big" data-a="${S.depsSim?"depsinstallsim":"depsinstall"}" ${rodando?"disabled":""}>${rodando?"Instalando...":svg("download")+(S.depsSim?"Instalar o que falta (simulação)":"Instalar o que falta")}</button>`:(fechar?`<button class="btn pri big" data-a="depslater">Entendi, começar</button>`:"")}
+    </div>`;
+}
+function depsRerender(){if(document.querySelector(".modalbg .deps-wrap"))depsModal();else if(S.view==="settings"){renderSettings();depsAnimate(document)}}
+function depsSimInstall(){
+  const etapas=["Procurando o pacote certo (simulação)...","Conferindo o SHA-256 (simulação)...","Instalando o auxiliar (simulação, sem senha)..."];
+  let x=0;S.depsSel="helper";
+  const passo=()=>{
+    if(x<etapas.length){S.depsSimInst={state:"running",etapa:etapas[x++]};depsRerender();setTimeout(passo,900)}
+    else{S.depsSimDone=true;S.depsSimInst={state:"done",ok:true,etapa:"Simulação concluída: nada foi instalado de verdade."};depsRerender()}
+  };passo();
+}
+function depsModal(){
+  const d=depsView(S.deps),inst=d&&d.instalacao||{},rodando=inst.state==="running";
+  modal(`<div class="deps-wrap">${depsHeadHtml("Feche e continue usando o app; dá para instalar depois nas Configurações.")}
+    ${depsSimBanner()}${depsSceneHtml(S.deps)}${depsStateHtml(inst)}${depsActionsHtml(S.deps,rodando,true)}</div>`);
+  depsAnimate(document.querySelector(".deps-wrap"));
+}
+async function depsInstallFlow(){
+  if(!(await pedirSenha())){depsModal();return}
+  await post("/api/deps/install",{}).catch(()=>{});
+  const poll=async()=>{
+    await loadDeps();depsModal();
+    if(S.deps&&S.deps.instalacao&&S.deps.instalacao.state==="running")setTimeout(poll,1200);
+    else if(S.view==="settings")renderSettings();
+  };
+  poll();
+}
+async function maybeDepsModal(){
+  if(S.dry||S.cfg.deps_dispensado)return;
+  await loadDeps();
+  if(S.deps&&!S.deps.tudo_ok&&!document.querySelector(".modalbg"))depsModal();
+}
+function depsSettingsHtml(){
+  const d=depsView(S.deps),inst=d&&d.instalacao||{},rodando=inst.state==="running";
+  const selo=S.depsSim?`<span class="hd-pill atencao">${svg("alert")}<span>Modo de teste: simulação</span></span>`:!d||!d.itens?`<span class="hd-pill atencao">${svg("alert")}<span>Reverificar</span></span>`:d.tudo_ok?`<span class="hd-pill ok">${svg("shield")}<span>Tudo funcionando</span></span>`:`<span class="hd-pill atencao">${svg("alert")}<span>Falta(m) ${d.faltam} item(ns)</span></span>`;
+  return `<h3>Deixar tudo funcionando</h3><div class="card"><div class="deps-wrap"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${svg("gear")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Deixar tudo funcionando</span></span>${selo}</div>
+  <div class="desc" style="margin-top:6px">Feche e continue usando o app; dá para instalar depois nas Configurações.</div>
+  ${depsSimBanner()}${depsSceneHtml(S.deps)}${depsStateHtml(inst)}${depsActionsHtml(S.deps,rodando,false)}</div></div>`;
+}
 function welcomeModal(){
   modal(`<h4>Bem-vindo ao Linux Clean Space</h4>
     <div class="mut">Antes de começar, conheça as travas de segurança do aplicativo:</div>
@@ -13171,7 +13602,13 @@ document.addEventListener("click",async ev=>{
   else if(a==="bgdismiss"){await post("/api/bg/dismiss",{});S.bg.recs=[];renderHome()}
   else if(a==="bgreview"){const dest=v||"home";if(dest==="home"&&S.view==="home"){const b=document.querySelector(".bub");if(b)b.scrollIntoView({behavior:"smooth",block:"start"})}else{S.view=dest;render();if(S.view==="apps"&&!S.apps)loadApps();if(S.view==="hd")hdInit()}}
   else if(a==="showwelcome"){welcomeModal()}
-  else if(a==="closewelcome"){modal("");if(!S.cfg.boas_vindas_visto){S.cfg.boas_vindas_visto=true;post("/api/config",{boas_vindas_visto:true}).catch(()=>{})}}
+  else if(a==="depslater"){modal("");S.cfg.deps_dispensado=true;post("/api/config",{deps_dispensado:true}).catch(()=>{})}
+  else if(a==="depsrecheck"){await loadDeps();if(document.querySelector(".modalbg .deps-wrap"))depsModal();else if(S.view==="settings"){renderSettings();depsAnimate(document)}}
+  else if(a==="depssim"){S.depsSim=true;S.depsSimDone=false;S.depsSimInst={};S.depsSel="helper";depsRerender()}
+  else if(a==="depssimexit"){S.depsSim=false;S.depsSimDone=false;S.depsSimInst={};depsRerender()}
+  else if(a==="depsinstallsim"){depsSimInstall()}
+  else if(a==="depsinstall"){depsInstallFlow()}
+  else if(a==="closewelcome"){modal("");if(!S.cfg.boas_vindas_visto){S.cfg.boas_vindas_visto=true;post("/api/config",{boas_vindas_visto:true}).catch(()=>{})}maybeDepsModal()}
   else if(a==="phpair"){const pa=(document.getElementById("phpairaddr")||{}).value||S.phone.pairAddr,pc=(document.getElementById("phpaircode")||{}).value||S.phone.pairCode;S.phone.pairAddr=pa;S.phone.pairCode=pc;S.phone.busy=true;S.phone.msg="Pareando...";S.phone.msgOk=true;renderPhone();const r=await post("/api/phone/pair",{addr:pa,code:pc});S.phone.busy=false;S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.message||"Pareado! Agora informe o IP:porta principal e clique em Conectar Wi-Fi."):(r.error||"Falha no pareamento.");renderPhone()}
   else if(a==="phdisconnect"){const r=await post("/api/phone/disconnect",{serial:S.phone.serial});S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?"Wi-Fi desconectado.":"Não foi possível desconectar.";S.phone.overview=null;S.phone.apps=null;S.phone.trash=null;await phonePollDevices(false)}
   else if(a==="phthumbs"){const sz=(S.phone.overview&&S.phone.overview.thumbs_bytes)||0;modal(`<h4>Limpar miniaturas da galeria?</h4><div class="mut">Isto remove <b>${fmt(sz)}</b> de miniaturas recriáveis em <code>DCIM/.thumbnails</code> e <code>Pictures/.thumbnails</code>. Suas fotos e vídeos originais não serão tocados.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn pri" data-a="phconfirmthumbs">Limpar miniaturas</button></div>`)}
@@ -13397,7 +13834,9 @@ async function checkUpdates(force){
     S.disks=(await api("/api/disks")).disks;S.disk=(S.disks.find(d=>d.mount==="/")||S.disks[0]||{}).mount;
     const c=await api("/api/cats");S.cats=c.cats;S.folders=c.folders;render();
     loadApps();scanPoll();loadTrash();loadBgStatus();phonePollDevices(true);
+    loadDeps().then(()=>{if(S.view==="settings"){renderSettings();depsAnimate(document)}});
     if(!S.cfg.boas_vindas_visto&&!S.dry){setTimeout(()=>{if(!document.querySelector(".modalbg"))welcomeModal()},1600)}
+    else if(!S.dry){setTimeout(()=>maybeDepsModal(),1600)}
     setInterval(()=>{phonePollDevices(true);if(S.view==="phone"&&S.phone.serial&&S.phone.tab==="overview")phoneLoadOverviewSilent()},6000);
     loadSizes(S.cats.map(x=>x.key).concat(S.folders.map(x=>x.key)));
   }catch(e){
