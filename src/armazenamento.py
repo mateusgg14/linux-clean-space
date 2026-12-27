@@ -2731,8 +2731,8 @@ def desfazer_lote_historico(t_ref: int):
         else:
             erros.append(f"{e.get('name', e['id'])}: {r.get('error', 'erro')}")
     if ok_n > 0:
-        with TAM_LOCK:
-            TAM_CACHE.clear()
+        with _TAM_LOCK:
+            _TAM_CACHE.clear()
         if paths_rest:
             invalidar_tamanhos_caminhos(paths_rest)
     return {"ok": ok_n > 0 or not erros, "dry": False, "restored": ok_n, "errors": erros}
@@ -11175,7 +11175,7 @@ function renderTrash(keepFocus){
   else if(!list.length)h+=`<div class="empty">Nenhum item encontrado na lixeira com este filtro.</div>`;
   else h+=`<div class="list">`+list.map(it=>{
     const sel=S.trashSel.has(it.id),open=S.trashOpen.has(it.id);
-    return `<div class="card trrow"><input type="checkbox" data-a="tpick" data-v="${esc(it.id)}" ${sel?"checked":""} aria-label="Selecionar ${esc(it.name)}"><div class="mid"><div class="t">${esc(it.name)}</div><div class="s">${dtime(it.when)} · <button type="button" class="link" data-a="topen" data-v="${esc(it.id)}">${open?"Ocultar caminho":"Ver caminho"}</button></div>${open?`<div class="tr-path">${esc(prettyPath(it.orig))}</div>`:""}</div><div class="r">${fmt(it.size)}<button class="btn sm" style="margin-top:6px" data-a="trestore" data-v="${esc(it.id)}" ${S.trashBusy?"disabled":""}>Restaurar</button></div></div>`;
+    return `<div class="card trrow"><input type="checkbox" data-a="tpick" data-v="${esc(it.id)}" ${sel?"checked":""} aria-label="Selecionar ${esc(it.name)}"><div class="mid"><div class="t">${esc(it.name)}</div><div class="s">${dtime(it.when)} · <button type="button" class="link" data-a="topen" data-v="${esc(it.id)}">${open?"Ocultar caminho":"Ver caminho"}</button></div>${open?`<div class="tr-path">${esc(prettyPath(it.orig))}</div>`:""}</div><div class="r" style="display:flex;align-items:center;gap:14px"><span>${fmt(it.size)}</span><button class="btn sm" data-a="trestore" data-v="${esc(it.id)}" ${S.trashBusy?"disabled":""}>Restaurar</button></div></div>`;
   }).join("")+`</div>`;
   if(S.trashSel.size>0){
     const selItems=(T.items||[]).filter(it=>S.trashSel.has(it.id));

@@ -80,9 +80,9 @@ class V130TrustAndBackgroundTests(unittest.TestCase):
     def test_auditoria_markdown_and_undo_batch_dry_run(self):
         agora = int(time.time())
         with mock.patch.object(backend, "lixeira_entradas", return_value=[
-            {"id": "t1", "name": "cache.tmp", "when": agora, "size": 1024},
-            {"id": "t2", "name": "outro.tmp", "when": agora - 5000, "size": 2048},
-        ]):
+            {"id": "t1", "name": "cache.tmp", "when": agora, "size": 1024, "orig": "/tmp/cache.tmp"},
+            {"id": "t2", "name": "outro.tmp", "when": agora - 5000, "size": 2048, "orig": "/tmp/outro.tmp"},
+        ]), mock.patch.object(backend, "restaurar_lixeira", return_value={"ok": True}):
             old_dry = backend.DRY
             try:
                 backend.DRY = True
@@ -90,6 +90,12 @@ class V130TrustAndBackgroundTests(unittest.TestCase):
                 self.assertTrue(r["ok"])
                 self.assertTrue(r["dry"])
                 self.assertEqual(r["restored"], 1)
+
+                backend.DRY = False
+                r_real = backend.desfazer_lote_historico(agora + 10)
+                self.assertTrue(r_real["ok"])
+                self.assertFalse(r_real["dry"])
+                self.assertEqual(r_real["restored"], 1)
             finally:
                 backend.DRY = old_dry
 
