@@ -2372,43 +2372,230 @@ def coletar_apps(forcar=False):
 
 def _game_runner_roots():
     return [
-        (HOME / ".local/share/Steam/compatibilitytools.d", "Steam · Proton custom"),
-        (HOME / ".steam/root/compatibilitytools.d", "Steam · Proton custom"),
-        (HOME / ".var/app/com.valvesoftware.Steam/.local/share/Steam/compatibilitytools.d", "Steam Flatpak · Proton custom"),
-        (HOME / ".local/share/bottles/runners", "Bottles · Runner"),
-        (HOME / ".var/app/com.usebottles.bottles/data/bottles/runners", "Bottles Flatpak · Runner"),
-        (HOME / ".config/heroic/tools/proton", "Heroic · Proton"),
-        (HOME / ".config/heroic/tools/wine", "Heroic · Wine"),
-        (HOME / ".var/app/com.heroicgameslauncher.hgl/config/heroic/tools/proton", "Heroic Flatpak · Proton"),
-        (HOME / ".var/app/com.heroicgameslauncher.hgl/config/heroic/tools/wine", "Heroic Flatpak · Wine"),
-        (HOME / ".local/share/lutris/runners/wine", "Lutris · Wine"),
-        (HOME / ".var/app/net.lutris.Lutris/data/lutris/runners/wine", "Lutris Flatpak · Wine"),
+        (HOME / ".local/share/Steam/compatibilitytools.d", "Steam", "steam"),
+        (HOME / ".steam/root/compatibilitytools.d", "Steam", "steam"),
+        (HOME / ".var/app/com.valvesoftware.Steam/.local/share/Steam/compatibilitytools.d", "Steam (Flatpak)", "steam"),
+        (HOME / ".local/share/bottles/runners", "Bottles", "bottles"),
+        (HOME / ".var/app/com.usebottles.bottles/data/bottles/runners", "Bottles (Flatpak)", "bottles"),
+        (HOME / ".config/heroic/tools/proton", "Heroic", "heroic"),
+        (HOME / ".config/heroic/tools/wine", "Heroic", "heroic"),
+        (HOME / ".var/app/com.heroicgameslauncher.hgl/config/heroic/tools/proton", "Heroic (Flatpak)", "heroic"),
+        (HOME / ".var/app/com.heroicgameslauncher.hgl/config/heroic/tools/wine", "Heroic (Flatpak)", "heroic"),
+        (HOME / ".local/share/lutris/runners/wine", "Lutris", "lutris"),
+        (HOME / ".var/app/net.lutris.Lutris/data/lutris/runners/wine", "Lutris (Flatpak)", "lutris"),
     ]
 
 
+def _steam_app_names():
+    """Mapa appid -> nome real do jogo a partir dos appmanifest_*.acf da Steam."""
+    nomes = {}
+    for lib in steam_bibliotecas():
+        sa = Path(lib) / "steamapps"
+        if not sa.is_dir():
+            continue
+        try:
+            for acf in sa.glob("appmanifest_*.acf"):
+                try:
+                    txt = acf.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                m_id = re.search(r'"appid"\s+"(\d+)"', txt)
+                m_nm = re.search(r'"name"\s+"([^"]+)"', txt)
+                if m_id and m_nm:
+                    nomes[m_id.group(1)] = m_nm.group(1)
+        except OSError:
+            continue
+    return nomes
+
+
+def _steam_compat_usage():
+    """Lê CompatToolMapping do config.vdf da Steam (nativo e Flatpak)."""
+    uso = {}
+    nomes = _steam_app_names()
+    for vdf in (HOME / ".local/share/Steam/config/config.vdf",
+                HOME / ".var/app/com.valvesoftware.Steam/.local/share/Steam/config/config.vdf"):
+        if not vdf.is_file():
+            continue
+        try:
+            txt = vdf.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        pos = txt.find('"CompatToolMapping"')
+        if pos < 0:
+            continue
+        sub = txt[pos:pos + 250000]
+        # Cada entrada tem "appid" { "name" "GE-Proton..." ... }
+        for m in re.finditer(r'"(\d+)"\s*\{([^{}]*)\}', sub):
+            appid, bloco = m.group(1), m.group(2)
+            mn = re.search(r'"name"\s+"([^"]+)"', bloco)
+            if not mn:
+                continue
+            tool = mn.group(1).strip()
+            if not tool:
+                continue
+            rot = "Padrão da Steam" if appid == "0" else nomes.get(appid, f"Jogo Steam #{appid}")
+            uso.setdefault(tool.lower(), [])
+            if rot not in uso[tool.lower()]:
+                uso[tool.lower()].append(rot)
+    return uso
+
+
+def _bottles_runner_usage():
+    """Lê bottle.yml das garrafas do Bottles (nativo e Flatpak)."""
+    uso = {}
+    total_garrafas = 0
+    for base in (HOME / ".local/share/bottles/bottles",
+                 HOME / ".var/app/com.usebottles.bottles/data/bottles/bottles"):
+        if not base.is_dir():
+            continue
+        try:
+            for d in base.iterdir():
+                yml = d / "bottle.yml"
+                if not d.is_dir() or not yml.is_file():
+                    continue
+                total_garrafas += 1
+                try:
+                    txt = yml.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                m = re.search(r"^Runner:\s*(.+)$", txt, re.M)
+                if m:
+                    rn = m.group(1).strip().strip("'\"")
+                    if rn:
+                        uso.setdefault(rn.lower(), []).append(d.name)
+        except OSError:
+            continue
+    return uso, total_garrafas
+
+
+def _heroic_runner_usage():
+    """Lê config.json e GamesConfig/*.json do Heroic (nativo e Flatpak)."""
+    uso = {}
+    for base in (HOME / ".config/heroic",
+                 HOME / ".var/app/com.heroicgameslauncher.hgl/config/heroic"):
+        if not base.is_dir():
+            continue
+        arquivos = [(base / "config.json", "Padrão do Heroic")]
+        gdir = base / "GamesConfig"
+        if gdir.is_dir():
+            try:
+                for jf in gdir.glob("*.json"):
+                    arquivos.append((jf, f"Heroic ({jf.stem})"))
+            except OSError:
+                pass
+        for arq, rot in arquivos:
+            if not arq.is_file():
+                continue
+            try:
+                raw = arq.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            for m in re.finditer(r'"(?:name|bin)"\s*:\s*"([^"]+)"', raw):
+                val = m.group(1).strip()
+                if not val:
+                    continue
+                # Extrai nome da pasta se for caminho (/.../tools/proton/<nome>/...)
+                pm = re.search(r"/tools/(?:proton|wine)/([^/]+)", val)
+                chave = (pm.group(1) if pm else val).lower()
+                uso.setdefault(chave, [])
+                if rot not in uso[chave]:
+                    uso[chave].append(rot)
+    return uso
+
+
+def _lutris_runner_usage():
+    """Lê ~/.config/lutris/games/*.yml (nativo e Flatpak)."""
+    uso = {}
+    for gdir in (HOME / ".config/lutris/games",
+                 HOME / ".var/app/net.lutris.Lutris/config/lutris/games"):
+        if not gdir.is_dir():
+            continue
+        try:
+            for yf in gdir.glob("*.yml"):
+                try:
+                    txt = yf.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                m = re.search(r"^\s*version:\s*(.+)$", txt, re.M)
+                if m:
+                    rn = m.group(1).strip().strip("'\"")
+                    if rn:
+                        uso.setdefault(rn.lower(), []).append(yf.stem)
+        except OSError:
+            continue
+    return uso
+
+
+def _runner_version_key(nome: str):
+    """Extrai (família_normalizada, tupla_versao) para detectar versões antigas do mesmo Proton/runner."""
+    low = re.sub(r"-x86_64$", "", nome.lower()).strip()
+    m = re.match(r"^([a-z][a-z0-9._-]*?)[-_]?(\d+(?:[.-]\d+)*)$", low)
+    if not m:
+        return (None, ())
+    fam = re.sub(r"[-_.]+$", "", m.group(1))
+    nums = tuple(int(x) for x in re.findall(r"\d+", m.group(2)))
+    return (fam, nums)
+
+
+def _incomplete_group_files(raiz: Path, prefixo: str):
+    """Lista arquivos de um download incompleto que correspondem ao prefixo dentro de raiz."""
+    arqs = []
+    try:
+        for ent in raiz.iterdir():
+            if ent.is_file() and not ent.is_symlink() and ent.name.startswith(prefixo):
+                if re.search(r"(\.\$\$\d+|\$PART|\.part|\.tmp)$", ent.name, re.I):
+                    arqs.append(ent)
+    except OSError:
+        pass
+    return arqs
+
+
 def _gamerunner_permitido(caminho: str):
-    """Confirma que o caminho é uma subpasta direta dentro de uma pasta conhecida de runners de jogos."""
+    """Confirma que o caminho é uma subpasta direta ou download incompleto em pasta conhecida de runners."""
+    if str(caminho).startswith("incomplete::"):
+        partes = str(caminho).split("::", 2)
+        if len(partes) != 3 or not partes[2] or "/" in partes[2]:
+            return None
+        try:
+            r_alvo = Path(partes[1]).resolve()
+        except OSError:
+            return None
+        for raiz, label, _lch in _game_runner_roots():
+            try:
+                r_real = raiz.resolve()
+            except OSError:
+                continue
+            if r_alvo == r_real:
+                arqs = _incomplete_group_files(r_real, partes[2])
+                if arqs:
+                    return (r_real, label, arqs, partes[2])
+        return None
     try:
         alvo = Path(caminho).resolve()
     except OSError:
         return None
     if not alvo.is_dir():
         return None
-    for raiz, label in _game_runner_roots():
+    for raiz, label, _lch in _game_runner_roots():
         try:
             r_real = raiz.resolve()
         except OSError:
             continue
         if alvo.parent == r_real:
-            return (alvo, label)
+            return (alvo, label, None, alvo.name)
     return None
 
 
 def parse_game_runners():
-    """Lista Protons customizados (Proton-GE, Proton-CachyOS) e runners opcionais (Bottles, Heroic, Lutris)."""
+    """Lista Protons customizados, runners opcionais e downloads incompletos (Steam, Bottles, Heroic, Lutris)."""
+    steam_uso = _steam_compat_usage()
+    bottles_uso, bottles_n = _bottles_runner_usage()
+    heroic_uso = _heroic_runner_usage()
+    lutris_uso = _lutris_runner_usage()
+
     vistos = set()
     itens = []
-    for raiz, label in _game_runner_roots():
+    for raiz, label, launcher in _game_runner_roots():
         if not raiz.is_dir():
             continue
         try:
@@ -2422,6 +2609,52 @@ def parse_game_runners():
             entries = list(r_real.iterdir())
         except OSError:
             continue
+
+        # 1. Downloads parciais/interrompidos (ex.: GE-Proton11-5-x86_64.tar.gz.$$0..50$PART)
+        incomp = {}
+        for ent in entries:
+            if not ent.is_file() or ent.is_symlink():
+                continue
+            m_inc = re.match(r"^(.+?\.(?:tar\.gz|tar\.xz|tar\.zst|zip))(?:\.\$\$\d+(?:\$PART)?|\.part|\.tmp)$", ent.name, re.I)
+            if not m_inc:
+                m_inc = re.match(r"^(.+?)(?:\.part|\.tmp)$", ent.name, re.I)
+            if m_inc:
+                pref = m_inc.group(1)
+                incomp.setdefault(pref, []).append(ent)
+        for pref, arqs in incomp.items():
+            tot_sz = 0
+            mtime = 0
+            for a in arqs:
+                try:
+                    st = a.stat()
+                    tot_sz += st.st_size
+                    mtime = max(mtime, int(st.st_mtime))
+                except OSError:
+                    pass
+            if tot_sz <= 0:
+                continue
+            iid = f"incomplete::{r_real}::{pref}"
+            prot = _app_protegido("gamerunner", iid)
+            itens.append({
+                "id": iid,
+                "name": f"{pref} ({len(arqs)} parte{'s' if len(arqs) != 1 else ''})",
+                "source": label,
+                "launcher": launcher,
+                "path": str(r_real),
+                "size": tot_sz,
+                "date": datetime.fromtimestamp(mtime).strftime("%Y-%m-%d") if mtime else "",
+                "protected": prot,
+                "protect_why": "voce" if prot else "",
+                "used_by": [],
+                "used_label": "Download incompleto",
+                "used_cls": "warn",
+                "older": False,
+                "duplicate": False,
+                "incomplete": True,
+            })
+
+        # 2. Pastas de runners instalados
+        root_runners = []
         for ent in entries:
             if ent.name.startswith(".") or ent.is_symlink() or not ent.is_dir():
                 continue
@@ -2435,16 +2668,62 @@ def parse_game_runners():
                 continue
             vistos.add(p_real)
             prot = _app_protegido("gamerunner", p_real)
-            itens.append({
+            nm_low = ent.name.lower()
+            nm_base = re.sub(r"-x86_64$", "", nm_low)
+            used_by = []
+            if launcher == "steam":
+                used_by = list(dict.fromkeys(steam_uso.get(nm_low, []) + steam_uso.get(nm_base, [])))
+                used_lbl = ("Padrão da Steam" if used_by == ["Padrão da Steam"]
+                            else (f"Usado em {len(used_by)} jogo(s)" if used_by else "Nenhum jogo configurado"))
+            elif launcher == "bottles":
+                used_by = list(dict.fromkeys(bottles_uso.get(nm_low, []) + bottles_uso.get(nm_base, [])))
+                used_lbl = (f"Usado em {len(used_by)} garrafa(s)" if used_by
+                            else ("Nenhuma garrafa criada" if bottles_n == 0 else "Nenhuma garrafa usa"))
+            elif launcher == "heroic":
+                used_by = list(dict.fromkeys(heroic_uso.get(nm_low, []) + heroic_uso.get(nm_base, [])))
+                used_lbl = (f"Usado no Heroic ({len(used_by)})" if used_by else "Nenhum jogo usa")
+            else:
+                used_by = list(dict.fromkeys(lutris_uso.get(nm_low, []) + lutris_uso.get(nm_base, [])))
+                used_lbl = (f"Usado em {len(used_by)} jogo(s)" if used_by else "Nenhum jogo usa")
+            obj = {
                 "id": p_real,
                 "name": ent.name,
                 "source": label,
+                "launcher": launcher,
                 "path": p_real,
                 "size": tamanho_dir(ent),
                 "date": dt,
                 "protected": prot,
                 "protect_why": "voce" if prot else "",
-            })
+                "used_by": used_by,
+                "used_label": used_lbl,
+                "used_cls": "okb" if used_by else "velho",
+                "older": False,
+                "duplicate": False,
+                "incomplete": False,
+            }
+            root_runners.append(obj)
+
+        # Detecta duplicados (mesmo nome ignorando maiúsculas) e versões mais antigas na mesma pasta
+        por_low = {}
+        por_fam = {}
+        for r in root_runners:
+            por_low.setdefault(r["name"].lower(), []).append(r)
+            fam, ver = _runner_version_key(r["name"])
+            if fam and ver:
+                por_fam.setdefault(fam, []).append((ver, r))
+        for grupo in por_low.values():
+            if len(grupo) > 1:
+                for r in grupo:
+                    r["duplicate"] = True
+        for grupo in por_fam.values():
+            if len(grupo) > 1:
+                max_v = max(v for v, _ in grupo)
+                for v, r in grupo:
+                    if v < max_v:
+                        r["older"] = True
+        itens.extend(root_runners)
+
     itens.sort(key=lambda x: x["size"], reverse=True)
     return itens
 
@@ -2453,16 +2732,41 @@ def pre_remover_gamerunner(caminho: str):
     ok = _gamerunner_permitido(caminho)
     if not ok:
         return {"ok": False, "error": "Runner de jogo não encontrado ou fora das pastas conhecidas."}
-    alvo, label = ok
-    if _app_protegido("gamerunner", str(alvo)):
-        return {"ok": False, "error": "Este runner está na sua lista de proteção. Desproteja antes de remover."}
+    alvo, label, arqs, nome = ok
+    if _app_protegido("gamerunner", str(caminho)):
+        return {"ok": False, "error": "Este item está na sua lista de proteção. Desproteja antes de remover."}
+    if arqs is not None:
+        sz = sum(a.stat().st_size for a in arqs if a.exists())
+        return {"ok": True, "size": sz, "nome": f"{nome} ({len(arqs)} parte(s))",
+                "source": label, "path": str(alvo), "lixeira": True, "incomplete": True}
     return {"ok": True, "size": tamanho_dir(alvo), "nome": alvo.name, "source": label, "path": str(alvo), "lixeira": True}
 
 
 def remover_gamerunner(caminho: str):
+    ok = _gamerunner_permitido(caminho)
+    if not ok:
+        raise RuntimeError("Runner de jogo não encontrado ou fora das pastas conhecidas.")
+    alvo, _label, arqs, nome = ok
+    if _app_protegido("gamerunner", str(caminho)):
+        raise RuntimeError("Este item está na sua lista de proteção. Desproteja antes de remover.")
+    if arqs is not None:
+        if DRY:
+            return sum(a.stat().st_size for a in arqs if a.exists())
+        movidos, total = [], 0
+        for a in arqs:
+            if not a.exists():
+                continue
+            dest, inf, tam = mover_limpeza_para_lixeira(str(a))
+            movidos.append((str(a), dest, inf, tam, "", None))
+            total += int(tam)
+        if movidos:
+            _historico_lixeira_add_muitos(movidos)
+            registrar_limpeza("limpeza", f"Download incompleto: {nome} (para a lixeira)", total,
+                              itens=[{"id": _trash_id(inf), "orig": o, "trash": str(d), "size": int(t)}
+                                     for o, d, inf, t, _s, _g in movidos])
+        APPS_CACHE["data"] = None
+        return total
     pre = pre_remover_gamerunner(caminho)
-    if not pre["ok"]:
-        raise RuntimeError(pre["error"])
     if DRY:
         return pre["size"]
     dest, inf, tam = mover_limpeza_para_lixeira(pre["path"])
@@ -7394,6 +7698,15 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": False, "error": str(e)})
         if u.path == "/api/manual/open-folder":
             try:
+                if corpo.get("kind") == "gamerunner":
+                    ok = _gamerunner_permitido(str(corpo.get("id", "")))
+                    if not ok:
+                        return self._send(200, {"ok": False, "error": "Runner não encontrado."})
+                    pasta = str(ok[0])
+                    if not tem("xdg-open"):
+                        return self._send(200, {"ok": False, "error": "xdg-open não encontrado."})
+                    subprocess.Popen(["xdg-open", pasta], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return self._send(200, {"ok": True})
                 return self._send(200, abrir_pasta_manual(str(corpo.get("id", ""))))
             except Exception as e:  # noqa: BLE001
                 return self._send(200, {"ok": False, "error": str(e)})
@@ -10840,6 +11153,7 @@ function origemPills(r){
   const P=[];
   if(r.kind==="manual"){P.push(["op-manual","Manual","Instalado manualmente, fora do gerenciador de pacotes"]);
     if(/\.appimage$/i.test(r.path||""))P.push(["op-appimage","AppImage","Programa em arquivo AppImage"]);}
+  else if(r.kind==="gamerunner"){P.push(["op-flatpak",r.source||"Runner","Instalado em "+prettyPath(r.path||"")]);}
   else if(r.kind==="flatpak")P.push(["op-flatpak","Flatpak","Instalado via Flatpak"]);
   else if(r.kind==="pacman")P.push(["op-pacman","pacman","Instalado pelo pacman (gerenciador de pacotes)"]);
   return P.map(p=>`<span class="opill ${p[0]}" title="${esc(p[2])}">${esc(p[1])}</span>`).join("");
@@ -10864,9 +11178,15 @@ function buildRows(applyUsage){
     actionLabel:"Desinstalar",
     lock:f.kind==="runtime"?{l:(f.used_by&&f.used_by.length)?("Compartilhado · "+f.used_by.length+" app"+(f.used_by.length>1?"s":"")):"Runtime",t:(f.used_by&&f.used_by.length)?("Runtime compartilhado (contado uma vez em Flatpak) — usado por: "+f.used_by.join(", ")+(f.extension_of&&f.extension_of.length?" · extensão do runtime "+f.extension_of.join(", "):"")):"Runtime/extensão gerenciada pelo Flatpak. A falta de referência direta não prova que está sobrando.",cls:"okb"}:null}};
   const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:m.shortcut?"Instalado manualmente. Atalho: "+m.shortcut:"AppImage sem atalho no menu.",size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:m.protect_why||"",canProtect:true,dataSize:0,icon:m.icon||m.id,kind:"manual",path:m.path||m.shortcut||"",id:m.id,canOpen:true,ukey:"manual:"+m.id,actionLabel:"Desinstalar",lock:m.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
-  const gr=g=>({title:g.name,sub:prettyPath(g.path),desc:"Camada opcional de compatibilidade para jogos ("+g.source+"). Vai para a Lixeira ao remover.",size:g.size,date:g.date||"",badge:g.source||"Proton / Runner",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:g.protect_why||"",canProtect:true,dataSize:0,icon:"",kind:"gamerunner",path:g.path,id:g.id,canOpen:false,ukey:"",actionLabel:"Remover",lock:g.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
+  const gr=g=>({title:g.name,sub:prettyPath(g.path),desc:g.incomplete?"Download interrompido/parcial deixado pelo launcher ("+g.source+"). Seguro mover para a Lixeira.":"Camada opcional de compatibilidade para jogos ("+g.source+"). Vai para a Lixeira ao remover.",size:g.size,date:g.date||"",badge:g.source||"Proton / Runner",source:g.source||"Proton / Runner",usedBy:g.used_by||[],usedLabel:g.used_label||"",usedCls:g.used_cls||"nada",older:!!g.older,duplicate:!!g.duplicate,incomplete:!!g.incomplete,isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:g.protect_why||"",canProtect:true,dataSize:0,icon:"",kind:"gamerunner",path:g.path,id:g.id,canOpen:false,ukey:"",actionLabel:"Remover",lock:g.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
   if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp),(A.manual||[]).map(mn));
-  else if(S.tab==="gamedeps")rows=(A.game_runners||[]).map(gr).concat(A.pacman.filter(isGameDepPkg).map(pk),A.flatpak.filter(isGameDepFp).map(fp));
+  else if(S.tab==="gamedeps"){
+    const rList=(A.game_runners||[]).map(gr);
+    const sList=A.pacman.filter(isGameDepPkg).map(pk).concat(A.flatpak.filter(isGameDepFp).map(fp));
+    if(S.gdf==="runners")rows=rList;
+    else if(S.gdf==="sys")rows=sList;
+    else rows=rList.concat(sList);
+  }
   else if(S.tab==="deps")rows=A.pacman.filter(p=>!p.app).map(pk);
   else if(S.tab==="all")rows=A.pacman.map(pk);
   else{rows=A.flatpak.map(fp);marcarAntigos(rows);if(S.fk==="app")rows=rows.filter(r=>r.fkind==="app");else if(S.fk==="runtime")rows=rows.filter(r=>r.fkind==="runtime")}
@@ -11005,7 +11325,12 @@ function renderApps(keepFocus){syncSide();
     +(mostrarFiltros?`<div class="fb-filters"><div class="fb-hint">Filtros de texto na busca: tamanho:&gt;100mb · origem:sistema · usado-por:nome · estado:orfao</div><div class="fgrp"><span class="flab">Uso</span><div class="segctl" role="group" aria-label="Filtrar por uso">${segUso}</div>${S.use.state!=="done"?`<span class="mut small"><span class="spin"></span> calculando uso...</span>`:""}</div>${segOrigem}${segTipo}<div class="fsum"><span>${num(S.rows.length)} ${S.rows.length===1?"item":"itens"} · <span class="fw600">${fmt(total)}</span>${av?" exibidos":""}${av&&lockedTotal?` · ${fmt(lockedTotal)} protegidos/necessários`:""}</span>${filtrado?`<button class="link" data-a="clearfilters">Limpar filtros</button>`:""}</div></div>`:"")
     +`</div></div>`;
   if(S.tab==="flatpak"){const vel=S.rows.filter(r=>r.antigo);if(vel.length)h+=`<div class="tip">${vel.length} runtime(s) em versão antiga (${fmt(vel.reduce((a,r)=>a+r.size,0))}). Se nenhum app usa, dá para remover em <button class="link" data-a="view" data-v="home">Visão geral › Runtimes Flatpak sem uso</button>.</div>`}
-  if(S.tab==="gamedeps"){h+=`<div class="tip">Pacotes e runtimes que fazem jogos rodarem no Linux (Proton, Wine, Vulkan, DXVK, lib32, Gamescope, MangoHud). Só remova versões antigas que você tiver certeza de que nenhum jogo usa.</div>`}
+  if(S.tab==="gamedeps"){
+    const nRun=(A.game_runners||[]).length;
+    const nSys=A.pacman.filter(isGameDepPkg).length+A.flatpak.filter(isGameDepFp).length;
+    const gdf=S.gdf||"all";
+    h+=`<div class="row between mb10" style="gap:10px;flex-wrap:wrap"><div class="segctl" role="group" aria-label="Filtrar dependências de jogos"><button type="button" class="${gdf==="all"?"on":""}" data-a="gdf" data-v="all">Tudo (${num(nRun+nSys)})</button><button type="button" class="${gdf==="runners"?"on":""}" data-a="gdf" data-v="runners">Protons e runners (${num(nRun)})</button><button type="button" class="${gdf==="sys"?"on":""}" data-a="gdf" data-v="sys">Bibliotecas e sistema (${num(nSys)})</button></div><span class="mut small">Protons e runners removidos vão para a Lixeira (restauráveis).</span></div>`;
+  }
   if(!S.rows.length)h+=`<div class="card"><div class="empty apps-empty"><div class="ae-ic">${svg("search")}</div><b>${S.use.state!=="done"?"Calculando uso...":"Nenhum aplicativo encontrado"}</b>${S.use.state==="done"?`<span>Tente outro termo ou limpe os filtros para ver tudo de novo.</span>`:""}${filtrado?"<div class='mt10'><button class='btn' data-a='clearfilters'>Limpar filtros</button></div>":""}</div></div>`;
   else{
     let displayRows=visibleRows.map((r,i)=>({r,i,group:null,inGroup:false}));
@@ -11034,19 +11359,34 @@ function renderApps(keepFocus){syncSide();
         else metaParts.push(`<span class="meta-txt">${esc((r.isDep?r.sub.split(" · ").slice(1).join(" · ")||r.sub:r.sub).replace(/ · /g," • "))}</span>`);
         if(r.isSystem)metaParts.push(`<span class="u sys" title="${esc(r.systemWhy||"Componente do sistema operacional")}">Sistema</span>`);
         else if(r.badge&&(r.kind==="pacman"||r.fkind==="runtime")&&!(r.isDep&&r.nvia))metaParts.push(`<span class="meta-txt">${esc(r.badge)}</span>`);
+        if(r.kind==="gamerunner"){
+          if(r.usedLabel)metaParts.push(`<span class="u ${r.usedCls||"nada"}" title="${esc(r.usedBy&&r.usedBy.length?"Usado em: "+r.usedBy.join(", "):r.usedLabel)}">${esc(r.usedLabel)}</span>`);
+          if(r.older)metaParts.push(`<span class="u velho" title="Há uma versão mais nova deste runner na mesma pasta.">Versão mais antiga</span>`);
+          if(r.duplicate)metaParts.push(`<span class="u warn" title="Existe outra pasta com o mesmo nome (diferença apenas de maiúsculas/minúsculas).">Duplicado</span>`);
+        }
         if(u)metaParts.push(`<span class="u ${u.cls}" title="${esc(u.tip)}">${esc(u.txt)}</span>`);
         if(r.isOrfao)metaParts.push(`<span class="u inutil" title="Nenhum aplicativo instalado usa este pacote.">Órfão</span>`);
         if(r.isOpc)metaParts.push(`<span class="u opc" title="Ninguém exige este pacote; ele só é um recurso opcional de: ${esc(r.optfor.slice(0,8).join(", ")||"outros pacotes")}.">Opcional</span>`);
         if(r.antigo)metaParts.push(`<span class="u velho" title="Há uma versão mais nova instalada.">Versão antiga</span>`);
       }else{
         if(r.kind==="manual")metaParts.push(caminhoChip(r,i));
+        if(r.kind==="gamerunner"){
+          if(r.usedLabel)metaParts.push(`<span class="u ${r.usedCls||"nada"}" title="${esc(r.usedBy&&r.usedBy.length?"Usado em: "+r.usedBy.join(", "):r.usedLabel)}">${esc(r.usedLabel)}</span>`);
+          if(r.older)metaParts.push(`<span class="u velho" title="Há uma versão mais nova deste runner na mesma pasta.">Versão mais antiga</span>`);
+          if(r.duplicate)metaParts.push(`<span class="u warn" title="Existe outra pasta com o mesmo nome (diferença apenas de maiúsculas/minúsculas).">Duplicado</span>`);
+        }
         if(sb&&sb.txt!=="Flatpak")metaParts.push(`<span class="u ${sb.cls}" title="${esc(sb.tip)}">${esc(sb.txt)}</span>`);
       }
       const meta=av?`<span class="meta-cols"><span class="mc mc-orig">${origemPills(r)}</span><span class="mc mc-info">${metaParts.slice(1).filter(Boolean).join("")}</span></span>`:metaParts.filter(Boolean).join("");
       const exp=S.appOpen&&S.appOpen.has(r.id);
       let extra=[];
       if(r.desc)extra.push(esc(r.desc));
-      if(!av&&r.kind!=="manual")extra.push(`<span class="mut">${esc(r.sub)}</span>`);
+      if(r.kind==="gamerunner"){
+        if(r.usedBy&&r.usedBy.length)extra.push(`<b>Usado em:</b> ${esc(r.usedBy.slice(0,8).join(", "))}${r.usedBy.length>8?` +${r.usedBy.length-8}`:""}`);
+        if(r.date)extra.push(`<b>Instalado/atualizado em:</b> ${esc(r.date)}`);
+        extra.push(`<b>Local:</b> <code>${esc(prettyPath(r.path||""))}</code> <button type="button" class="link" style="margin:0 0 0 6px" data-a="appopenfolder" data-v="${i}">Abrir pasta</button>`);
+      }
+      if(!av&&r.kind!=="manual"&&r.kind!=="gamerunner")extra.push(`<span class="mut">${esc(r.sub)}</span>`);
       if(u){
         if(u.via&&u.via.length)extra.push(`<b>Usado por:</b> ${esc(u.via.slice(0,5).join(", "))}${u.via.length>5?` +${u.via.length-5}`:""}`);
         else if(u.onde)extra.push(`<b>${u.now?"Em execução":"Último sinal"}:</b> ${esc(short(u.onde))}`);
@@ -12760,7 +13100,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="sf"){S.sf=v;S.appsLimit=100;renderApps()}
   else if(a==="appcopypath"){const r=S.rows[+v];if(r&&r.path){await copy(r.path);announce("Caminho copiado")}}
   else if(a==="appopen"){const r=S.rows[+v];if(!r)return;const res=await post("/api/app-open",{kind:r.kind,id:r.id,inst:r.inst||""});if(res&&res.ok)announce(res.dry?"Modo simulação: nada foi aberto.":`Abrindo ${r.title}…`);else alert("Não foi possível abrir o programa: "+((res&&res.error)||"erro"))}
-  else if(a==="appopenfolder"){const r=S.rows[+v];if(!r)return;const res=await post("/api/manual/open-folder",{id:r.id});if(res&&!res.ok)alert("Não foi possível abrir a pasta: "+(res.error||"erro"))}
+  else if(a==="gdf"){S.gdf=v;S.appsLimit=100;renderApps()}
+  else if(a==="appopenfolder"){const r=S.rows[+v];if(!r)return;const res=await post("/api/manual/open-folder",{id:r.id,kind:r.kind});if(res&&!res.ok)alert("Não foi possível abrir a pasta: "+(res.error||"erro"))}
   else if(a==="openprot"){protectedModal()}
   else if(a==="unprotexcl"){const excl=(S.cfg.exclusoes||[]).filter(x=>x!==v);const r=await post("/api/config",{exclusoes:excl});if(r&&!r.error){S.cfg=r;S.cats.forEach(c=>{S.sizes[c.key]=undefined;S.det[c.key]=undefined});protectedModal();if(S.view==="home"){renderHome();loadSizes(S.cats.map(x=>x.key))}else if(S.view==="settings")renderSettings()}}
   else if(a==="unprotapp"){const i=v.indexOf(":");const kind=i>0?v.slice(0,i):"pacman",id=i>0?v.slice(i+1):v;const r=await post("/api/app-protect",{kind,id,protect:false});if(r&&r.ok){S.cfg.apps_protegidos=r.apps_protegidos||[];S.cfg.protegidos_extra=r.protegidos_extra||[];S.cats.forEach(c=>{S.sizes[c.key]=undefined;S.det[c.key]=undefined});protectedModal();if(S.view==="home"){renderHome();loadSizes(S.cats.map(x=>x.key))}else if(S.view==="settings")renderSettings();else if(S.view==="apps")loadApps(true)}}
