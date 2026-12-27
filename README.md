@@ -122,8 +122,8 @@ Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os n
 ```bash
 sudo pacman -S --needed base-devel
 mkdir -p linux-clean-space-build && cd linux-clean-space-build
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.4.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.4.0/linux-clean-space.install
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/latest/download/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/latest/download/linux-clean-space.install
 makepkg -si
 linux-clean-space
 ```
