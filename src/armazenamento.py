@@ -8660,7 +8660,7 @@ input[type=checkbox]{width:16px;height:16px;margin-top:6px;accent-color:var(--ac
 .imp-perfil{background:rgba(244,114,182,.16);color:#f472b6;border-color:rgba(244,114,182,.35)}
 /* actionbar */
 .actionbar{position:fixed;left:var(--sw);right:0;bottom:0;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:saturate(140%) blur(10px);-webkit-backdrop-filter:saturate(140%) blur(10px);border-top:1px solid var(--line);padding:12px 24px;z-index:6}
-.actionbar .in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:12px}
+.actionbar .in{max-width:1680px;margin:0 auto;display:flex;align-items:center;gap:12px}
 .mut{color:var(--mut)}.ok{color:var(--ok)}.err{color:var(--err)}.small{font-size:12px}
 .fw600{font-weight:600;color:var(--fg)}
 /* hero / cleanup */
@@ -9004,7 +9004,7 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .nav.on .nb{background:var(--accs);color:var(--accsfg)}
 .nsec{font-size:10.5px;letter-spacing:.55px;padding:13px 10px 5px;color:var(--faint)}
 #main{margin-left:var(--sw)}
-#app{max-width:1240px;padding:32px 40px 120px}
+#app{max-width:1680px;width:100%;padding:28px 36px 120px}
 .crumb{font-size:22px;font-weight:700;letter-spacing:-.5px;margin:0 0 20px;gap:6px}
 .crumb span{font-weight:500;color:var(--faint)}
 .crumb i{color:var(--faint);font-weight:400}
@@ -9358,8 +9358,9 @@ body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 .fbar{border-radius:14px}
 .segctl button{padding:6px 12px;transition:background .12s,color .12s}
 .btn{min-height:34px}
-.btn.dng{background:transparent;border-color:var(--line2);color:var(--mut)}
-.btn.dng:hover{background:var(--errs);border-color:var(--errb);color:var(--errsfg)}
+.btn.dng:not(:disabled){background:color-mix(in srgb,var(--err) 13%,transparent);border-color:color-mix(in srgb,var(--err) 50%,var(--line));color:#ff7b72;font-weight:600}
+.btn.dng:not(:disabled):hover{background:color-mix(in srgb,var(--err) 24%,transparent);border-color:var(--err);color:#ffd5d2}
+.btn.dng:disabled{opacity:.38;background:transparent;border-color:var(--line);color:var(--faint)}
 .apps-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin:12px 0}
 .asum.card{display:flex;align-items:center;flex-wrap:wrap;gap:11px;padding:11px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
 .asum.warn{border-color:color-mix(in srgb,var(--warn) 34%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--warn) 7%,var(--card)),var(--card))}
@@ -9772,7 +9773,7 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;background:ra
 .sel{min-width:118px;background-color:var(--card2)}
 .btn.pri:disabled{opacity:.45;box-shadow:none;cursor:default;transform:none!important}
 #cfgstate{font-weight:550}
-@media(min-width:1500px){#app{max-width:1360px}}
+@media(min-width:1500px){#app{max-width:1760px;padding:30px 44px 120px}}
 
 
 
@@ -10049,6 +10050,7 @@ image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5
 file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
 doc:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
 download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+refresh:'<path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>',
 music:'<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
 video:'<rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/>',
 monitor:'<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
@@ -10624,12 +10626,13 @@ function sideHtml(){
     :(S.update&&S.update.disponivel
       ?`<button type="button" class="nav nav-upd" data-a="updmodal" title="Nova versão v${esc(S.update.ultima)} disponível">${svg("download")}<span class="nt">Atualizar aplicativo<small>v${esc(S.update.ultima)} disponível</small></span></button>`
       :"");
+  const updCheckBtn=`<button type="button" class="nav nav-gh" data-a="sideupdcheck" title="Verificar se há nova versão disponível">${svg("refresh")}<span class="nt">Verificar atualizações</span></button>`;
   const ghBtn=`<button type="button" class="nav nav-gh" data-a="opengithub" title="Abrir repositório no GitHub">${svg("github")}<span class="nt">GitHub ↗</span></button>`;
   const phReady=(S.phone&&S.phone.devices||[]).some(d=>d.ready);
   const phCnt=(S.phone&&S.phone.trash&&S.phone.trash.count)?S.phone.trash.count:0;
   const phBadge=phReady?`<span class="okd" title="Celular conectado e pronto"></span>${phCnt?`<span class="nb">${phCnt}</span>`:""}`:"";
   const phBtn=`<button class="nav${S.view==="phone"?" on":""}" data-a="view" data-v="phone" title="Celular (Android via ADB)" aria-label="Celular"${S.view==="phone"?' aria-current="page"':""}>${svg("phone")}<span class="nt">Celular<small>${phReady?"Conectado via ADB":"USB ou Wi-Fi (ADB)"}</small></span>${phBadge}</button>`;
-  return `<div class="brandrow"><div class="brand"><img src="/logo.svg" alt="" width="30" height="30"><span>Linux Clean Space</span></div>${toggle}</div>${updBtn}<div class="nsec">Espaço</div>${b(NAV[0])}${b(NAV[1])}<div class="nsec">Análise</div>${b(NAV[2])}${b(NAV[3])}${b(NAV[4])}<div class="nsec">Dispositivos</div>${phBtn}<div class="grow"></div>${ghBtn}${b(["settings","Configurações","gear"])}`;
+  return `<div class="brandrow"><div class="brand"><img src="/logo.svg" alt="" width="30" height="30"><span>Linux Clean Space</span></div>${toggle}</div>${updBtn}<div class="nsec">Espaço</div>${b(NAV[0])}${b(NAV[1])}<div class="nsec">Análise</div>${b(NAV[2])}${b(NAV[3])}${b(NAV[4])}<div class="nsec">Dispositivos</div>${phBtn}<div class="grow"></div>${updCheckBtn}${ghBtn}${b(["settings","Configurações","gear"])}`;
 }
 function applySide(){document.documentElement.dataset.side=S.sideMini?"mini":"full"}
 function toggleSide(){S.sideMini=!S.sideMini;try{localStorage.setItem("lcs-side-mini",S.sideMini?"1":"0")}catch(e){}applySide();syncSide();announce(S.sideMini?"Menu recolhido, só ícones":"Menu completo")}
@@ -12490,7 +12493,7 @@ function histHtml(){
     return `<div class="trow hist-compact"><span class="ti">${svg("pulse")}</span><span class="tx"><b>Histórico e auditoria local</b><small><b style="color:var(--ok)">${fmt(H.total)}</b> liberados · ${H.n} ${H.n===1?"limpeza":"limpezas"} · ${fmt(H.mes)} neste mês${desfaz?` · ${desfaz} restaurável`:""}</small></span><button type="button" class="btn sm pri" data-a="histfull">Ver histórico ▾</button></div>`;
   }
   const dt=t=>{const d=new Date(t*1000);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"short"})+" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})};
-  let h=`<div class="card hist"><div class="ht2"><div class="ht-left"><span class="ht-ic">${svg("pulse")}</span><div><b>Histórico e auditoria local</b><div class="ht-sub">Registro local dos últimos ${H.dias||90} dias · desfazer por lote e auditoria exportável</div></div></div><div class="row" style="gap:8px;flex-wrap:wrap">${H.n?`<button type="button" class="btn sm" data-a="exportaudit">Exportar auditoria (.md)</button><button type="button" class="btn sm ${S.histOpen?"":"pri"}" data-a="histtoggle">${S.histOpen?"Ocultar lista ▴":"Ver lista ▾"}</button>`:""}</div></div>`;
+  let h=`<div class="card hist"><div class="ht2"><div class="ht-left"><span class="ht-ic">${svg("pulse")}</span><div><b>Histórico e auditoria local</b><div class="ht-sub">Registro local dos últimos ${H.dias||90} dias · desfazer por lote e auditoria exportável</div></div></div><div class="row" style="gap:8px;flex-wrap:wrap">${H.n?`<button type="button" class="btn sm" data-a="exportaudit">Exportar auditoria (.md)</button>`:""}</div></div>`;
   const bars=H.n?(()=>{const L=H.items.slice(0,12).reverse(),mx=Math.max(1,...L.map(x=>x.freed));return `<div class="tile tchart"><div class="bars" role="img" aria-label="Espaço liberado nas últimas ${L.length} limpezas">${L.map((x,i)=>`<i class="${i===L.length-1?"n":""}" title="${esc(x.nome)} (${dt(x.t)}): ${fmt(x.freed)}" style="height:${Math.max(8,Math.round(x.freed/mx*100))}%"></i>`).join("")}</div><span>últimas ${L.length} ${L.length===1?"limpeza":"limpezas"}</span></div>`})():"";
   h+=`<div class="tiles${H.n?" w4":""}"><div class="tile hi"><b>${fmt(H.total)}</b><span>liberados no total</span></div><div class="tile"><b>${fmt(H.mes)}</b><span>neste mês</span></div><div class="tile"><b>${H.n}</b><span>${H.n===1?"limpeza":"limpezas"}</span></div>${bars}</div>`;
   if(!H.n)h+=`<div class="mut small" style="margin-top:10px">Quando você limpar algo, o registro aparece aqui.</div>`;
@@ -12499,7 +12502,7 @@ function histHtml(){
     const undoBtn=x.desfazivel?`<button type="button" class="btn sm" data-a="histundo" data-v="${esc(x.id)}">Desfazer lote</button>`:x.can_undo?`<button type="button" class="btn sm" data-a="undobatch" data-v="${x.t}">Desfazer lote</button>`:"";
     return `<div class="hl-row"><span class="hd">${dt(x.t)}</span><span class="hn" title="${esc(x.nome)}"><span class="hn-txt">${esc(x.nome)}</span>${badge}</span>${undoBtn}<span class="hz">${fmt(x.freed)}</span></div>`;
   }).join("")}</div>`;
-  return h+(H.n?`<div class="row between mt12"><span class="mut small">Tudo fica salvo apenas neste computador, sem telemetria.</span><button type="button" class="btn sm" data-a="histfull">Recolher ▴</button></div>`:"")+`</div>`;
+  return h+(H.n?`<div class="row between mt12" style="gap:10px;flex-wrap:wrap"><span class="mut small">Tudo fica salvo apenas neste computador, sem telemetria.</span><div class="row" style="gap:8px"><button type="button" class="btn sm" data-a="histfull">Recolher ▴</button><button type="button" class="btn sm ${S.histOpen?"":"pri"}" data-a="histtoggle">${S.histOpen?"Ocultar lista ▴":"Ver lista ▾"}</button></div></div>`:"")+`</div>`;
 }
 
 const waitMs=ms=>new Promise(r=>setTimeout(r,ms));
@@ -12801,6 +12804,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="opengithub"){post("/api/open-github",{})}
   else if(a==="togglebg"){S.cfg.segundo_plano=!S.cfg.segundo_plano;saveCfg();renderSettings()}
   else if(a==="updchecknow"){S.updStatus="Verificando...";renderSettings();await checkUpdates(true);S.updStatus=S.update&&S.update.ok?(S.update.disponivel?`Nova versão v${S.update.ultima} disponível!`:"Você já está na versão mais recente."):"Não foi possível verificar agora.";if(S.view==="settings")renderSettings()}
+  else if(a==="sideupdcheck"){modal(`<h4>Verificando atualizações…</h4><div class="mut"><span class="spin"></span> Consultando o repositório no GitHub.</div>`);await checkUpdates(true);if(S.update&&S.update.ok&&S.update.disponivel){updateModal()}else if(S.update&&S.update.ok){modal(`<h4 class="ok">✓ Tudo atualizado</h4><div class="mut">Você já está na versão mais recente (<b>v${esc(VERSAO)}</b>).</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4>Não foi possível verificar</h4><div class="mut">Não foi possível consultar atualizações agora. Verifique sua conexão e tente novamente.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
   else if(a==="updmodal"){const u=S.update||{};modal(`<h4>Atualização disponível (v${esc(u.ultima||"")})</h4><div class="mut">Versão atual: <b>v${esc(VERSAO)}</b> → Nova versão: <b>v${esc(u.ultima||"")}</b></div>${u.notas?`<div class="tip mt10" style="white-space:pre-line;max-height:180px;overflow:auto">${esc(u.notas)}</div>`:""}<div class="btns"><button class="btn" data-a="closemodal">Depois</button><button class="btn" data-a="opengithub">Ver no GitHub ↗</button><button class="btn pri" data-a="updapply">Atualizar agora</button></div>`)}
   else if(a==="updapply"){modal(`<h4>Atualizando aplicativo...</h4><div class="mut"><span class="spin"></span> Baixando a nova versão do repositório oficial...</div>`);let r={};try{r=await post("/api/update/apply",{})}catch(e){r={ok:false,error:String(e)}}if(r.ok&&r.restart_required){S.updateApplied=true;syncSide();modal(`<h4 class="ok">✓ Atualização concluída${r.dry?" (simulação)":""}</h4><div class="mut">A versão <b>v${esc(r.version||"")}</b> foi instalada. <b>Reinicie o Linux Clean Space</b> para aplicar as novidades.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}else if(r.ok&&r.manual){modal(`<h4>Página da release aberta</h4><div class="mut">Como o aplicativo não está rodando a partir de um AppImage gravável, abrimos a página oficial da release no navegador para você atualizar.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4 class="err">Não foi possível atualizar</h4><div class="err">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Fechar</button></div>`)}}
   else if(a==="updrestart"){modal(`<h4 class="ok">Reinicie o aplicativo</h4><div class="mut">A nova versão já foi baixada e aplicada. Feche completamente o Linux Clean Space (inclusive na bandeja, se o segundo plano estiver ativo) e abra novamente para usar a atualização.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}
