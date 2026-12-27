@@ -2735,7 +2735,13 @@ def desfazer_lote_historico(t_ref: int):
             _TAM_CACHE.clear()
         if paths_rest:
             invalidar_tamanhos_caminhos(paths_rest)
-    return {"ok": ok_n > 0 or not erros, "dry": False, "restored": ok_n, "errors": erros}
+    return {
+        "ok": ok_n > 0,
+        "dry": False,
+        "restored": ok_n,
+        "errors": erros,
+        "error": "; ".join(erros) if (ok_n == 0 and erros) else "",
+    }
 
 
 _LAST_EXPORT_DIR = [""]
@@ -11621,6 +11627,7 @@ function welcomeModal(){
 }
 async function loadBgStatus(){try{S.bg=await api("/api/bg/status")}catch(e){}if(S.view==="home")renderHome()}
 function bgRecsHtml(){
+  if(!S.cfg.segundo_plano||S.cfg.analise_segundo_plano===false)return "";
   const recs=(S.bg&&S.bg.recs)||[];
   if(!recs.length)return "";
   return `<div class="card" style="border-color:var(--accb);background:color-mix(in srgb,var(--acc) 6%,var(--card))"><div class="row between mb8"><b style="font-size:14px">Recomendações da análise em segundo plano</b><button type="button" class="link" data-a="bgdismiss">Dispensar</button></div>${recs.map(r=>`<div class="row between" style="padding:7px 0;border-top:1px solid var(--line);gap:10px;flex-wrap:wrap"><div><b style="font-size:13px">${esc(r.title)}</b><div class="mut small">${esc(r.desc)}</div></div><button type="button" class="btn sm" data-a="bgreview" data-v="${esc(r.action||"home")}">Revisar</button></div>`).join("")}</div>`;
@@ -11777,7 +11784,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="toggleautostart"){S.cfg.iniciar_com_sistema=!S.cfg.iniciar_com_sistema;saveCfg();renderSettings()}
   else if(a==="bgscannow"){S.bgMsg="Analisando...";if(S.view==="settings")renderSettings();const r=await post("/api/bg/scan-now",{});S.bg={recs:r.recs||[],last_run:r.last_run||0};S.bgMsg=(r.recs&&r.recs.length)?`${r.recs.length} recomendação(ões) encontrada(s).`:"Tudo em ordem — nenhuma recomendação agora.";if(S.view==="settings")renderSettings();if(S.view==="home")renderHome()}
   else if(a==="bgdismiss"){await post("/api/bg/dismiss",{});S.bg.recs=[];renderHome()}
-  else if(a==="bgreview"){S.view=v||"home";render();if(S.view==="apps"&&!S.apps)loadApps();if(S.view==="hd")hdInit()}
+  else if(a==="bgreview"){const dest=v||"home";if(dest==="home"&&S.view==="home"){const b=document.querySelector(".bub");if(b)b.scrollIntoView({behavior:"smooth",block:"start"})}else{S.view=dest;render();if(S.view==="apps"&&!S.apps)loadApps();if(S.view==="hd")hdInit()}}
   else if(a==="showwelcome"){welcomeModal()}
   else if(a==="closewelcome"){modal("");if(!S.cfg.boas_vindas_visto){S.cfg.boas_vindas_visto=true;post("/api/config",{boas_vindas_visto:true}).catch(()=>{})}}
   else if(a==="phpair"){const pa=(document.getElementById("phpairaddr")||{}).value||S.phone.pairAddr,pc=(document.getElementById("phpaircode")||{}).value||S.phone.pairCode;S.phone.pairAddr=pa;S.phone.pairCode=pc;S.phone.busy=true;S.phone.msg="Pareando...";S.phone.msgOk=true;renderPhone();const r=await post("/api/phone/pair",{addr:pa,code:pc});S.phone.busy=false;S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.message||"Pareado! Agora informe o IP:porta principal e clique em Conectar Wi-Fi."):(r.error||"Falha no pareamento.");renderPhone()}
