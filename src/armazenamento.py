@@ -7382,8 +7382,24 @@ def _verificar_sha256_arquivo(caminho: str, nome_asset: str, sha_texto: str) -> 
     return True, atual
 
 
+def _atualizar_desktop_appimage(old_path: str, new_path: str):
+    """Atualiza Exec= nos atalhos .desktop locais (menu e autostart) após renomear o AppImage."""
+    if not old_path or not new_path or old_path == new_path:
+        return
+    for dfile in (HOME / ".local/share/applications/linux-clean-space.desktop",
+                  HOME / ".config/autostart/linux-clean-space.desktop"):
+        try:
+            if not dfile.is_file():
+                continue
+            txt = dfile.read_text(encoding="utf-8", errors="ignore")
+            if old_path in txt:
+                dfile.write_text(txt.replace(old_path, new_path), encoding="utf-8")
+        except OSError:
+            pass
+
+
 def aplicar_atualizacao():
-    """Atualiza o AppImage em uso com verificação de SHA-256 ou abre a página da release."""
+    """Atualiza o AppImage em uso com verificação de SHA-256, renomeando para a nova versão e atualizando .desktop."""
     info = verificar_atualizacao(forcar=True)
     if not info.get("ok"):
         return {"ok": False, "error": info.get("error") or "Não foi possível consultar atualizações."}
@@ -7396,7 +7412,10 @@ def aplicar_atualizacao():
     if DRY:
         return {"ok": True, "dry": True, "restart_required": True, "version": info["ultima"]}
     if appimage_path and asset_url.startswith(f"{REPO_URL}/releases/") and os.access(os.path.dirname(appimage_path) or ".", os.W_OK):
-        tmp = appimage_path + ".new"
+        pasta = os.path.dirname(appimage_path) or "."
+        nome_novo = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.basename(asset_name or "")).strip(".-")
+        destino = os.path.join(pasta, nome_novo) if (nome_novo and nome_novo.endswith(".AppImage")) else appimage_path
+        tmp = destino + ".new"
         try:
             import urllib.request
             req = urllib.request.Request(asset_url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
@@ -7414,8 +7433,16 @@ def aplicar_atualizacao():
                     raise RuntimeError(msg_h)
                 sha_ok = True
             os.chmod(tmp, 0o755)
-            os.replace(tmp, appimage_path)
-            return {"ok": True, "restart_required": True, "version": info["ultima"], "sha256_verified": sha_ok}
+            os.replace(tmp, destino)
+            if destino != appimage_path:
+                _atualizar_desktop_appimage(appimage_path, destino)
+                try:
+                    if os.path.exists(appimage_path):
+                        os.unlink(appimage_path)
+                except OSError:
+                    pass
+            return {"ok": True, "restart_required": True, "version": info["ultima"],
+                    "sha256_verified": sha_ok, "path": destino}
         except Exception as e:  # noqa: BLE001
             try:
                 if os.path.exists(tmp):
@@ -9245,6 +9272,15 @@ input[type=checkbox]{width:16px;height:16px;margin-top:6px;accent-color:var(--ac
 .modal-scroll-down{position:sticky;bottom:6px;margin-left:auto;margin-top:-36px;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--acc);color:#fff;border:1px solid rgba(255,255,255,.18);box-shadow:0 8px 22px rgba(0,0,0,.48);cursor:pointer;z-index:6;transition:transform .16s ease,background .16s ease}
 .modal-scroll-down:hover{background:#5c98ff;transform:translateY(2px)}
 .modal-scroll-down[hidden]{display:none}
+.g-temp{position:relative;height:7px;border-radius:999px;background:linear-gradient(90deg,#3b82f6 0%,#22c55e 38%,#f59e0b 70%,#ef4444 100%);margin-top:8px}
+.g-pin{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid #0b0e14;box-shadow:0 1px 6px rgba(0,0,0,.6);transform:translate(-50%,-50%)}
+.g-bar{height:7px;border-radius:999px;background:var(--track);overflow:hidden;margin-top:8px}
+.g-fill{height:100%;border-radius:999px;transition:width .25s ease}
+.g-lbl{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:5px;font-size:11px;font-weight:600}
+.g-pill{display:inline-flex;align-items:center;gap:5px;margin-top:7px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:650}
+.g-pill.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok);border:1px solid color-mix(in srgb,var(--ok) 30%,transparent)}
+.g-pill.warn{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 30%,transparent)}
+.g-pill.err{background:color-mix(in srgb,var(--err) 14%,transparent);color:var(--err);border:1px solid color-mix(in srgb,var(--err) 30%,transparent)}
 .modal h4{margin:0 0 10px;font-size:17px;font-weight:650;letter-spacing:-.25px;color:var(--fg)}
 .modal ul{margin:8px 0 14px;padding-left:20px;color:var(--mut)}
 .modal code,.code{display:block;background:var(--hover);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;margin:10px 0;color:var(--fg)}
@@ -11039,8 +11075,8 @@ Object.assign(I18N,{"Kernels antigos":"Old kernels","Mantém o kernel em uso e u
 Object.assign(I18N_ES,{"Kernels antigos":"Kernels antiguos","Mantém o kernel em uso e um reserva; só oferece os extras além de 2":"Mantiene el kernel en uso y uno de reserva; solo ofrece los extras más allá de 2","Snapshots antigos do sistema":"Snapshots antiguos del sistema","Pontos de restauração do Snapper; mantém os 2 mais recentes":"Puntos de restauración de Snapper; mantiene los 2 más recientes","Cache do Bun":"Caché de Bun","Pacotes baixados; o Bun baixa de novo se precisar":"Paquetes descargados; Bun los descarga de nuevo si hace falta"});
 I18N_RE.push([/^Imagens paradas \((.+)\)$/,(m,a)=>"Unused images ("+a+")"]);
 I18N_RE_ES.push([/^Imagens paradas \((.+)\)$/,(m,a)=>"Imágenes sin uso ("+a+")"]);
-Object.assign(I18N,{"Desfazer esta limpeza":"Undo this cleanup","Desfazer":"Undo","Esta limpeza já foi desfeita":"This cleanup was already undone","Restaurar os itens desta limpeza?":"Restore the items from this cleanup?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"They return from the trash to their original place. If something is already there, that item stays in the trash.","Itens restaurados":"Items restored","Segure para esvaziar tudo":"Hold to empty everything","Digite ESVAZIAR para liberar o botão":"Type ESVAZIAR to enable the button","Maiores itens":"Largest items","Mais recentes":"Most recent","Parecem perfil de app":"Look like app profiles","Confira: pode ter login, extensões ou dados do app.":"Check: may contain logins, extensions or app data.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"I backed up what matters on this partition (or there is nothing important on it)","Prévia da partição":"Partition preview","Rótulo":"Label","Sem rótulo":"No label","Montagem":"Mount point","Não montada":"Not mounted","Pastas principais":"Main folders","Nenhuma pasta visível (ou partição não montada)":"No visible folders (or partition not mounted)","Espaço livre":"Free space","Tamanho":"Size","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"I understand: there is an app profile in this cleanup and only real cache will be cleaned; the profile stays.","Aguardando a prévia para conferir perfil...":"Waiting for the preview to check for profiles...","Cópia que fica":"Copy that stays","Vai para a lixeira":"Goes to the trash","Apagar esta cópia":"Delete this copy","Pasta":"Folder","Caminho completo":"Full path","Comparar cópias lado a lado":"Compare copies side by side","modificado":"modified","Dependências de jogos":"Gaming deps","Protegidos":"Protected","Ver protegidos":"View protected","Itens protegidos":"Protected items","Caches e pastas protegidas":"Protected caches & folders","Aplicativos protegidos":"Protected apps","Pacotes protegidos":"Protected packages","Downloads incompletos":"Incomplete downloads","Download incompleto":"Incomplete download","Protons e runners":"Protons & runners","Bibliotecas e sistema":"Libraries & system","Incluir dados, caches e runners do aplicativo":"Include app data, caches & runners","Verificar atualizações":"Check for updates","Ver histórico ▾":"View history ▾","Recolher ▴":"Collapse ▴","Ver lista ▾":"Show list ▾","Ocultar lista ▴":"Hide list ▴","Exportar auditoria (.md)":"Export audit log (.md)","Desfazer lote":"Undo batch","Versão mais antiga":"Older version","Duplicado":"Duplicate","Nenhuma garrafa criada":"No bottles created","Nenhuma garrafa usa":"No bottle uses it","Nenhum jogo configurado":"No games configured","Nenhum jogo usa":"No game uses it","Padrão da Steam":"Steam default","Histórico e auditoria local":"Local history & audit","Atualizar":"Refresh","Simular":"Simulate","Selecionar sem uso":"Select unused","Remover selecionados":"Remove selected","Vão para a Lixeira (restauráveis)":"Moving to Trash (restorable)","Desinstalar pelo sistema":"System uninstall","Recolher cópias ▴":"Collapse copies ▴"});
-Object.assign(I18N_ES,{"Desfazer esta limpeza":"Deshacer esta limpieza","Desfazer":"Deshacer","Esta limpeza já foi desfeita":"Esta limpieza ya fue deshecha","Restaurar os itens desta limpeza?":"¿Restaurar los elementos de esta limpieza?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"Vuelven de la papelera a su lugar original. Si ya hay algo allí, ese elemento se queda en la papelera.","Itens restaurados":"Elementos restaurados","Segure para esvaziar tudo":"Mantén presionado para vaciar todo","Digite ESVAZIAR para liberar o botão":"Escribe ESVAZIAR para habilitar el botón","Maiores itens":"Elementos más grandes","Mais recentes":"Más recientes","Parecem perfil de app":"Parecen perfiles de app","Confira: pode ter login, extensões ou dados do app.":"Revisa: puede tener inicios de sesión, extensiones o datos de la app.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"Ya hice copia de lo importante en esta partición (o no hay nada importante en ella)","Prévia da partição":"Vista previa de la partición","Rótulo":"Etiqueta","Sem rótulo":"Sin etiqueta","Montagem":"Punto de montaje","Não montada":"No montada","Pastas principais":"Carpetas principales","Nenhuma pasta visível (ou partição não montada)":"Ninguna carpeta visible (o partición no montada)","Espaço livre":"Espacio libre","Tamanho":"Tamaño","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"Entendido: hay un perfil de app en esta limpieza y solo se limpiará la caché real; el perfil se queda.","Aguardando a prévia para conferir perfil...":"Esperando la vista previa para revisar perfiles...","Cópia que fica":"Copia que se queda","Vai para a lixeira":"Va a la papelera","Apagar esta cópia":"Borrar esta copia","Pasta":"Carpeta","Caminho completo":"Ruta completa","Comparar cópias lado a lado":"Comparar copias lado a lado","modificado":"modificado","Dependências de jogos":"Deps. de juegos","Protegidos":"Protegidos","Ver protegidos":"Ver protegidos","Itens protegidos":"Elementos protegidos","Caches e pastas protegidas":"Cachés y carpetas protegidas","Aplicativos protegidos":"Aplicaciones protegidas","Pacotes protegidos":"Paquetes protegidos","Downloads incompletos":"Descargas incompletas","Download incompleto":"Descarga incompleta","Protons e runners":"Protons y runners","Bibliotecas e sistema":"Bibliotecas y sistema","Incluir dados, caches e runners do aplicativo":"Incluir datos, cachés y runners de la app","Verificar atualizações":"Buscar actualizaciones","Ver histórico ▾":"Ver historial ▾","Recolher ▴":"Contraer ▴","Ver lista ▾":"Ver lista ▾","Ocultar lista ▴":"Ocultar lista ▴","Exportar auditoria (.md)":"Exportar auditoría (.md)","Desfazer lote":"Deshacer lote","Versão mais antiga":"Versión más antigua","Duplicado":"Duplicado","Nenhuma garrafa criada":"Sin botellas creadas","Nenhuma garrafa usa":"Ninguna botella lo usa","Nenhum jogo configurado":"Sin juegos configurados","Nenhum jogo usa":"Ningún juego lo usa","Padrão da Steam":"Predeterminado de Steam","Histórico e auditoria local":"Historial y auditoría local","Atualizar":"Actualizar","Simular":"Simular","Selecionar sem uso":"Seleccionar sin uso","Remover selecionados":"Eliminar seleccionados","Vão para a Lixeira (restauráveis)":"Van a la Papelera (restaurables)","Desinstalar pelo sistema":"Desinstalar por el sistema","Recolher cópias ▴":"Contraer copias ▴"});
+Object.assign(I18N,{"Desfazer esta limpeza":"Undo this cleanup","Desfazer":"Undo","Esta limpeza já foi desfeita":"This cleanup was already undone","Restaurar os itens desta limpeza?":"Restore the items from this cleanup?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"They return from the trash to their original place. If something is already there, that item stays in the trash.","Itens restaurados":"Items restored","Segure para esvaziar tudo":"Hold to empty everything","Digite ESVAZIAR para liberar o botão":"Type ESVAZIAR to enable the button","Maiores itens":"Largest items","Mais recentes":"Most recent","Parecem perfil de app":"Look like app profiles","Confira: pode ter login, extensões ou dados do app.":"Check: may contain logins, extensions or app data.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"I backed up what matters on this partition (or there is nothing important on it)","Prévia da partição":"Partition preview","Rótulo":"Label","Sem rótulo":"No label","Montagem":"Mount point","Não montada":"Not mounted","Pastas principais":"Main folders","Nenhuma pasta visível (ou partição não montada)":"No visible folders (or partition not mounted)","Espaço livre":"Free space","Tamanho":"Size","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"I understand: there is an app profile in this cleanup and only real cache will be cleaned; the profile stays.","Aguardando a prévia para conferir perfil...":"Waiting for the preview to check for profiles...","Cópia que fica":"Copy that stays","Vai para a lixeira":"Goes to the trash","Apagar esta cópia":"Delete this copy","Pasta":"Folder","Caminho completo":"Full path","Comparar cópias lado a lado":"Compare copies side by side","modificado":"modified","Dependências de jogos":"Gaming deps","Protegidos":"Protected","Ver protegidos":"View protected","Itens protegidos":"Protected items","Caches e pastas protegidas":"Protected caches & folders","Aplicativos protegidos":"Protected apps","Pacotes protegidos":"Protected packages","Downloads incompletos":"Incomplete downloads","Download incompleto":"Incomplete download","Protons e runners":"Protons & runners","Bibliotecas e sistema":"Libraries & system","Incluir dados, caches e runners do aplicativo":"Include app data, caches & runners","Verificar atualizações":"Check for updates","Ver histórico ▾":"View history ▾","Recolher ▴":"Collapse ▴","Ver lista ▾":"Show list ▾","Ocultar lista ▴":"Hide list ▴","Exportar auditoria (.md)":"Export audit log (.md)","Desfazer lote":"Undo batch","Versão mais antiga":"Older version","Duplicado":"Duplicate","Nenhuma garrafa criada":"No bottles created","Nenhuma garrafa usa":"No bottle uses it","Nenhum jogo configurado":"No games configured","Nenhum jogo usa":"No game uses it","Padrão da Steam":"Steam default","Histórico e auditoria local":"Local history & audit","Atualizar":"Refresh","Simular":"Simulate","Selecionar sem uso":"Select unused","Remover selecionados":"Remove selected","Vão para a Lixeira (restauráveis)":"Moving to Trash (restorable)","Desinstalar pelo sistema":"System uninstall","Recolher cópias ▴":"Collapse copies ▴","Normal":"Normal","Morno":"Warm","Quente":"Hot","Uso leve":"Light use","Uso moderado":"Moderate use","Uso prolongado":"Extended use","Sem falhas":"No failures"});
+Object.assign(I18N_ES,{"Desfazer esta limpeza":"Deshacer esta limpieza","Desfazer":"Deshacer","Esta limpeza já foi desfeita":"Esta limpieza ya fue deshecha","Restaurar os itens desta limpeza?":"¿Restaurar los elementos de esta limpieza?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"Vuelven de la papelera a su lugar original. Si ya hay algo allí, ese elemento se queda en la papelera.","Itens restaurados":"Elementos restaurados","Segure para esvaziar tudo":"Mantén presionado para vaciar todo","Digite ESVAZIAR para liberar o botão":"Escribe ESVAZIAR para habilitar el botón","Maiores itens":"Elementos más grandes","Mais recentes":"Más recientes","Parecem perfil de app":"Parecen perfiles de app","Confira: pode ter login, extensões ou dados do app.":"Revisa: puede tener inicios de sesión, extensiones o datos de la app.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"Ya hice copia de lo importante en esta partición (o no hay nada importante en ella)","Prévia da partição":"Vista previa de la partición","Rótulo":"Etiqueta","Sem rótulo":"Sin etiqueta","Montagem":"Punto de montaje","Não montada":"No montada","Pastas principais":"Carpetas principales","Nenhuma pasta visível (ou partição não montada)":"Ninguna carpeta visible (o partición no montada)","Espaço livre":"Espacio libre","Tamanho":"Tamaño","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"Entendido: hay un perfil de app en esta limpieza y solo se limpiará la caché real; el perfil se queda.","Aguardando a prévia para conferir perfil...":"Esperando la vista previa para revisar perfiles...","Cópia que fica":"Copia que se queda","Vai para a lixeira":"Va a la papelera","Apagar esta cópia":"Borrar esta copia","Pasta":"Carpeta","Caminho completo":"Ruta completa","Comparar cópias lado a lado":"Comparar copias lado a lado","modificado":"modificado","Dependências de jogos":"Deps. de juegos","Protegidos":"Protegidos","Ver protegidos":"Ver protegidos","Itens protegidos":"Elementos protegidos","Caches e pastas protegidas":"Cachés y carpetas protegidas","Aplicativos protegidos":"Aplicaciones protegidas","Pacotes protegidos":"Paquetes protegidos","Downloads incompletos":"Descargas incompletas","Download incompleto":"Descarga incompleta","Protons e runners":"Protons y runners","Bibliotecas e sistema":"Bibliotecas y sistema","Incluir dados, caches e runners do aplicativo":"Incluir datos, cachés y runners de la app","Verificar atualizações":"Buscar actualizaciones","Ver histórico ▾":"Ver historial ▾","Recolher ▴":"Contraer ▴","Ver lista ▾":"Ver lista ▾","Ocultar lista ▴":"Ocultar lista ▴","Exportar auditoria (.md)":"Exportar auditoría (.md)","Desfazer lote":"Deshacer lote","Versão mais antiga":"Versión más antigua","Duplicado":"Duplicado","Nenhuma garrafa criada":"Sin botellas creadas","Nenhuma garrafa usa":"Ninguna botella lo usa","Nenhum jogo configurado":"Sin juegos configurados","Nenhum jogo usa":"Ningún juego lo usa","Padrão da Steam":"Predeterminado de Steam","Histórico e auditoria local":"Historial y auditoría local","Atualizar":"Actualizar","Simular":"Simular","Selecionar sem uso":"Seleccionar sin uso","Remover selecionados":"Eliminar seleccionados","Vão para a Lixeira (restauráveis)":"Van a la Papelera (restaurables)","Desinstalar pelo sistema":"Desinstalar por el sistema","Recolher cópias ▴":"Contraer copias ▴","Normal":"Normal","Morno":"Tibio","Quente":"Caliente","Uso leve":"Uso ligero","Uso moderado":"Uso moderado","Uso prolongado":"Uso prolongado","Sem falhas":"Sin fallos"});
 I18N_RE.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" item(s) still in the trash"]);
 I18N_RE_ES.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" elemento(s) aún en la papelera"]);
 
@@ -12284,12 +12320,45 @@ function hdSmartCard(sm,disk,readOnly,savedWhen){
   }
   const cor={ok:"var(--ok)",atencao:"var(--warn)",risco:"var(--err)"}[sm.nivel]||"var(--ok)";
   const pillIc=sm.nivel==="ok"?svg("shield"):svg("alert");
+  const isNvme=!!(disk&&(String(disk.tran||"").toLowerCase()==="nvme"||String(disk.tipo||"").toLowerCase()==="nvme"||String(disk.nome||"").startsWith("nvme")));
   const kpis=[];
   const dupLabels=new Set();
-  if(sm.temp_c!=null){kpis.push(["Temperatura",sm.temp_c+" °C",""]);dupLabels.add("Temperatura")}
-  if(sm.horas!=null){kpis.push(["Tempo ligado",num(sm.horas)+" h",fmtDiskHours(sm.horas)]);dupLabels.add("Tempo ligado")}
-  if(sm.bad_sectors!=null){kpis.push(["Setores ruins",num(sm.bad_sectors),""]);dupLabels.add("Setores defeituosos");dupLabels.add("Setores ruins")}
-  if(sm.selftest){kpis.push(["Autoteste",sm.selftest,""]);dupLabels.add("Último autoteste");dupLabels.add("Autoteste")}
+  if(sm.temp_c!=null){
+    const t=Number(sm.temp_c),pct=Math.max(4,Math.min(96,Math.round((t-20)/60*100)));
+    const hi=isNvme?68:55,md=isNvme?55:45;
+    const stLbl=t>hi?"Quente":t>md?"Morno":"Normal";
+    const stCor=t>hi?"var(--err)":t>md?"var(--warn)":"var(--ok)";
+    const viz=`<div class="g-temp" role="img" aria-label="${t} °C (${stLbl})"><span class="g-pin" style="left:${pct}%"></span></div><div class="g-lbl"><span style="color:${stCor}">${stLbl}</span><span class="mut" style="font-weight:400">${isNvme?"NVMe":"SSD/HD"}</span></div>`;
+    kpis.push(["Temperatura",t+" °C",viz]);dupLabels.add("Temperatura");
+  }
+  if(sm.horas!=null){
+    const h=Number(sm.horas),pct=Math.max(4,Math.min(100,Math.round(h/43800*100)));
+    const stLbl=h<8760?"Uso leve":h<26280?"Uso moderado":"Uso prolongado";
+    const viz=`<div class="g-bar"><div class="g-fill" style="width:${pct}%;background:var(--acc)"></div></div><div class="g-lbl"><span class="mut" style="font-weight:500">${esc(fmtDiskHours(h))}</span><span class="mut" style="font-weight:400">${stLbl}</span></div>`;
+    kpis.push(["Tempo ligado",num(h)+" h",viz]);dupLabels.add("Tempo ligado");
+  }
+  if(sm.bad_sectors!=null){
+    const bs=Number(sm.bad_sectors);
+    const viz=bs===0
+      ?`<span class="g-pill ok">✓ Sem falhas</span>`
+      :`<div class="g-bar"><div class="g-fill" style="width:${Math.min(100,Math.max(18,bs*12))}%;background:${bs>=5?"var(--err)":"var(--warn)"}"></div></div><span class="g-pill ${bs>=5?"err":"warn"}">⚠ Atenção</span>`;
+    kpis.push(["Setores ruins",num(bs),viz]);dupLabels.add("Setores defeituosos");dupLabels.add("Setores ruins");
+  }
+  const vidaIt=(sm.itens||[]).find(i=>i[0]==="Vida útil restante");
+  if(vidaIt){
+    const vp=parseInt(String(vidaIt[1]),10);
+    if(!Number.isNaN(vp)){
+      const vc=vp<=10?"var(--err)":vp<=25?"var(--warn)":"var(--ok)";
+      const viz=`<div class="g-bar"><div class="g-fill" style="width:${Math.max(3,Math.min(100,vp))}%;background:${vc}"></div></div><div class="g-lbl"><span style="color:${vc}">${vp}% restante</span></div>`;
+      kpis.push(["Vida útil restante",vp+"%",viz]);dupLabels.add("Vida útil restante");
+    }
+  }
+  if(sm.selftest){
+    const sl=String(sm.selftest).toLowerCase();
+    const cls=sl.includes("falh")||sl.includes("erro")?"err":sl.includes("aten")?"warn":"ok";
+    const ic=cls==="ok"?"✓":cls==="warn"?"⚠":"✕";
+    kpis.push(["Autoteste",sm.selftest,`<span class="g-pill ${cls}">${ic} ${esc(sm.selftest)}</span>`]);dupLabels.add("Último autoteste");dupLabels.add("Autoteste");
+  }
   const extraItens=(sm.itens||[]).filter(i=>!dupLabels.has(i[0]));
   const hist=!readOnly?(S.hd.smartHist||[]).slice(0,6).map(h=>`<div><b>${esc({short:"Rápido",long:"Completo"}[h.tipo]||h.tipo||"Teste")}</b><span>${h.estado==="concluido"?"concluído":esc(h.estado||"—")} · ${dtime(h.t)}</span></div>`).join(""):"";
   const headTitle=readOnly
@@ -12306,7 +12375,7 @@ function hdSmartCard(sm,disk,readOnly,savedWhen){
   const actions=readOnly
     ?(extraItens.length?`<div class="hd-details-row"><span class="mut small">Registro histórico (somente leitura)</span><button type="button" class="link" data-a="hddetails" aria-expanded="${showDet}">${showDet?"Ocultar detalhes técnicos ▴":"Mais detalhes técnicos ▾"}</button></div>`:"")
     :`<div class="hd-details-row"><div class="smartbtns" style="margin-top:4px"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>${S.hd.smartBusy?"Lendo...":"Atualizar SMART"}</button><button class="btn" data-a="smartquick">Autoteste rápido (~2 min)</button><div class="hd-more-wrap"><button type="button" class="btn" data-a="hdmore" aria-expanded="${moreOpen}">Mais opções ▾</button>${moreOpen?`<div class="hd-more-menu" role="menu"><button type="button" data-a="smartread">Diagnóstico completo (smartctl)</button><button type="button" data-a="smarthist">${S.hd.smartHist?"Atualizar histórico":"Ver histórico de autotestes"}</button></div>`:""}</div></div>${extraItens.length?`<button type="button" class="link" data-a="hddetails" aria-expanded="${showDet}">${showDet?"Ocultar detalhes técnicos ▴":"Mais detalhes técnicos ▾"}</button>`:""}</div>`;
-  return `<div class="card"><div class="card-head sm"><div><div class="card-title">${headTitle}</div>${headSub?`<div class="card-sub">${esc(headSub)}</div>`:""}</div><span class="hd-pill ${esc(sm.nivel||"ok")}">${pillIc}<span>Saúde: ${esc(sm.titulo)}</span></span></div>${diagLines}${kpis.length?`<div class="hd-kpis">${kpis.map(k=>`<div class="hd-kpi"><span>${esc(k[0])}</span><b>${esc(k[1])}</b>${k[2]?`<small class="mut" style="display:block;font-size:11px;margin-top:2px">${esc(k[2])}</small>`:""}</div>`).join("")}</div>`:""}${extraItens.length&&showDet?`<div class="hdkv" style="margin-top:8px">${extraItens.map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join("")}</div>`:""}${actions}${!readOnly&&S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:10px">${esc(S.hd.smartMsg)}</div>`:""}${hist?`<div class="smart-hist">${hist}</div>`:""}</div>`;
+  return `<div class="card"><div class="card-head sm"><div><div class="card-title">${headTitle}</div>${headSub?`<div class="card-sub">${esc(headSub)}</div>`:""}</div><span class="hd-pill ${esc(sm.nivel||"ok")}">${pillIc}<span>Saúde: ${esc(sm.titulo)}</span></span></div>${diagLines}${kpis.length?`<div class="hd-kpis">${kpis.map(k=>`<div class="hd-kpi"><span>${esc(k[0])}</span><b>${esc(k[1])}</b>${k[2]||""}</div>`).join("")}</div>`:""}${extraItens.length&&showDet?`<div class="hdkv" style="margin-top:8px">${extraItens.map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join("")}</div>`:""}${actions}${!readOnly&&S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:10px">${esc(S.hd.smartMsg)}</div>`:""}${hist?`<div class="smart-hist">${hist}</div>`:""}</div>`;
 }
 async function smartHist(silent){
   try{const r=await api("/api/hd/selftest?dev="+encodeURIComponent(S.hd.dev));S.hd.smartHist=r.items||[];if(!silent){S.hd.smartOk=true;S.hd.smartMsg=(r.items||[]).length?"Histórico atualizado.":"Nenhum autoteste registrado ainda."}}
@@ -12818,7 +12887,10 @@ function renderPhone(keepFocus){
       const st=ov.storage||{total:0,used:0,free:0,pct:0},bt=ov.battery||{};
       const circ=2*Math.PI*42,dash=(Math.min(100,st.pct||0)/100)*circ;
       h+=`<div class="card"><div class="card-head sm"><div><div class="card-title">${esc(ov.model||dev.model)}</div><div class="card-sub">Android ${esc(ov.android||"—")} · Conectado via ${ov.connection==="wifi"?"Wi-Fi":"USB"}</div></div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-a="phtab" data-v="scan">Verificação profunda</button><button class="btn sm" data-a="phtab" data-v="apps">Aplicativos</button>${ov.trash_count?`<button class="btn sm" data-a="phtab" data-v="trash">Lixeira (${ov.trash_count})</button>`:""}${ov.connection==="wifi"?`<button class="btn sm" data-a="phdisconnect">Desconectar Wi-Fi</button>`:""}</div></div>`;
-      h+=`<div class="row" style="gap:24px;align-items:center;flex-wrap:wrap;margin-top:14px"><svg width="110" height="110" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="42" fill="none" stroke="var(--track)" stroke-width="11"/><circle cx="55" cy="55" r="42" fill="none" stroke="var(--acc)" stroke-width="11" stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 55 55)"/><text x="55" y="53" text-anchor="middle" fill="var(--fg)" font-size="20" font-weight="750">${st.pct||0}%</text><text x="55" y="69" text-anchor="middle" fill="var(--mut)" font-size="10.5">em uso</text></svg><div class="ph-hero" style="flex:1;margin-top:0"><div class="ph-stat"><span>Usado</span><b>${fmt(st.used)}</b></div><div class="ph-stat"><span>Disponível</span><b>${fmt(st.free)}</b></div><div class="ph-stat"><span>Capacidade</span><b>${fmt(st.total)}</b></div><div class="ph-stat"><span>Bateria</span><b>${bt.level!=null?bt.level+"%":"—"}</b><small class="mut" style="font-size:11px">${esc(bt.status||"")}${bt.temp_c!=null?" · "+bt.temp_c+" °C":""}</small></div></div></div></div>`;
+      const btLvl=bt.level!=null?Math.max(0,Math.min(100,Number(bt.level))):null;
+      const btCor=btLvl==null?"var(--acc)":btLvl<=20?"var(--err)":btLvl<=40?"var(--warn)":"var(--ok)";
+      const btBar=btLvl!=null?`<div class="g-bar" style="margin-top:6px"><div class="g-fill" style="width:${btLvl}%;background:${btCor}"></div></div>`:"";
+      h+=`<div class="row" style="gap:24px;align-items:center;flex-wrap:wrap;margin-top:14px"><svg width="110" height="110" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="42" fill="none" stroke="var(--track)" stroke-width="11"/><circle cx="55" cy="55" r="42" fill="none" stroke="var(--acc)" stroke-width="11" stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 55 55)"/><text x="55" y="53" text-anchor="middle" fill="var(--fg)" font-size="20" font-weight="750">${st.pct||0}%</text><text x="55" y="69" text-anchor="middle" fill="var(--mut)" font-size="10.5">em uso</text></svg><div class="ph-hero" style="flex:1;margin-top:0"><div class="ph-stat"><span>Usado</span><b>${fmt(st.used)}</b></div><div class="ph-stat"><span>Disponível</span><b>${fmt(st.free)}</b></div><div class="ph-stat"><span>Capacidade</span><b>${fmt(st.total)}</b></div><div class="ph-stat"><span>Bateria</span><b>${btLvl!=null?btLvl+"%":"—"}</b>${btBar}<small class="mut" style="font-size:11px;display:block;margin-top:4px">${esc(bt.status||"")}${bt.temp_c!=null?" · "+bt.temp_c+" °C":""}</small></div></div></div></div>`;
       if(ov.thumbs_bytes>=1024){
         h+=`<div class="card"><div class="row between" style="gap:12px;flex-wrap:wrap"><div><div class="card-title">Limpeza rápida: Miniaturas da galeria</div><div class="card-sub">Cache recriável automaticamente pelo celular (${fmt(ov.thumbs_bytes)}). Nenhuma foto ou vídeo original é apagado.</div></div><button class="btn pri" data-a="phthumbs">Limpar miniaturas · ${fmt(ov.thumbs_bytes)}</button></div></div>`;
       }
