@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Versão" src="https://img.shields.io/badge/versão-1.2.0-blue.svg"></a>
+  <a href="https://github.com/mateusgg14/linux-clean-space/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mateusgg14/linux-clean-space/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/mateusgg14/linux-clean-space/releases"><img alt="Release" src="https://img.shields.io/github/v/release/mateusgg14/linux-clean-space?label=release&color=blue"></a>
   <a href="LICENSE"><img alt="Licença" src="https://img.shields.io/badge/licença-MIT-green.svg"></a>
   <img alt="Plataforma" src="https://img.shields.io/badge/plataforma-Linux-orange.svg">
   <img alt="Feito com IA" src="https://img.shields.io/badge/feito%20com-IA-purple.svg">
@@ -86,42 +87,47 @@ Define o limite de “sem uso” para aplicativos (30, 60, 90, 180 ou 365 dias),
 - **Celular (Android via ADB, sem root):** nova seção **Dispositivos › Celular** com conexão USB ou Wi-Fi (descoberta mDNS, pareamento 1ª vez e tutorial *Como conectar?*), 4 abas (*Visão geral*, *Aplicativos* Usuário/Sistema, *Verificação profunda* com duplicados e *Lixeira do celular* com `.nomedia`).
 - **Aplicativos instalados manualmente:** detecção de apps em `~/.local/share/applications`, selos de origem, botão **Abrir** e remoção segura para a Lixeira com prévia.
 - **Segundo plano e atualizações:** opção **Manter ativo em segundo plano** na bandeja do sistema (`AyatanaAppIndicator3`), botão `GitHub ↗` e verificação periódica (a cada 30 minutos) de novas releases do repositório.
-- **Desinstalação com prévia:** antes de remover um app, mostra quais dependências exclusivas saem junto, quais ficam e permite escolher o alcance.
+- **Desinstalação com prévia:** antes de remover um app, mostra quais dependências exclusivas saem junto, quais ficam e permite optar (desmarcado por padrão) por mover também os dados, caches e runners do aplicativo para a Lixeira.
+- **Dependências de jogos (Proton-GE, Wine, Vulkan, lib32):** aba dedicada em *Aplicativos instalados* que detecta automaticamente Proton-GE e runners opcionais (Steam, Bottles, Heroic, Lutris) com origem, uso real por launcher, versões antigas/duplicadas e downloads incompletos.
+- **Downloads incompletos e Itens protegidos:** categoria na Visão geral para downloads parados há mais de 24h (indo para a Lixeira) e modal **Protegidos** na Visão geral e em Configurações para gerenciar proteções em um clique.
 - **Modos Simples e Avançado** na lista de aplicativos, com busca (incluindo tokens como `tamanho:>100mb` e `estado:orfao`) e filtros recolhidos atrás do botão **Filtros**.
 
 ## Segurança por padrão
 
 - **Nada pessoal é apagado automaticamente.** Caches e temporários são recriáveis; documentos, fotos, configurações e arquivos do sistema ficam fora das categorias de limpeza.
-- **Categorias de risco ficam separadas.** Pacotes órfãos e runtimes Flatpak sem uso exigem seleção explícita e revisão.
-- **Pacotes essenciais são protegidos.** A desinstalação recusa kernel, systemd, pacman, drivers NVIDIA, Plasma, GRUB e outros componentes críticos.
-- **Toda limpeza pede confirmação.** O app mostra a lista e o espaço estimado antes de agir.
-- **Servidor local com token.** A interface HTTP escuta apenas em `127.0.0.1`, exige um token por sessão e valida `Host` e `Origin`.
-- **Dados privados do usuário.** Configurações e históricos ficam em `~/.local/share/linux-clean-space` com permissão `0700`; arquivos internos usam `0600`.
-- **Sem telemetria.** O aplicativo não faz requisições para serviços externos.
+- **Confirmação e relatório pré-limpeza.** Toda limpeza mostra a lista, o destino (*Lixeira* ou *Definitivo*), o espaço estimado e permite exportar um relatório `.md` antes de agir.
+- **Lixeira restaurável (PC e celular).** Arquivos do usuário vão para a lixeira (com desfazer por lote no histórico e `.nomedia` na lixeira do celular) e podem ser restaurados com um clique.
+- **Modo simulação no mesmo nível de limpar.** O botão **Simular** fica ao lado de **Limpar agora** (e no modal de confirmação), e abrir com `--dry-run` exibe um selo amarelo permanente em todas as telas sem apagar nada.
+- **Categorias de risco separadas e pacotes essenciais protegidos.** Pacotes órfãos e runtimes sem uso exigem revisão; kernel, systemd, pacman, drivers NVIDIA, Plasma e GRUB são bloqueados.
+- **Auditoria local e atualizações verificadas.** Registro local consultável/exportável do que foi limpo e verificação de **SHA-256** antes de aplicar atualizações do AppImage.
+- **Testado automaticamente.** **152 testes automatizados** (`unittest`) cobrem caminhos de exclusão, detector de perfil, lixeira, desfazer por lote, `--dry-run`, bloqueio de pacotes/pastas protegidas, API HTTP e navegação da interface — sempre em `HOME` isolado.
+- **Local e sem telemetria.** Servidor HTTP apenas em `127.0.0.1` com token por sessão, validação de `Host`/`Origin` e permissões privadas (`0700`/`0600`).
+
+![Modo simulação (--dry-run) no Linux Clean Space](assets/screenshots/dry-run.png)
 
 ## Instalação
 
-Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os nomes exatos publicados na release `v1.2.0`.
+Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os nomes exatos publicados na release `v1.3.0`.
 
 | Sistema | Arquivo | Guia |
 |---|---|---|
-| Arch Linux / CachyOS | `linux-clean-space-1.2.0-1-any.pkg.tar.zst` ou PKGBUILD | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.2.0_all.deb` | [Debian e Ubuntu](docs/installation/debian_ubuntu.md) |
-| Qualquer Linux com GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.2.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Arch Linux / CachyOS | `linux-clean-space-1.3.0-1-any.pkg.tar.zst` ou PKGBUILD | [Arch Linux](docs/installation/arch.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.3.0_all.deb` | [Debian e Ubuntu](docs/installation/debian_ubuntu.md) |
+| Qualquer Linux com GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.3.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage ou código-fonte (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
 
 ```bash
-sudo pacman -U linux-clean-space-1.2.0-1-any.pkg.tar.zst
+sudo pacman -U linux-clean-space-1.3.0-1-any.pkg.tar.zst
 linux-clean-space
 ```
 
 Para compilar a partir do PKGBUILD publicado:
 
 ```bash
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.2.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.2.0/linux-clean-space.install
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.3.0/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.3.0/linux-clean-space.install
 makepkg -si
 ```
 
@@ -129,7 +135,7 @@ makepkg -si
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.2.0_all.deb
+sudo apt install ./linux-clean-space_1.3.0_all.deb
 linux-clean-space
 ```
 
@@ -138,8 +144,8 @@ O pacote usa `python3-webview` da distribuição (Ubuntu 24.04 e Debian 13 já o
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.2.0-x86_64.AppImage
-./Linux-Clean-Space-1.2.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.3.0-x86_64.AppImage
+./Linux-Clean-Space-1.3.0-x86_64.AppImage
 ```
 
 O AppImage inclui o código do aplicativo e o pywebview, mas usa o Python, PyGObject, GTK 3 e WebKitGTK 4.1 do sistema. Veja os pacotes necessários no [guia do AppImage](docs/installation/appimage.md).
@@ -222,6 +228,7 @@ A suíte cobre caminhos de limpeza, bloqueios de segurança, API HTTP, autentica
 - [Arquitetura e segurança](docs/development/architecture.md)
 - [Testes e limitações](docs/development/testing.md)
 - [Empacotamento](packaging/README.md)
+- [Notas da versão 1.3.0](docs/release-notes/v1.3.0.md)
 - [Notas da versão 1.2.0](docs/release-notes/v1.2.0.md)
 - [Notas da versão 1.1.0](docs/release-notes/v1.1.0.md)
 - [Notas da versão 1.0.0](docs/release-notes/v1.0.0.md)

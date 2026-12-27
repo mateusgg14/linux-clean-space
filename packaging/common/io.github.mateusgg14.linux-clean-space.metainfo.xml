@@ -70,6 +70,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.3.0" date="2026-12-27">
+      <description>
+        <p>Gaming Dependencies tab with Proton-GE and custom runner detection (Steam, Bottles, Heroic, Lutris) showing real usage and broken downloads, opt-in app data/runner removal to Trash on uninstall, Incomplete Downloads category on Overview, Protected Items manager modal, exportable pre-cleanup and audit reports, batch undo in History, profile-aware cleanup safety, background lightweight monitor with notifications, SHA-256 verified updates, and fullscreen layout polish.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-26">
       <description>
         <p>Android phone storage management via ADB (USB/Wi-Fi, without root), manual applications detection and safe removal to Trash, simplified Disk Integrity view with tooltips, intuitive Deep Scan start screen, and quick presets in Settings.</p>

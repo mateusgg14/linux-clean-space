@@ -126,8 +126,17 @@ def _iniciar_bandeja(window):
                         os._exit(0)
                 _run_bg(_job)
 
+            def _analisar(_item):
+                def _job():
+                    try:
+                        backend.executar_analise_segundo_plano(forcar=True)
+                    except Exception:
+                        pass
+                _run_bg(_job)
+
             for rotulo, fn in (
                 ("Abrir Linux Clean Space", _abrir),
+                ("Analisar agora", _analisar),
                 ("Verificar atualizações", _check_upd),
                 ("Configurações", _config),
             ):
@@ -181,16 +190,26 @@ def _signal_focus_to_existing():
 
 
 def _poll_focus_request(window):
-    """Thread que verifica periodicamente pedidos de foco e estado da bandeja."""
+    """Thread que verifica periodicamente pedidos de foco, bandeja e análise leve em segundo plano."""
     last_check = 0
     last_bg = None
+    last_bg_scan = 0.0
     while True:
         time.sleep(1)
         try:
-            bg_now = bool(backend.ler_config().get("segundo_plano"))
+            cfg = backend.ler_config()
+            bg_now = bool(cfg.get("segundo_plano"))
             if bg_now != last_bg:
                 last_bg = bg_now
                 _sync_tray_status(bg_now)
+            if bg_now and cfg.get("analise_segundo_plano", True):
+                intervalo_s = max(3600, int(cfg.get("intervalo_analise_h") or 6) * 3600)
+                agora_m = time.monotonic()
+                if last_bg_scan == 0.0:
+                    last_bg_scan = agora_m - intervalo_s + 20  # primeira checagem 20s após iniciar
+                elif (agora_m - last_bg_scan) >= intervalo_s:
+                    last_bg_scan = agora_m
+                    threading.Thread(target=backend.executar_analise_segundo_plano, kwargs={"forcar": False}, daemon=True).start()
             data = backend._ler_json(backend.DATA_DIR / "instance.json", {})
             if isinstance(data, dict):
                 focus_time = data.get("focus_time", 0)
@@ -313,6 +332,7 @@ def main():
     parser.add_argument("--no-browser", action="store_true", help="não abre janela, só imprime o endereço")
     parser.add_argument("--dry-run", action="store_true", help="limpar só simula")
     parser.add_argument("--keep-alive", action="store_true", help="não encerra ao fechar a janela")
+    parser.add_argument("--background", action="store_true", help="inicia minimizado na bandeja do sistema")
     parser.add_argument("--instalar", action="store_true", help="cria o atalho no menu de aplicativos")
     parser.add_argument("--desinstalar", action="store_true", help="remove o atalho e a cópia instalada")
     parser.add_argument("--port", type=int, default=0, help="porta do servidor (0 = automática)")
@@ -364,6 +384,7 @@ def main():
             _configurar_icone_gtk(icone)
             # Cria janela nativa PyWebView
             import webview
+            iniciar_oculto = bool(args.background and backend.ler_config().get("segundo_plano"))
             window = webview.create_window(
                 title="Linux Clean Space",
                 url=url,
@@ -374,7 +395,8 @@ def main():
                 frameless=False,
                 easy_drag=True,
                 shadow=True,
-                focus=True,
+                focus=not iniciar_oculto,
+                hidden=iniciar_oculto,
                 resizable=True,
                 background_color="#000000",
             )

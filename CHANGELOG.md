@@ -5,6 +5,35 @@ All notable changes to Linux Clean Space are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-27
+
+Dependências de jogos (com Proton-GE, runners e uso real por launcher), remoção opcional de dados/runners ao desinstalar, Downloads incompletos na Visão geral, segurança reforçada com detector de perfil, auditoria exportável, desfazer por lote, monitoramento leve em segundo plano e atualizações verificadas por SHA-256.
+
+### Added
+
+- **Aba Dependências de jogos (em Aplicativos instalados):** agrupa Proton, Wine, DXVK, VKD3D, Vulkan, `lib32-*`, Gamescope, MangoHud, e detecta automaticamente **Proton-GE e runners opcionais** (Steam `compatibilitytools.d`, Bottles, Heroic e Lutris — nativo e Flatpak), com:
+  - selo de origem sempre visível (`Steam`, `Bottles`, `Heroic`, `Lutris`);
+  - detecção real de uso lendo `config.vdf` / `appmanifest_*.acf` (Steam), `bottle.yml` (Bottles), `config.json` / `GamesConfig` (Heroic) e `games/*.yml` (Lutris);
+  - marcação de versões mais antigas, duplicadas e **downloads incompletos**;
+  - subfiltro rápido (*Tudo*, *Protons e runners*, *Bibliotecas e sistema*) e remoção segura para a Lixeira com botão *Abrir pasta*.
+- **Remoção opcional de dados, caches e runners na desinstalação:** ao desinstalar qualquer app Flatpak (`~/.var/app/<id>`) ou pacman (`~/.config`, `~/.local/share`, `~/.cache`), um card destacado no topo do modal permite optar (desmarcado por padrão) por mover os dados/runners junto para a **Lixeira**, atualizando o espaço liberado ao vivo.
+- **Categoria `Downloads incompletos` na Visão geral:** detecta arquivos parciais/interrompidos há mais de 24h em `~/Downloads` e nas pastas de runners/launchers, sempre movidos para a Lixeira.
+- **Gerenciador de Itens protegidos:** botão **Protegidos (N)** na Visão geral e em Configurações abrindo um modal unificado para listar e remover proteções de caches/pastas, aplicativos e pacotes em um clique.
+- **Segurança na limpeza e confiança (Etapa 3):** detector de perfil de aplicativo (login/extensões protegidos por padrão, exigindo confirmação explícita), botão **Proteger** por item, pulo automático de apps abertos, tela amigável antes do pedido de senha do sistema, categorias extras de kernels antigos, snapshots, Docker/Podman e Bun, e comparação de duplicados lado a lado.
+- **Relatório pré-limpeza e auditoria local exportáveis:** exportação em Markdown (`.md`) com diálogo nativo de salvar (`kdialog`/`zenity`) antes de limpar e no card redesenhado de **Histórico e auditoria local**, além de **Desfazer lote** com rastreio exato por item.
+- **Botão Simular no mesmo nível de Limpar agora** e tela de boas-vindas explicando as travas de segurança.
+- **Monitoramento leve em segundo plano + notificações:** interruptor principal e controles de análises automáticas, notificações (cooldown anti-spam de 24h), limite de disco e autostart `--background`, além do botão **Verificar atualizações** com ícone na barra lateral e verificação de **SHA-256** antes de aplicar atualizações.
+- **Templates de Issue e PR** (`.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`) e CI rodando em `push` para `main` e `preparar-release`.
+- **152 testes automatizados** (`unittest`), cobrindo caminhos de exclusão, detector de perfil, desfazer limpeza, auditoria, SHA-256 e navegação.
+
+### Changed
+
+- **Modal de esvaziar lixeira:** simplificado para uma confirmação direta e clara (sem exigir digitação nem segurar botão), mantendo a proteção no backend.
+- **Botão `Remover` / `Desinstalar`:** contraste vermelho aprimorado para diferenciar claramente itens removíveis dos bloqueados (`Necessário`).
+- **Histórico e auditoria local:** visual mais dinâmico e intuitivo, com botão **Ver lista ▾** posicionado ao lado de **Recolher ▴** no rodapé.
+- **Aproveitamento em tela cheia:** largura útil ampliada para preencher melhor monitores largos, e botão **Atualizar** adicionado em *O que você quer limpar?*.
+- **Proteção padrão do cache do Spicetify** (`~/.cache/spicetify`) adicionada às exclusões do cache de aplicativos.
+
 ## [1.2.0] - 2026-12-26
 
 Gerenciamento de celular Android via ADB, aplicativos instalados manualmente com remoção segura para a Lixeira, e refinamento visual das telas de Integridade do disco, Verificação profunda e Configurações.
