@@ -30,8 +30,8 @@ O PKGBUILD e o arquivo de instalação são publicados como assets da release. B
 ```bash
 mkdir -p ~/linux-clean-space-arch
 cd ~/linux-clean-space-arch
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.4.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.4.0/linux-clean-space.install
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/latest/download/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/latest/download/linux-clean-space.install
 ```
 
 Se ainda não tiver as ferramentas de compilação:
