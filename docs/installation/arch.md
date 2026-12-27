@@ -1,8 +1,8 @@
 # Instalação no Arch Linux e CachyOS
 
-Guia para instalar o **Linux Clean Space 1.0.0** no Arch Linux, CachyOS e derivados.
+Guia para instalar o **Linux Clean Space 1.4.0** no Arch Linux, CachyOS e derivados.
 
-> **Status de validação:** o pacote Arch desta versão foi construído com `makepkg`, e o payload, o atalho, o ícone e os metadados foram validados. A instalação com `pacman -U` não foi executada no ambiente de preparação (sem `sudo`). O código e a janela nativa foram testados no CachyOS.
+> No Arch e no CachyOS, instale compilando com o PKGBUILD publicado na release.
 
 ## Requisitos
 
@@ -23,29 +23,15 @@ Opcionais:
 - `polkit` — autorização gráfica via `pkexec`;
 - `xdg-utils` — abrir pastas no gerenciador de arquivos.
 
-## Opção 1 — pacote pronto (recomendado)
-
-Baixe `linux-clean-space-1.0.0-1-any.pkg.tar.zst` na release:
-
-<https://github.com/mateusgg14/linux-clean-space/releases/tag/v1.0.0>
-
-Instale:
-
-```bash
-sudo pacman -U linux-clean-space-1.0.0-1-any.pkg.tar.zst
-```
-
-O `pacman` resolve e instala as dependências declaradas.
-
-## Opção 2 — compilar com o PKGBUILD
+## Compilar e instalar com o PKGBUILD
 
 O PKGBUILD e o arquivo de instalação são publicados como assets da release. Baixe os dois no mesmo diretório:
 
 ```bash
 mkdir -p ~/linux-clean-space-arch
 cd ~/linux-clean-space-arch
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/linux-clean-space.install
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.4.0/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.4.0/linux-clean-space.install
 ```
 
 Se ainda não tiver as ferramentas de compilação:
@@ -79,18 +65,12 @@ linux-clean-space --versao
 Saída esperada:
 
 ```text
-Linux Clean Space 1.0.0
+Linux Clean Space 1.4.0
 ```
 
 ## Atualizar
 
-Com o pacote pronto da nova versão:
-
-```bash
-sudo pacman -U linux-clean-space-<nova-versao>-1-any.pkg.tar.zst
-```
-
-Com o PKGBUILD:
+Com o PKGBUILD da nova versão:
 
 ```bash
 cd ~/linux-clean-space-arch
