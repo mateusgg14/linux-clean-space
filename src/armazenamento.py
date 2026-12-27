@@ -2463,12 +2463,15 @@ def remover_gamerunner(caminho: str):
     pre = pre_remover_gamerunner(caminho)
     if not pre["ok"]:
         raise RuntimeError(pre["error"])
-    r = mover_para_lixeira(pre["path"])
-    if not DRY:
-        registrar_limpeza("limpeza", f"Runner de jogos: {pre['nome']} (para a lixeira)", r.get("size", pre["size"]),
-                          itens=[{"id": r.get("id", ""), "orig": pre["path"],
-                                  "trash": r.get("trash", ""), "size": r.get("size", pre["size"])}])
-    return r.get("size", pre["size"])
+    if DRY:
+        return pre["size"]
+    dest, inf, tam = mover_limpeza_para_lixeira(pre["path"])
+    _historico_lixeira_add_muitos([(pre["path"], dest, inf, tam, "", None)])
+    registrar_limpeza("limpeza", f"Runner de jogos: {pre['nome']} (para a lixeira)", int(tam),
+                      itens=[{"id": _trash_id(inf), "orig": pre["path"],
+                              "trash": str(dest), "size": int(tam)}])
+    APPS_CACHE["data"] = None
+    return int(tam)
 
 
 # ---------- desinstalar apps ----------
