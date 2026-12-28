@@ -180,8 +180,24 @@ class CelularSecurityAndLogicTests(unittest.TestCase):
             'data-a="cfgpresetdir"',
             "Registro histórico (somente leitura)",
             ".nomedia",
+            "phoneParseAddr",
+            "updateModal",
         ):
             self.assertIn(marker, html)
+
+    def test_interpretar_endereco_wifi(self):
+        # Já formatado
+        self.assertEqual(celular.interpretar_endereco_wifi("192.168.1.50:38421", "192.168.1"), ["192.168.1.50:38421"])
+        # Só números com sub-rede local conhecida
+        cands = celular.interpretar_endereco_wifi("19216815038421", "192.168.1")
+        self.assertTrue(cands)
+        self.assertEqual(cands[0], "192.168.1.50:38421")
+        # Espaços e vírgulas
+        self.assertEqual(celular.interpretar_endereco_wifi("192 168 1 50 38421", ""), ["192.168.1.50:38421"])
+        # Abreviado (só último octeto + porta)
+        self.assertEqual(celular.interpretar_endereco_wifi("50:38421", "192.168.1"), ["192.168.1.50:38421"])
+        # Inválido / curto demais
+        self.assertEqual(celular.interpretar_endereco_wifi("123", "192.168.1"), [])
 
 
 if __name__ == "__main__":

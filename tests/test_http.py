@@ -132,7 +132,7 @@ class ApiTests(unittest.TestCase):
     def test_health_and_version(self):
         status, body = self.server.get("/api/health")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body)["version"], "1.4.0")
+        self.assertEqual(json.loads(body)["version"], "1.4.1")
         self.assertTrue(json.loads(body)["dry"])
 
     def test_categories_sizes_and_details(self):
@@ -244,7 +244,7 @@ class InstallCommandTests(unittest.TestCase):
             self.assertTrue(icon.is_file())
             version = subprocess.run([str(launcher), "--versao"], env=env,
                                      check=True, capture_output=True, text=True, timeout=30)
-            self.assertIn("Linux Clean Space 1.4.0", version.stdout)
+            self.assertIn("Linux Clean Space 1.4.1", version.stdout)
             subprocess.run([sys.executable, str(MAIN), "--desinstalar"], env=env,
                            check=True, capture_output=True, text=True, timeout=60)
             self.assertFalse(launcher.exists())

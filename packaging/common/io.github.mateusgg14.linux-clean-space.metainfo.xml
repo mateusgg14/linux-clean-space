@@ -70,6 +70,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.4.1" date="2026-12-27">
+      <description>
+        <p>Formatted update modal filtered by active UI language with SHA-256 badge, faster IPv4-first + ETag update checks (supporting SHA256SUMS.txt), smart Wi-Fi IP auto-formatting without dots for Android ADB, and Disk Integrity polish keeping live SMART visible without flickering when switching disks.</p>
+      </description>
+    </release>
     <release version="1.4.0" date="2026-12-27">
       <description>
         <p>Redesigned compact Settings with clickable status pills and 4 balanced tabs, Light/Dark/System theme polish, Ctrl+K global quick search, 3D spherical Dependencies Orbit ("Make everything work"), visual gauges for Disk Integrity and Phone, square block Surface Test grid, multi-select batch uninstall in Apps and orphan Steam compatdata detection, redesigned Duplicates view protecting Proton/Wine/Steam Runtime, fast batched Phone Trash emptying and auto-unlock actions, and full AppImage self-update with filename and .desktop sync.</p>

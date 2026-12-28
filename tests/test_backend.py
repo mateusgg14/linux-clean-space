@@ -1216,7 +1216,7 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("resultado antigo", backend.HTML)
         self.assertIn("hd-surf-unavail", backend.HTML)
         self.assertIn("help-tip", backend.HTML)
-        self.assertIn('data-a="hdmore"', backend.HTML)
+        self.assertIn('data-a="smartread"', backend.HTML)
         self.assertIn('data-a="hddetails"', backend.HTML)
         self.assertIn('data-a="hdsurfmode"', backend.HTML)
         self.assertIn("Revisar e remover", backend.HTML)
