@@ -112,7 +112,7 @@ Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os n
 
 | Sistema | Arquivo | Guia |
 |---|---|---|
-| Arch Linux / CachyOS | `linux-clean-space-1.4.0-1-any.pkg.tar.zst` ou PKGBUILD | [Arch Linux](docs/installation/arch.md) |
+| Arch Linux / CachyOS | `PKGBUILD` | [Arch Linux](docs/installation/arch.md) |
 | Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.4.0_all.deb` | [Debian e Ubuntu](docs/installation/debian_ubuntu.md) |
 | Qualquer Linux com GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.4.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage ou código-fonte (experimental) | [Fedora](docs/installation/fedora.md) |
@@ -120,16 +120,12 @@ Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os n
 ### Arch Linux / CachyOS
 
 ```bash
-sudo pacman -U linux-clean-space-1.4.0-1-any.pkg.tar.zst
-linux-clean-space
-```
-
-Para compilar a partir do PKGBUILD publicado:
-
-```bash
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.4.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.4.0/linux-clean-space.install
+sudo pacman -S --needed base-devel
+mkdir -p linux-clean-space-build && cd linux-clean-space-build
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/latest/download/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/latest/download/linux-clean-space.install
 makepkg -si
+linux-clean-space
 ```
 
 ### Ubuntu / Debian
