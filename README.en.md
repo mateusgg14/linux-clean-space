@@ -32,7 +32,7 @@
 - which files are large, old, or duplicated;
 - how healthy your HDD/SSD is and what the trash still holds.
 
-The interface is local, running inside a PyWebView/WebKitGTK window. No data is sent to the internet and no personal document is deleted automatically.
+The interface is local, running inside a PyWebView/WebKitGTK window. No personal data or telemetry is sent over the internet — the only external requests are explicit calls to the official GitHub API when checking/downloading updates or optional components (always verified with SHA-256). No personal document is ever deleted automatically.
 
 ## Features
 
@@ -42,19 +42,20 @@ Usage by disk, breakdown by type (applications, Flatpak, temporary files, person
 ### Safe cleanup
 Categories separated by risk, with a file preview and confirmation before removal:
 
-- application caches, thumbnails, and old temporary files;
-- npm, Steam, NVIDIA, Cargo, Gradle, and Go caches;
+- application caches (with automatic profile/login protection), thumbnails, and old temporary files;
+- npm, Steam (including secondary drives), NVIDIA, Cargo, Gradle, Go, and Bun caches;
+- incomplete downloads stalled for more than 24h (moved to Trash);
 - old pacman package versions (the two most recent are kept);
-- `journald` logs above 200 MB;
-- coredumps and unused Flatpak runtimes;
-- Flatpak application cache (data left behind by uninstalled Flatpak apps shows up in the deep scan).
+- `journald` logs above 200 MB, coredumps, and unused Flatpak runtimes;
+- Flatpak application cache (data left behind by uninstalled Flatpak apps shows up in the deep scan);
+- extra *Review first* categories: orphan packages, old kernels (keeping the running kernel and a fallback), old Snapper snapshots, and unused Docker/Podman images (volumes are never touched).
 
 Categories that require review (such as orphan packages) appear separately and are never selected on their own. The `--dry-run` mode simulates the whole cleanup without deleting anything.
 
 ![Cleanup confirmation](assets/screenshots/en/cleanup.png)
 
 ### Installed applications
-Lists pacman packages and Flatpak applications with name, version, size, and estimated last use. Uninstalling shows the dependencies that will be removed and blocks essential system packages (kernel, systemd, drivers, desktop environment, etc.).
+Lists pacman packages, Flatpak applications, manually installed apps, and a dedicated **Gaming dependencies** tab (Proton-GE and Steam/Bottles/Heroic/Lutris runners, plus orphan Steam `compatdata` prefixes) with name, version, size, source, and estimated last use. Supports multi-select batch removal, previews the dependencies that will be removed, lets you opt in (unchecked by default) to move app data/runners to Trash, and blocks essential system packages (kernel, systemd, drivers, desktop environment, etc.).
 
 ### Deep scan
 Analyzes your home folder or an entire disk looking for:
@@ -107,7 +108,7 @@ Under **Settings › Make everything work**, an interactive 3D orbit shows the l
 - **Risky categories separated & essential packages protected.** Orphan packages and unused runtimes require explicit review; kernel, systemd, pacman, NVIDIA drivers, Plasma, and GRUB are blocked.
 - **Local audit log & verified updates.** Inspectable/exportable local history of what was cleaned and **SHA-256** verification before applying AppImage updates.
 - **Automatically tested.** **169 automated tests** (`unittest`) cover deletion paths, profile detection, trash, batch undo, `--dry-run`, protected packages/folders, HTTP API, locale/translations, and UI navigation — always in an isolated `HOME`.
-- **Local-only, zero telemetry.** HTTP server listens only on `127.0.0.1` with a per-session token, `Host`/`Origin` checks, and private permissions (`0700`/`0600`).
+- **Local-only, zero telemetry.** HTTP server listens only on `127.0.0.1` with a per-session token, `Host`/`Origin` checks, and private permissions (`0700`/`0600`). The only external network requests are official GitHub API calls when checking for updates or downloading user-requested components (zero tracking).
 
 ![Simulation mode (--dry-run) in Linux Clean Space](assets/screenshots/en/dry-run.png)
 
@@ -189,11 +190,12 @@ python3 src/main.py --desinstalar
 ## Quick start
 
 1. Open the application from the menu or with the `linux-clean-space` command.
-2. In the **Overview**, check the used space and click **Free up space now**.
-3. Review the categories, uncheck what you want to keep, and confirm.
-4. Use the **Deep scan** to find large, old, or duplicate files.
-5. Use **Trash** to restore or empty items.
-6. Use **Disk integrity** to check SMART data and test the disk.
+2. In the **Overview**, check the used space and click **Select what is safe**.
+3. Review the categories (use **Inspect ›** or **Simulate** to test first) and click **Clean now**.
+4. Use **Deep check** to find large, old, duplicate, or likely junk files.
+5. Use **Trash** to restore or empty items (or **Undo batch** in History).
+6. Use **Disk health** to check live SMART data and run surface tests.
+7. Use **Phone (Android)** to inspect and clean a smartphone via ADB (USB or Wi-Fi) and **Settings › Make everything work** to check system components.
 
 The full manual is at [docs/usage/manual.md](docs/usage/manual.md).
 
@@ -203,13 +205,13 @@ The full manual is at [docs/usage/manual.md](docs/usage/manual.md).
 - Python 3.10 or newer.
 - PyWebView 5.0 or newer.
 - PyGObject, GTK 3, and WebKitGTK 4.1.
-- Optional: `pacman`/`paccache`, `flatpak`, `smartmontools`, `btrfs-progs`, `snapper`, `polkit`, and `xdg-utils`.
+- Optional: `pacman`/`paccache`, `flatpak`, `smartmontools`, `btrfs-progs`, `snapper`, `polkit`, `xdg-utils`, `adb` (`android-tools`, for the Phone section), and `libayatana-appindicator` (for the background system tray icon).
 
 ## Compatibility and validation of this version
 
 | Environment | Status |
 |---|---|
-| CachyOS (Arch), source code + native window | **Tested** (117 automated tests) |
+| CachyOS (Arch), source code + native window | **Tested** (169 automated tests) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Tested** (native window, Wayland icon, system tray, and live SMART) |
 | Arch package | Built and validated with `makepkg` |
 | `.deb` package | Built and inspected in CI (Ubuntu 24.04); `apt` install not run on a live machine |
@@ -221,7 +223,7 @@ These limitations are detailed in the installation guides and in the [testing re
 ## Development and tests
 
 ```bash
-python3 -m py_compile src/main.py src/armazenamento.py src/helper.py
+python3 -m py_compile src/main.py src/armazenamento.py src/helper.py src/celular.py
 python3 -m unittest discover -s tests -v
 ```
 
@@ -258,7 +260,7 @@ tests/                Automated tests
 - SMART depends on the disk, the controller, and `smartmontools`; some devices do not expose every attribute.
 - Bad-block isolation **formats a partition** and should be used only as a last resort, with a backup.
 - The AppImage depends on the system's native libraries and does not work in environments without GTK 3/WebKitGTK 4.1.
-- There is no automatic update; download the new release and repeat the installation for your format.
+- In-app updates (with SHA-256 verification, filename update, and automatic `.desktop` shortcut sync) work for the **AppImage** format; on native packages (Arch/`.deb`), the app opens the official release page so you can update via your package manager.
 
 ## Contributing
 
