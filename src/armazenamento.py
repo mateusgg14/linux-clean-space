@@ -5777,9 +5777,17 @@ def scan_status():
                     "cur": ctx.cur, "erros": ctx.erros,
                     "live_lixo": len(getattr(ctx, "lixo", []) or []),
                     "live_big": len(getattr(ctx, "big", []) or [])})
-        td = getattr(ctx, "top_dirs", None) or {}
+        td = getattr(ctx, "top_dirs", None)
         if td:
-            out["top_dirs"] = [{"name": k, "size": v, "n": k, "s": v} for k, v in sorted(td.items(), key=lambda x: -x[1])[:5]]
+            snap = []
+            for _ in range(3):
+                try:
+                    snap = list(td.items())
+                    break
+                except RuntimeError:
+                    snap = []
+            if snap:
+                out["top_dirs"] = [{"name": k, "size": v, "n": k, "s": v} for k, v in sorted(snap, key=lambda x: -x[1])[:5]]
         if fase.get("varrer"):
             vel = round(ctx.files / max(0.5, out["decorrido"]))
             out["vel"] = vel
@@ -13585,11 +13593,14 @@ function updateScanLive(sc){
   }
 }
 async function scanPoll(){
-  clearTimeout(scanTimer);let st;try{st=await api("/api/scan/status")}catch(e){return}
+  clearTimeout(scanTimer);let st;try{st=await api("/api/scan/status")}catch(e){if(S.scan&&S.scan.state==="running")scanTimer=setTimeout(scanPoll,1200);return}
+  if(!st||st.error||!st.state){if(S.scan&&S.scan.state==="running")scanTimer=setTimeout(scanPoll,1200);return}
   const prev=S.scan&&S.scan.state;
+  const prevEsc=(S.scan&&S.scan.escopos)||[];
+  if(!st.escopos&&prevEsc.length)st.escopos=prevEsc;
   S.scan=st;
   if(st.state==="running"){
-    scanTimer=setTimeout(scanPoll,1200);
+    scanTimer=setTimeout(scanPoll,1000);
     if(S.view==="scan"){
       if(document.querySelector("[data-scan-live]"))updateScanLive(st);
       else renderScan();
@@ -13602,7 +13613,7 @@ async function scanPoll(){
       if(await loadResult(st.scope))S.rview="result";
     }
   }
-  if(S.view==="scan"&&(prev==="running"||prev!==st.state))renderScan();
+  if(S.view==="scan"&&(prev==="running"||prev!==st.state||S.rview==="result"))renderScan();
 }
 
 async function loadResult(scope){const r=await api("/api/scan/result?scope="+encodeURIComponent(scope));if(r.ok){S.result=r.dados;S.tpath=[];S.rtab="home";S.ssel.clear();S.sinfo="";return true}return false}
@@ -15394,7 +15405,7 @@ document.addEventListener("click",async ev=>{
     modal(r&&r.ok?`<h4 class="ok">✓ ${r.dry?"Simulação concluída":"Desinstalado"}</h4><div class="mut">${r.dry?"Modo simulação: nada foi removido.":"O aplicativo vai fechar sozinho. Se a janela continuar aberta, pode fechá-la."}</div>${r.dry?`<div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`:""}`:`<h4 class="err">Não foi possível desinstalar</h4><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}
   else if(a==="scope"){S.scope=v;S.scanErr="";renderScan()}
   else if(a==="dupt"){S.dup=!S.dup;renderScan()}
-  else if(a==="scanstart"){S.scanErr="";const r=await post("/api/scan/start",{scope:S.scope,dup:S.dup});if(!r.ok)S.scanErr=r.error||"Não foi possível iniciar.";else{S.result=null;S.rview="idle";S.ssel.clear()}scanPoll();renderScan()}
+  else if(a==="scanstart"){S.scanErr="";const r=await post("/api/scan/start",{scope:S.scope,dup:S.dup});if(!r.ok){S.scanErr=r.error||"Não foi possível iniciar.";renderScan()}else{S.result=null;S.rview="idle";S.ssel.clear();const curEsc=(S.scan&&S.scan.escopos)||[];const selE=curEsc.find(x=>x.key===S.scope);S.scan=Object.assign({},S.scan||{},{state:"running",scope:S.scope,label:(selE&&selE.label)||"",fases:["Verificando arquivos"],fase_i:0,fase_nome:"Preparando",files:0,bytes:0,top_dirs:[],escopos:curEsc});renderScan();await scanPoll()}}
   else if(a==="scancancel"){await post("/api/scan/cancel");scanPoll()}
   else if(a==="scanshow"){if(await loadResult(S.scope)){S.rview="result"}renderScan()}
   else if(a==="scannew"){S.rview="idle";renderScan()}
