@@ -10619,6 +10619,18 @@ h3.setfold-h.closed .chev{transform:rotate(-90deg)}
 .scan-step.cur{color:var(--accsfg);border-color:var(--accb);background:var(--accs)}
 .scan-live-dirs{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .btn.danger-soft{background:color-mix(in srgb,var(--err) 10%,var(--card2));color:var(--errsfg);border-color:color-mix(in srgb,var(--err) 34%,var(--line));font-weight:600}
+.nav-qk{display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;min-height:34px;margin:0 0 6px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--mut);font:inherit;font-size:13px;font-weight:550;cursor:pointer;text-align:left;transition:background .15s,color .15s,border-color .15s}
+.nav-qk:hover{background:var(--hover);color:var(--fg);border-color:var(--line2)}
+.nav-qk svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
+.nav-qk kbd{margin-left:auto;font:600 10.5px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 6px;border-radius:5px;border:1px solid var(--line2);background:var(--card);color:var(--faint)}
+html[data-side="mini"] .nav-qk{justify-content:center;padding:8px 0;margin:0 0 4px;border-color:transparent;background:transparent}
+html[data-side="mini"] .nav-qk:hover{background:var(--hover)}
+html[data-side="mini"] .nav-qk .qk-txt,html[data-side="mini"] .nav-qk kbd{display:none}
+.hqtip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid var(--line2);background:var(--card2);color:var(--mut);font-size:11px;font-weight:700;cursor:help;flex:none;transition:border-color .15s,color .15s}
+.hqtip:hover,.hqtip:focus-visible{border-color:var(--acc);color:var(--fg);outline:none}
+.hqtip-pop{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%) translateY(4px);width:290px;padding:9px 11px;border-radius:10px;border:1px solid var(--line2);background:var(--card);color:var(--fg);font-size:12px;font-weight:400;line-height:1.45;box-shadow:0 12px 28px rgba(0,0,0,.45);opacity:0;pointer-events:none;z-index:40;transition:opacity .15s,transform .15s}
+.hqtip:hover .hqtip-pop,.hqtip:focus-visible .hqtip-pop{opacity:1;transform:translateX(-50%) translateY(0)}
+.home-quick{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:14px}
 .btn.danger-soft:hover:not(:disabled){background:color-mix(in srgb,var(--err) 18%,var(--card2));border-color:var(--err);color:#fff}
 html.lcs-light .btn.danger-soft{background:rgba(220,38,38,.08);color:#b91c1c;border-color:rgba(220,38,38,.28)}
 html.lcs-light .btn.danger-soft:hover:not(:disabled){background:#dc2626;color:#fff;border-color:#dc2626}
@@ -11945,6 +11957,7 @@ Object.assign(I18N,{
  "Sempre pede confirmação":"Always asks for confirmation"," e nunca apaga documentos pessoais.":" and never deletes personal documents.",
  "Caches do PC":"PC caches","Temporários do PC":"PC temp files","Caches + Temporários":"Caches + Temp","Limpar caches + temporários":"Clean caches + temp","Caches de jogos":"Game caches","Caches de dev":"Dev caches","Downloads incompletos":"Incomplete downloads","Lixeira do PC":"PC trash",
  "Dependências":"Dependencies","Limpeza e dados":"Cleanup & data","Pacotes, Flatpak e apps":"Packages, Flatpak & apps","Encontrados até agora:":"Found so far:",
+ "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Cleans only regenerable system caches and temporary files (such as /tmp, package caches, shaders, and dev tools). Always asks for confirmation and never deletes personal documents.",
  "Apagar caches do PC?":"Clear PC caches?","Apagar temporários do PC?":"Clear PC temp files?","Apagar caches de jogos?":"Clear game caches?","Apagar caches de desenvolvimento?":"Clear dev caches?","Apagar downloads incompletos?":"Clear incomplete downloads?","Apagar caches e temporários do PC?":"Clear PC caches and temp files?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these system categories will be cleaned. No personal documents are deleted.",
  "Dados e caches do aplicativo":"App data & caches","Só o Linux Clean Space":"Linux Clean Space only",
@@ -12014,6 +12027,7 @@ Object.assign(I18N_ES,{
  "Sempre pede confirmação":"Siempre pide confirmación"," e nunca apaga documentos pessoais.":" y nunca borra documentos personales.",
  "Caches do PC":"Cachés del PC","Temporários do PC":"Temporales del PC","Caches + Temporários":"Cachés + Temporales","Limpar caches + temporários":"Limpiar cachés + temporales","Caches de jogos":"Cachés de juegos","Caches de dev":"Cachés de desarrollo","Downloads incompletos":"Descargas incompletas","Lixeira do PC":"Papelera del PC",
  "Dependências":"Dependencias","Limpeza e dados":"Limpieza y datos","Pacotes, Flatpak e apps":"Paquetes, Flatpak y apps","Encontrados até agora:":"Encontrados hasta ahora:",
+ "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Limpia solo cachés y archivos temporales recreables del sistema (como /tmp, cachés de paquetes, shaders y herramientas de desarrollo). Siempre pide confirmación y nunca borra documentos personales.",
  "Apagar caches do PC?":"¿Borrar cachés del PC?","Apagar temporários do PC?":"¿Borrar temporales del PC?","Apagar caches de jogos?":"¿Borrar cachés de juegos?","Apagar caches de desenvolvimento?":"¿Borrar cachés de desarrollo?","Apagar downloads incompletos?":"¿Borrar descargas incompletas?","Apagar caches e temporários do PC?":"¿Borrar cachés y temporales del PC?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Solo se limpiarán archivos recreables de estas categorías del sistema. No se borra ningún documento personal.",
  "Dados e caches do aplicativo":"Datos y cachés de la aplicación","Só o Linux Clean Space":"Solo Linux Clean Space",
@@ -12592,7 +12606,7 @@ function sideHtml(){
     :(S.update&&S.update.disponivel
       ?`<button type="button" class="nav nav-upd" data-a="updmodal" title="Nova versão v${esc(S.update.ultima)} disponível">${svg("download")}<span class="nt">Atualizar aplicativo<small>v${esc(S.update.ultima)} disponível</small></span></button>`
       :"");
-  const qkBtn=`<button type="button" class="nav nav-gh" data-a="openqk" title="Busca rápida global · Ctrl+K">${svg("search")}<span class="nt">Buscar <small>Ctrl+K</small></span></button>`;
+  const qkBtn=`<button type="button" class="nav-qk" data-a="openqk" title="Busca rápida global · Ctrl+K" aria-label="Buscar (Ctrl+K)">${svg("search")}<span class="qk-txt">Buscar</span><kbd>Ctrl+K</kbd></button>`;
   const updCheckBtn=`<button type="button" class="nav nav-gh" data-a="sideupdcheck" title="Verificar se há nova versão disponível">${svg("refresh")}<span class="nt">Verificar atualizações</span></button>`;
   const ghBtn=`<button type="button" class="nav nav-gh" data-a="opengithub" title="Abrir repositório no GitHub">${svg("github")}<span class="nt">GitHub ↗</span></button>`;
   const phReady=(S.phone&&S.phone.devices||[]).some(d=>d.ready);
@@ -12739,7 +12753,9 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   const sw=lst?`<div class="vsw-wrap">${protBtn}${hfBtn}${refBtn}<span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:`<div class="vsw-wrap">${protBtn}${hfBtn}${refBtn}</div>`;
   const bubH=(CD.length||bubs.length)?`<div class="bub card"><div class="clean-head"><div class="bh">${head}</div>${sw}</div>${cta}${S.vlist?"":(bubs.length?mosaicHtml:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
   const lstH="";
-  h+=bgRecsHtml()+bubH+trashHint()+histHtml()+lstH;
+  const _hqSz=(sysQuickCats("both")||[]).reduce((a,c)=>a+(S.sizes[c.key]||0),0);
+  const homeQuickH=sysQuickCats("both").length?`<div class="card home-quick"><span class="sethead"><span class="setic">${setSymbol("grade")}</span><span class="nm" style="font-size:14px;font-weight:600">Limpeza rápida do PC</span><span class="maint-badge">Sistema Linux</span><span class="hqtip" tabindex="0" role="button" aria-label="O que a limpeza rápida faz?">?<span class="hqtip-pop">Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.</span></span></span><button type="button" class="btn pri sm btn-ic" data-a="sysquickclean" data-v="both" ${S.cleaning?"disabled":""}>${svg("shield")}<span>Limpar caches + temporários${_hqSz>0?" · "+fmt(_hqSz):""}</span></button></div>`:"";
+  h+=bgRecsHtml()+homeQuickH+bubH+trashHint()+histHtml()+lstH;
   const keys=[...S.sel],est=keys.reduce((a,k)=>a+selSize(k),0);
   if(keys.length)h+=`<div class="actionbar"><div class="in"><span class="grow mut small"><span class="fw600">${fmt(est)}</span> para liberar · ${keys.length} ${keys.length===1?"escolhida":"escolhidas"} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</span><button class="btn" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar</button><button class="btn" data-a="simbar" ${S.cleaning?"disabled":""}>Simular</button><button class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div></div>`;
   h+=sheet;
