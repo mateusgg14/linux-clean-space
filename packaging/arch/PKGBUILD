@@ -19,7 +19,7 @@ install="$pkgname.install"
 
 source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
 # Preenchido pelo script de release depois de gerar o tarball de fontes.
-sha256sums=('b1807fede03401d8642b73e50ea08f3cd3738e42e8f8c7ff7d85d08b4825de81')
+sha256sums=('327fa42016c85aa9f84f18e30f925f3dd5f958ea34cf12dc9e90a9f489b06029')
 
 package() {
   cd "$srcdir/$pkgname-$pkgver"
