@@ -1340,7 +1340,7 @@ class SecurityHardeningTests(unittest.TestCase):
         self.assertIn("Voltar ao padrão", html)
         self.assertIn("about-hero", html)
         # Sidebar mini oculta o logo para manter botão expandir/recolher na mesma altura
-        self.assertIn('html[data-side="mini"] .brand{display:none}', html)
+        self.assertIn('html[data-side="mini"] .brand img{width:28px;height:28px}', html)
         # Integridade do disco: leitura SMART ao vivo, KPIs, setup informativo e zona de perigo recolhida
         self.assertIn("/api/hd/health", html)
         self.assertIn("hd-kpis", html)

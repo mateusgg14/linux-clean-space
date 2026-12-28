@@ -65,7 +65,7 @@ Analisa a pasta pessoal ou um disco inteiro em busca de:
 - uso por tipo de arquivo e por pasta;
 - lixo provável (downloads incompletos, temporários esquecidos, dados de apps Flatpak já removidos).
 
-O resultado é apenas leitura. Quando você escolhe um item, o app pode movê-lo para a lixeira ou abrir a pasta — sempre com confirmação.
+Durante a análise, exibe as **maiores pastas em tempo real** com barras proporcionais, contadores ao vivo e salva **resultado parcial ao cancelar**. O resultado é apenas leitura — com botão **`Nova verificação`** em destaque e **`Apagar cache`** para limpar resultados salvos. Quando você escolhe um item, o app pode movê-lo para a lixeira ou abrir a pasta — sempre com confirmação.
 
 ![Resultado da verificação profunda](assets/screenshots/scan.png)
 
@@ -73,19 +73,21 @@ O resultado é apenas leitura. Quando você escolhe um item, o app pode movê-lo
 Lista, restaura e esvazia a lixeira do sistema e de outros discos montados. A área de integridade lê o SMART, faz teste de leitura de superfície e permite iniciar autotestes do disco. O isolamento de blocos defeituosos é uma operação avançada e destrutiva, com avisos explícitos.
 
 ### Configurações e dados locais
-Topo compacto com logo da distro e pílulas clicáveis de status (`Sistema OK`, `Aplicativo OK`, `Discos OK`, `Atualizado`), seletor de **Idioma** (com detecção automática do idioma do sistema na primeira abertura) e **Tema** (*Escuro*, *Claro* ou *Sistema*), além de **4 abas organizadas**: *Geral* (segundo plano, dias sem uso e dados), *Proteções* (itens protegidos, pacotes e pastas ignoradas), *Deixar tudo funcionando* e *Manutenção & Sobre*.
+Topo compacto com logo da distro e pílulas clicáveis de status (`Sistema OK`, `Aplicativo OK`, `Discos OK`, `Atualizado`), seletor de **Idioma** (com detecção automática do idioma do sistema na primeira abertura) e **Tema** (*Escuro*, *Claro* ou *Sistema*), além de **5 abas organizadas**: *Geral* (segundo plano, dias sem uso e dados), *Proteções* (itens protegidos, pacotes e pastas ignoradas), *Dependências*, *Limpeza e dados* (separando *Limpeza rápida do PC*, *Dados e caches do aplicativo* e *Desinstalar*) e *Sobre*.
 
 ![Configurações](assets/screenshots/settings.png)
 
 ### Deixar tudo funcionando (Órbita 3D)
-Dentro de **Configurações › Deixar tudo funcionando**, uma órbita 3D interativa mostra de relance o estado das 11 peças essenciais e opcionais do sistema (auxiliar privilegiado, Polkit, SMART, UDisks2, `lsblk`, `journald`, ADB, Flatpak, `paccache`, Btrfs e `e2fsprogs`). Passe o mouse para pausar, clique em qualquer esfera para ver o detalhe e instale o que faltar diretamente da release oficial com verificação de **SHA-256**.
+Dentro de **Configurações › Dependências**, uma órbita 3D interativa mostra de relance o estado das 11 peças essenciais e opcionais do sistema (auxiliar privilegiado, Polkit, SMART, UDisks2, `lsblk`, `journald`, ADB, Flatpak, `paccache`, Btrfs e `e2fsprogs`). Passe o mouse para pausar, clique em qualquer esfera para ver o detalhe e instale o que faltar diretamente da release oficial com verificação de **SHA-256**.
 
 ![Deixar tudo funcionando em Órbita 3D](assets/screenshots/orbit.png)
 
 ### Interface e experiência
 
-- **Tema Claro, Escuro e Sistema** em toda a interface, com busca global rápida (`Ctrl+K`), barra lateral recolhível (só ícones, `Ctrl+B`) e animações suaves que respeitam a preferência de movimento reduzido do sistema.
-- **Configurações redesenhadas:** topo compacto com logo da distro e pílulas clicáveis de status (`Sistema OK`, `Aplicativo OK`, `Discos OK`, `Atualizado`), 4 abas equilibradas (*Geral*, *Proteções*, *Deixar tudo funcionando*, *Manutenção & Sobre*) e órbita 3D interativa para verificar e instalar componentes opcionais do sistema.
+- **Tema Claro, Escuro e Sistema** em toda a interface, com busca global rápida compacta (`Buscar Ctrl+K`), barra lateral recolhível (`Ctrl+B`) com logo do Tux, divisórias entre grupos e ícone próprio para *Verificação profunda*, além de animações suaves que respeitam a preferência de movimento reduzido do sistema.
+- **Configurações redesenhadas:** topo compacto com detecção aprimorada da logo da distro e pílulas clicáveis de status (`Sistema OK`, `Aplicativo OK`, `Discos OK`, `Atualizado`), **5 abas equilibradas** (*Geral*, *Proteções*, *Dependências*, *Limpeza e dados*, *Sobre*) e órbita 3D interativa para verificar e instalar componentes opcionais do sistema.
+- **Aba dedicada `Histórico`:** promovida para a barra lateral com contador de limpezas, gráfico de barras, filtro por texto, *Exportar auditoria (.md)*, *Limpar histórico* e *Desfazer lote*.
+- **Limpeza rápida e `Pastas da Home` na Visão geral:** faixa direta **Limpeza rápida do PC** com tooltip `?` explicativo e explorador **Pastas da Home** que mostra as 20 maiores pastas (inclusive ocultas como `.minecraft`, `.gemini`, `Jogos`) com opção de abrir e fixar.
 - **Idiomas:** português, inglês e espanhol — detecta automaticamente o idioma do sistema na primeira abertura (`LC_ALL`/`LANG`) e pode ser trocado na hora nas Configurações.
 - **Seletor de discos** em cartões (SSD/HD/NVMe, modelo, espaço livre e total), unidades binárias padronizadas (`KiB/MiB/GiB/TiB`) com capacidade nominal entre parênteses e gráfico de uso com legenda clicável.
 - **Limpeza acima da dobra:** ação principal visível sem rolar, divisão em **Arquivos pesados** (`≥ 100 MiB`) e **Arquivos mais leves** (`< 100 MiB`), alternador **Mosaico / Lista** e selo permanente quando o modo simulação (`--dry-run`) está ativo.
@@ -107,20 +109,20 @@ Dentro de **Configurações › Deixar tudo funcionando**, uma órbita 3D intera
 - **Modo simulação no mesmo nível de limpar.** O botão **Simular** fica ao lado de **Limpar agora** (e no modal de confirmação), e abrir com `--dry-run` exibe um selo amarelo permanente em todas as telas sem apagar nada.
 - **Categorias de risco separadas e pacotes essenciais protegidos.** Pacotes órfãos e runtimes sem uso exigem revisão; kernel, systemd, pacman, drivers NVIDIA, Plasma e GRUB são bloqueados.
 - **Auditoria local e atualizações verificadas.** Registro local consultável/exportável do que foi limpo e verificação de **SHA-256** antes de aplicar atualizações do AppImage.
-- **Testado automaticamente.** **169 testes automatizados** (`unittest`) cobrem caminhos de exclusão, detector de perfil, lixeira, desfazer por lote, `--dry-run`, bloqueio de pacotes/pastas protegidas, API HTTP, idioma/traduções e navegação da interface — sempre em `HOME` isolado.
+- **Testado automaticamente.** **174 testes automatizados** (`unittest`) cobrem caminhos de exclusão, detector de perfil, lixeira, desfazer por lote, `--dry-run`, bloqueio de pacotes/pastas protegidas, caches do aplicativo, pastas da Home, API HTTP, idioma/traduções e navegação da interface — sempre em `HOME` isolado.
 - **Local e sem telemetria.** Servidor HTTP apenas em `127.0.0.1` com token por sessão, validação de `Host`/`Origin` e permissões privadas (`0700`/`0600`). As únicas requisições externas são consultas oficiais ao GitHub para verificar atualizações ou baixar componentes solicitados pelo usuário (sem rastreamento).
 
 ![Modo simulação (--dry-run) no Linux Clean Space](assets/screenshots/dry-run.png)
 
 ## Instalação
 
-Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os nomes exatos publicados na release `v1.4.2`.
+Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os nomes exatos publicados na release `v1.5.0`.
 
 | Sistema | Arquivo | Guia |
 |---|---|---|
 | Arch Linux / CachyOS | `PKGBUILD` | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.4.2_all.deb` | [Debian e Ubuntu](docs/installation/debian_ubuntu.md) |
-| Qualquer Linux com GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.4.2-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.5.0_all.deb` | [Debian e Ubuntu](docs/installation/debian_ubuntu.md) |
+| Qualquer Linux com GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.5.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage ou código-fonte (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
@@ -138,7 +140,7 @@ linux-clean-space
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.4.2_all.deb
+sudo apt install ./linux-clean-space_1.5.0_all.deb
 linux-clean-space
 ```
 
@@ -147,8 +149,8 @@ O pacote usa `python3-webview` da distribuição (Ubuntu 24.04 e Debian 13 já o
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.4.2-x86_64.AppImage
-./Linux-Clean-Space-1.4.2-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.5.0-x86_64.AppImage
+./Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 O AppImage inclui o código do aplicativo e o pywebview, mas usa o Python, PyGObject, GTK 3 e WebKitGTK 4.1 do sistema. Veja os pacotes necessários no [guia do AppImage](docs/installation/appimage.md).
@@ -195,7 +197,7 @@ python3 src/main.py --desinstalar
 4. Use **Verificação profunda** para encontrar arquivos grandes, antigos, duplicados ou lixo provável.
 5. Use **Lixeira** para restaurar ou esvaziar itens (ou **Desfazer lote** no Histórico).
 6. Use **Integridade do disco** para consultar o SMART ao vivo e testar a superfície do disco.
-7. Use **Celular (Android)** para analisar e limpar um smartphone via ADB (USB ou Wi-Fi) e **Configurações › Deixar tudo funcionando** para conferir os componentes do sistema.
+7. Use **Celular (Android)** para analisar e limpar um smartphone via ADB (USB ou Wi-Fi) e **Configurações › Dependências** para conferir os componentes do sistema.
 
 O manual completo está em [docs/usage/manual.md](docs/usage/manual.md).
 
@@ -211,7 +213,7 @@ O manual completo está em [docs/usage/manual.md](docs/usage/manual.md).
 
 | Ambiente | Status |
 |---|---|
-| CachyOS (Arch), código-fonte + janela nativa | **Testado** (169 testes automatizados) |
+| CachyOS (Arch), código-fonte + janela nativa | **Testado** (174 testes automatizados) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Testado** (janela nativa, ícone Wayland, bandeja e SMART ao vivo) |
 | Pacote Arch | Gerado e validado com `makepkg` |
 | Pacote `.deb` | Gerado e inspecionado no CI (Ubuntu 24.04); instalação via `apt` não executada em máquina real |
@@ -232,6 +234,7 @@ A suíte cobre caminhos de limpeza, bloqueios de segurança, API HTTP, autentica
 - [Arquitetura e segurança](docs/development/architecture.md)
 - [Testes e limitações](docs/development/testing.md)
 - [Empacotamento](packaging/README.md)
+- [Notas da versão 1.5.0](docs/release-notes/v1.5.0.md)
 - [Notas da versão 1.4.2](docs/release-notes/v1.4.2.md)
 - [Notas da versão 1.4.1](docs/release-notes/v1.4.1.md)
 - [Notas da versão 1.4.0](docs/release-notes/v1.4.0.md)
