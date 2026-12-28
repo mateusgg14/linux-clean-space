@@ -7449,21 +7449,81 @@ def _parse_ver(v):
     return tuple(nums)
 
 
+UPDATE_ETAG = ""
+
+
+def _ipv4_open(req, timeout=4):
+    """Abre requisição HTTPS preferindo IPv4 para evitar travamentos de fallback IPv6 no Linux."""
+    import http.client
+    import socket
+    import ssl
+    import urllib.parse
+    import urllib.request
+
+    parsed = urllib.parse.urlparse(req.full_url)
+    if parsed.scheme != "https" or os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY"):
+        return urllib.request.urlopen(req, timeout=timeout)
+    host = parsed.hostname or ""
+    port = parsed.port or 443
+    try:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+        ip = infos[0][4][0] if infos else None
+    except OSError:
+        ip = None
+    if not ip:
+        return urllib.request.urlopen(req, timeout=timeout)
+    ctx = ssl.create_default_context()
+    conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ctx)
+    raw_sock = socket.create_connection((ip, port), timeout=timeout)
+    conn.sock = ctx.wrap_socket(raw_sock, server_hostname=host)
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    headers = {k: v for k, v in req.header_items()}
+    headers.setdefault("Host", host)
+    conn.request(req.get_method(), path, headers=headers)
+    resp = conn.getresponse()
+    body = resp.read()
+    status = resp.status
+    hdrs = dict(resp.getheaders())
+    conn.close()
+    return status, hdrs, body
+
+
 def verificar_atualizacao(forcar=False):
-    """Consulta a última release no GitHub (cache de 30 min, sem telemetria)."""
+    """Consulta a última release no GitHub (cache de 30 min + ETag + IPv4-first, sem telemetria)."""
+    global UPDATE_ETAG
     agora = time.monotonic()
     with UPDATE_LOCK:
         if not forcar and UPDATE_CACHE["data"] and (agora - UPDATE_CACHE["ts"]) < UPDATE_INTERVAL:
             return dict(UPDATE_CACHE["data"])
+        etag_atual = UPDATE_ETAG
+        cached_data = dict(UPDATE_CACHE["data"]) if UPDATE_CACHE["data"] else None
     api_url = f"https://api.github.com/repos/{REPO_SLUG}/releases/latest"
     try:
+        import urllib.error
         import urllib.request
-        req = urllib.request.Request(
-            api_url,
-            headers={"Accept": "application/vnd.github+json", "User-Agent": f"Linux-Clean-Space/{VERSAO}"},
-        )
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            rel = json.loads(resp.read().decode("utf-8", "replace"))
+        hdrs = {"Accept": "application/vnd.github+json", "User-Agent": f"Linux-Clean-Space/{VERSAO}"}
+        if etag_atual and cached_data:
+            hdrs["If-None-Match"] = etag_atual
+        req = urllib.request.Request(api_url, headers=hdrs)
+        opened = _ipv4_open(req, timeout=4)
+        if isinstance(opened, tuple):
+            status, resp_hdrs, raw_body = opened
+            if status == 304 and cached_data:
+                cached_data["checked_at"] = int(time.time())
+                with UPDATE_LOCK:
+                    UPDATE_CACHE["ts"] = agora
+                    UPDATE_CACHE["data"] = cached_data
+                return dict(cached_data)
+            if status >= 400:
+                raise urllib.error.HTTPError(api_url, status, f"HTTP {status}", resp_hdrs, None)
+            new_etag = resp_hdrs.get("ETag") or resp_hdrs.get("etag") or ""
+            rel = json.loads(raw_body.decode("utf-8", "replace"))
+        else:
+            with opened as resp:
+                new_etag = resp.headers.get("ETag") or ""
+                rel = json.loads(resp.read().decode("utf-8", "replace"))
         tag = str(rel.get("tag_name") or "").strip()
         ultima = tag.lstrip("vV")
         disponivel = bool(ultima) and _parse_ver(ultima) > _parse_ver(VERSAO)
@@ -7477,21 +7537,31 @@ def verificar_atualizacao(forcar=False):
             if nm.endswith(".AppImage") and dl.startswith(f"{REPO_URL}/releases/") and not asset_url:
                 asset_url = dl
                 asset_name = nm
-            elif nm == "SHA256SUMS" and dl.startswith(f"{REPO_URL}/releases/"):
+            elif nm in ("SHA256SUMS", "SHA256SUMS.txt") and dl.startswith(f"{REPO_URL}/releases/") and not sha_url:
                 sha_url = dl
-        notas = str(rel.get("body") or "").strip()[:800]
+        notas = str(rel.get("body") or "").strip()[:12000]
+        pub = str(rel.get("published_at") or "")[:10]
         res = {
             "ok": True, "atual": VERSAO, "ultima": ultima or VERSAO, "tag": tag,
             "disponivel": disponivel, "url": html_url, "asset_url": asset_url,
-            "asset_name": asset_name, "sha256sums_url": sha_url,
+            "asset_name": asset_name, "sha256sums_url": sha_url, "sha256_ok": bool(sha_url),
+            "published_at": pub,
             "notas": notas, "appimage": bool(os.environ.get("APPIMAGE")),
             "checked_at": int(time.time()),
         }
         with UPDATE_LOCK:
             UPDATE_CACHE["ts"] = agora
             UPDATE_CACHE["data"] = res
+            if new_etag:
+                UPDATE_ETAG = new_etag
         return dict(res)
     except Exception as e:  # noqa: BLE001
+        if getattr(e, "code", None) == 304 and cached_data:
+            cached_data["checked_at"] = int(time.time())
+            with UPDATE_LOCK:
+                UPDATE_CACHE["ts"] = agora
+                UPDATE_CACHE["data"] = cached_data
+            return dict(cached_data)
         return {"ok": False, "atual": VERSAO, "disponivel": False, "url": REPO_URL, "error": str(e)}
 
 
@@ -10023,6 +10093,23 @@ html.lcs-light .actionbar,html.lcs-light .trashbar{background:rgba(255,255,255,.
 .qk-item:hover,.qk-item:focus-visible{border-color:var(--accb);background:var(--hover);outline:none}
 .qk-item b{font-size:13.5px;font-weight:600}
 .qk-item small{display:block;font-size:11.5px;color:var(--mut)}
+.upd-head{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.upd-ic{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;background:var(--accs);border:1px solid var(--accb);flex:none}
+.upd-ic img{width:28px;height:28px;border-radius:6px}
+.upd-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
+.upd-ver{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:650;padding:2px 9px;border-radius:999px;background:var(--accs);color:var(--accsfg);border:1px solid var(--accb)}
+.upd-sha{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--oks);color:var(--okfg);border:1px solid var(--okb)}
+.upd-notes{margin-top:12px;padding:14px 16px;border-radius:10px;background:var(--card2);border:1px solid var(--line);max-height:290px;overflow:auto;font-size:13px;line-height:1.55;color:var(--fg)}
+.upd-notes h5{margin:10px 0 6px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--accsfg)}
+.upd-notes h5:first-child{margin-top:0}
+.upd-notes p{margin:0 0 8px;color:var(--mut)}
+.upd-notes ul{margin:0 0 8px;padding-left:18px;display:flex;flex-direction:column;gap:5px}
+.upd-notes li{color:var(--mut)}
+.upd-notes li b{color:var(--fg)}
+.upd-notes code{display:inline;font-size:11.5px;padding:1px 5px;border-radius:4px;background:var(--card);border:1px solid var(--line)}
+.ph-hint{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--mut)}
+.ph-hint button{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--accb);background:var(--accs);color:var(--accsfg);cursor:pointer;font-weight:600}
+.ph-hint button:hover{filter:brightness(1.1)}
 html,body{background:var(--bg)}
 body{font-size:13.5px;line-height:1.5;letter-spacing:-.01em}
 #side{background:var(--side);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-right:1px solid color-mix(in srgb,var(--line) 70%,transparent);padding:14px 10px}
@@ -11461,8 +11548,8 @@ Object.assign(I18N_ES,{
 "Analise o local escolhido para encontrar pastas grandes, arquivos antigos, tipos de arquivo, duplicados e lixo esquecido. Nada é apagado nesta etapa.":"Analiza el lugar elegido para encontrar carpetas grandes, archivos antiguos, tipos de archivo, duplicados y basura olvidada. Nada se borra en este paso.",
 "Minha pasta pessoal":"Mi carpeta personal","(mais demorado)":"(tarda más)","Última verificação:":"Último análisis:","hoje":"hoy","arquivos":"archivos","Estimativa desta vez:":"Estimación esta vez:","alguns segundos":"unos segundos","~alguns segundos":"~unos segundos"
 });
-Object.assign(I18N,{"Pasta do programa (fora da pasta pessoal)":"Program folder (outside your home folder)","Entendi: o programa fica fora da minha pasta pessoal, em":"I understand: the program is outside my home folder, at",", e vai para a Lixeira do mesmo disco.":", and it goes to the Trash on the same disk.","Geral":"General","Proteções":"Protections","Manutenção & Sobre":"Maintenance & About","Discos OK":"Disks OK","Atualizado":"Up to date","Buscar nas configurações…":"Search settings…","Interruptor principal: mantém o ícone na bandeja do sistema, checa atualizações a cada 30 min e habilita análises leves com recomendações.":"Master switch: keeps the icon in the system tray, checks for updates every 30 min, and enables lightweight analysis with recommendations.","Checagem leve de espaço em disco, caches seguros, órfãos e SMART. Nunca apaga nada sozinho.":"Lightweight check of disk space, safe caches, orphans, and SMART. Never deletes anything on its own.","Envia avisos discretos (com intervalo anti-spam de 24h) quando houver recomendação.":"Sends discreet alerts (with a 24h anti-spam cooldown) when there is a recommendation.","Cria entrada em":"Creates an entry in","para iniciar na bandeja ao ligar o PC.":"to start in the tray on boot.","Avisar quando disco passar de":"Warn when disk exceeds","Frequência":"Frequency","A cada 1 hora":"Every 1 hour","A cada 6 horas":"Every 6 hours","A cada 12 horas":"Every 12 hours","1 vez por dia":"Once a day"});
-Object.assign(I18N_ES,{"Pasta do programa (fora da pasta pessoal)":"Carpeta del programa (fuera de tu carpeta personal)","Entendi: o programa fica fora da minha pasta pessoal, em":"Entendido: el programa está fuera de mi carpeta personal, en",", e vai para a Lixeira do mesmo disco.":", y va a la Papelera del mismo disco.","Geral":"General","Proteções":"Protecciones","Manutenção & Sobre":"Mantenimiento y Acerca de","Discos OK":"Discos OK","Atualizado":"Actualizado","Buscar nas configurações…":"Buscar en configuración…","Interruptor principal: mantém o ícone na bandeja do sistema, checa atualizações a cada 30 min e habilita análises leves com recomendações.":"Interruptor principal: mantiene el icono en la bandeja del sistema, busca actualizaciones cada 30 min y activa análisis ligeros con recomendaciones.","Checagem leve de espaço em disco, caches seguros, órfãos e SMART. Nunca apaga nada sozinho.":"Comprobación ligera de espacio en disco, cachés seguras, huérfanos y SMART. Nunca borra nada solo.","Envia avisos discretos (com intervalo anti-spam de 24h) quando houver recomendação.":"Envía avisos discretos (con enfriamiento anti-spam de 24h) cuando haya alguna recomendación.","Cria entrada em":"Crea una entrada en","para iniciar na bandeja ao ligar o PC.":"para iniciar en la bandeja al encender el PC.","Avisar quando disco passar de":"Avisar cuando el disco supere","Frequência":"Frecuencia","A cada 1 hora":"Cada 1 hora","A cada 6 horas":"Cada 6 horas","A cada 12 horas":"Cada 12 horas","1 vez por dia":"1 vez al día"});
+Object.assign(I18N,{"Pasta do programa (fora da pasta pessoal)":"Program folder (outside your home folder)","Entendi: o programa fica fora da minha pasta pessoal, em":"I understand: the program is outside my home folder, at",", e vai para a Lixeira do mesmo disco.":", and it goes to the Trash on the same disk.","Geral":"General","Proteções":"Protections","Manutenção & Sobre":"Maintenance & About","Discos OK":"Disks OK","Atualizado":"Up to date","Buscar nas configurações…":"Search settings…","Interruptor principal: mantém o ícone na bandeja do sistema, checa atualizações a cada 30 min e habilita análises leves com recomendações.":"Master switch: keeps the icon in the system tray, checks for updates every 30 min, and enables lightweight analysis with recommendations.","Checagem leve de espaço em disco, caches seguros, órfãos e SMART. Nunca apaga nada sozinho.":"Lightweight check of disk space, safe caches, orphans, and SMART. Never deletes anything on its own.","Envia avisos discretos (com intervalo anti-spam de 24h) quando houver recomendação.":"Sends discreet alerts (with a 24h anti-spam cooldown) when there is a recommendation.","Cria entrada em":"Creates an entry in","para iniciar na bandeja ao ligar o PC.":"to start in the tray on boot.","Avisar quando disco passar de":"Warn when disk exceeds","Frequência":"Frequency","A cada 1 hora":"Every 1 hour","A cada 6 horas":"Every 6 hours","A cada 12 horas":"Every 12 hours","1 vez por dia":"Once a day","Atualização disponível":"Update available","SHA-256 verificado":"SHA-256 verified","Depois":"Later","Ver no GitHub ↗":"View on GitHub ↗","Atualizar agora":"Update now","Formatado como:":"Formatted as:","Leitura detalhada (smartctl)":"Detailed read (smartctl)","Quer ler firmware, erros de cabo e log completo do disco?":"Want to read firmware, cable errors, and full disk log?"});
+Object.assign(I18N_ES,{"Pasta do programa (fora da pasta pessoal)":"Carpeta del programa (fuera de tu carpeta personal)","Entendi: o programa fica fora da minha pasta pessoal, em":"Entendido: el programa está fuera de mi carpeta personal, en",", e vai para a Lixeira do mesmo disco.":", y va a la Papelera del mismo disco.","Geral":"General","Proteções":"Protecciones","Manutenção & Sobre":"Mantenimiento y Acerca de","Discos OK":"Discos OK","Atualizado":"Actualizado","Buscar nas configurações…":"Buscar en configuración…","Interruptor principal: mantém o ícone na bandeja do sistema, checa atualizações a cada 30 min e habilita análises leves com recomendações.":"Interruptor principal: mantiene el icono en la bandeja del sistema, busca actualizaciones cada 30 min y activa análisis ligeros con recomendaciones.","Checagem leve de espaço em disco, caches seguros, órfãos e SMART. Nunca apaga nada sozinho.":"Comprobación ligera de espacio en disco, cachés seguras, huérfanos y SMART. Nunca borra nada solo.","Envia avisos discretos (com intervalo anti-spam de 24h) quando houver recomendação.":"Envía avisos discretos (con enfriamiento anti-spam de 24h) cuando haya alguna recomendación.","Cria entrada em":"Crea una entrada en","para iniciar na bandeja ao ligar o PC.":"para iniciar en la bandeja al encender el PC.","Avisar quando disco passar de":"Avisar cuando el disco supere","Frequência":"Frecuencia","A cada 1 hora":"Cada 1 hora","A cada 6 horas":"Cada 6 horas","A cada 12 horas":"Cada 12 horas","1 vez por dia":"1 vez al día","Atualização disponível":"Actualización disponible","SHA-256 verificado":"SHA-256 verificado","Depois":"Después","Ver no GitHub ↗":"Ver en GitHub ↗","Atualizar agora":"Actualizar ahora","Formatado como:":"Formateado como:","Leitura detalhada (smartctl)":"Lectura detallada (smartctl)","Quer ler firmware, erros de cabo e log completo do disco?":"¿Quieres leer firmware, errores de cable y registro completo del disco?"});
 Object.assign(I18N,{"aplicativos":"apps","no total":"in total","Sistema/deps/runtimes":"System/deps/runtimes","Aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.":"Main applications (pacman + Flatpak + manually installed). Tab totals are views of the same set and do not add up.","Aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"Flatpak apps and runtimes. Shared runtimes are listed once.","Bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"pacman libraries and dependencies (also included in Packages).","Todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"All pacman packages (apps + dependencies; does not add to Apps)."});
 Object.assign(I18N_ES,{"aplicativos":"aplicaciones","no total":"en total","Sistema/deps/runtimes":"Sistema/deps/runtimes","Aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.":"Aplicaciones principales (pacman + Flatpak + instaladas manualmente). Los totales de las pestañas son vistas del mismo conjunto y no se suman.","Aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.":"Aplicaciones y runtimes Flatpak. Los runtimes compartidos se listan una vez.","Bibliotecas e dependências do pacman (incluídas também na aba Pacotes).":"Bibliotecas y dependencias de pacman (incluidas también en Paquetes).","Todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos).":"Todos los paquetes de pacman (aplicaciones + dependencias; no se suma con Aplicaciones)."});
 Object.assign(I18N,{"Buscar aplicativo...":"Search app...","sem uso":"unused","Manuais":"Manual","Agrupar por origem":"Group by origin","Nenhum aplicativo encontrado":"No apps found","Tente outro termo ou limpe os filtros para ver tudo de novo.":"Try another term or clear the filters to see everything again.","Filtros de texto na busca: tamanho:>100mb · origem:sistema · usado-por:nome · estado:orfao":"Text filters in search: tamanho:>100mb · origem:sistema · usado-por:name · estado:orfao","apps sem registro de uso. Não prova que sejam inúteis.":"apps with no use recorded. That does not prove they are useless."});
@@ -12849,6 +12936,7 @@ async function hdCheckSmart(){
     S.hd.smartOk=false;S.hd.smartMsg="Falha ao ler sensores: "+e;
   }
   S.hd.smartBusy=false;
+  await smartHist(true);
   if(S.view==="hd")renderHd();
 }
 async function hdInit(){
@@ -12980,11 +13068,11 @@ function hdSmartCard(sm,disk,readOnly,savedWhen){
     ?sm.avisos.map(a=>`<div class="desc" style="color:${cor};margin-top:8px">${esc(a)}</div>`).join("")
     :(sm.nivel==="ok"?`<div class="desc" style="color:var(--ok);margin-top:8px">Disco saudável — nenhum sinal de falha detectado.</div>`:"");
   const showDet=!!S.hd.showDetails;
-  const moreOpen=!!S.hd.moreOpen;
   const actions=readOnly
     ?(extraItens.length?`<div class="hd-details-row"><span class="mut small">Registro histórico (somente leitura)</span><button type="button" class="link" data-a="hddetails" aria-expanded="${showDet}">${showDet?"Ocultar detalhes técnicos ▴":"Mais detalhes técnicos ▾"}</button></div>`:"")
-    :`<div class="hd-details-row"><div class="smartbtns" style="margin-top:4px"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>${S.hd.smartBusy?"Lendo...":"Atualizar SMART"}</button><button class="btn" data-a="smartquick">Autoteste rápido (~2 min)</button><div class="hd-more-wrap"><button type="button" class="btn" data-a="hdmore" aria-expanded="${moreOpen}">Mais opções ▾</button>${moreOpen?`<div class="hd-more-menu" role="menu"><button type="button" data-a="smartread">Diagnóstico completo (smartctl)</button><button type="button" data-a="smarthist">${S.hd.smartHist?"Atualizar histórico":"Ver histórico de autotestes"}</button></div>`:""}</div></div>${extraItens.length?`<button type="button" class="link" data-a="hddetails" aria-expanded="${showDet}">${showDet?"Ocultar detalhes técnicos ▴":"Mais detalhes técnicos ▾"}</button>`:""}</div>`;
-  return `<div class="card"><div class="card-head sm"><div><div class="card-title">${headTitle}</div>${headSub?`<div class="card-sub">${esc(headSub)}</div>`:""}</div><span class="hd-pill ${esc(sm.nivel||"ok")}">${pillIc}<span>Saúde: ${esc(sm.titulo)}</span></span></div>${diagLines}${kpis.length?`<div class="hd-kpis">${kpis.map(k=>`<div class="hd-kpi"><span>${esc(k[0])}</span><b>${esc(k[1])}</b>${k[2]||""}</div>`).join("")}</div>`:""}${extraItens.length&&showDet?`<div class="hdkv" style="margin-top:8px">${extraItens.map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join("")}</div>`:""}${actions}${!readOnly&&S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:10px">${esc(S.hd.smartMsg)}</div>`:""}${hist?`<div class="smart-hist">${hist}</div>`:""}</div>`;
+    :`<div class="hd-details-row"><div class="smartbtns" style="margin-top:4px"><button class="btn pri" data-a="hdchecksmart" ${S.hd.smartBusy?"disabled":""}>${S.hd.smartBusy?"Lendo...":"Atualizar SMART"}</button><button class="btn" data-a="smartquick">Autoteste rápido (~2 min)</button></div><button type="button" class="link" data-a="hddetails" aria-expanded="${showDet}">${showDet?"Ocultar detalhes técnicos ▴":"Mais detalhes técnicos ▾"}</button></div>`;
+  const smartctlRow=!readOnly&&showDet?`<div class="row between" style="gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><span class="small mut">Quer ler firmware, erros de cabo e log completo do disco? ${helpTip("Usa smartctl (pede senha de administrador) para consultar atributos extras que o UDisks2 não expõe.")}</span><button type="button" class="btn sm" data-a="smartread">Leitura detalhada (smartctl)</button></div>`:"";
+  return `<div class="card"><div class="card-head sm"><div><div class="card-title">${headTitle}</div>${headSub?`<div class="card-sub">${esc(headSub)}</div>`:""}</div><span class="hd-pill ${esc(sm.nivel||"ok")}">${pillIc}<span>Saúde: ${esc(sm.titulo)}</span></span></div>${diagLines}${kpis.length?`<div class="hd-kpis">${kpis.map(k=>`<div class="hd-kpi"><span>${esc(k[0])}</span><b>${esc(k[1])}</b>${k[2]||""}</div>`).join("")}</div>`:""}${extraItens.length&&showDet?`<div class="hdkv" style="margin-top:8px">${extraItens.map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join("")}</div>`:""}${smartctlRow}${actions}${!readOnly&&S.hd.smartMsg?`<div class="sn-res ${S.hd.smartOk===false?"err":""}" role="status" style="margin-top:10px">${esc(S.hd.smartMsg)}</div>`:""}${hist?`<div class="smart-hist">${hist}</div>`:""}</div>`;
 }
 async function smartHist(silent){
   try{const r=await api("/api/hd/selftest?dev="+encodeURIComponent(S.hd.dev));S.hd.smartHist=r.items||[];if(!silent){S.hd.smartOk=true;S.hd.smartMsg=(r.items||[]).length?"Histórico atualizado.":"Nenhum autoteste registrado ainda."}}
@@ -13008,6 +13096,7 @@ async function smartRead(){
   if(r.ok&&r.smart&&r.smart.ok){
     S.hd.health=S.hd.health||{};
     S.hd.health[dev]=Object.assign({_loaded:true,fonte:"smartctl"},S.hd.health[dev]||{},r.smart);
+    S.hd.showDetails=true;
   }
   S.hd.smartMsg=r.ok?(r.dry?"Modo simulação: nada foi lido.":"Diagnóstico detalhado (smartctl) atualizado."):("Não foi possível ler: "+(r.error||"erro"));
   await smartHist(true);
@@ -13495,6 +13584,7 @@ async function phonePollDevices(silent){
     S.phone.adbOk=r.adb_ok!==false;
     S.phone.devices=r.devices||[];
     S.phone.mdns=r.mdns||[];
+    if(r.local_prefix)S.phone.localPrefix=r.local_prefix;
     const ready=S.phone.devices.filter(d=>d.ready);
     if(!ready.some(d=>d.serial===S.phone.serial))S.phone.serial=ready.length?ready[0].serial:"";
     syncSide();
@@ -13620,7 +13710,7 @@ function renderPhone(keepFocus){
       h+=`<div class="banner warn"><b>Celular detectado, aguardando permissão:</b> desbloqueie a tela do aparelho (${esc(unauth[0].model)}) e toque em <b>Permitir depuração</b>. Depois clique em <b>Atualizar</b>.</div>`;
     }
     h+=`<div class="card"><div class="card-head sm"><div><div class="card-title">Conectar celular Android</div><div class="card-sub">Conecte por cabo USB com Depuração USB ativada ou informe o endereço Wi-Fi do ADB abaixo. Tudo funciona sem root, apenas no armazenamento interno do usuário.</div></div><button type="button" class="btn" data-a="phtutorial">Como conectar?</button></div>`;
-    h+=`<div class="ph-connect-row"><input id="phwifi" type="text" placeholder="IP:porta (ex.: 192.168.1.50:38421)" value="${esc(P.wifiAddr||"")}" aria-label="Endereço IP e porta Wi-Fi"><button type="button" class="btn pri" data-a="phconnect" ${P.busy?"disabled":""}>Conectar Wi-Fi</button><button type="button" class="btn" data-a="phrefresh" ${P.busy?"disabled":""}>Atualizar</button></div>`;
+    h+=`<div class="ph-connect-row"><input id="phwifi" type="text" placeholder="IP:porta (ex.: 192.168.1.50:38421 ou só números)" value="${esc(P.wifiAddr||"")}" aria-label="Endereço IP e porta Wi-Fi"><button type="button" class="btn pri" data-a="phconnect" ${P.busy?"disabled":""}>Conectar Wi-Fi</button><button type="button" class="btn" data-a="phrefresh" ${P.busy?"disabled":""}>Atualizar</button></div><div id="phwifihint"></div>`;
     const mdnsConn=(P.mdns||[]).filter(m=>m.type==="connect");
     if(mdnsConn.length){
       h+=`<div class="mt12"><div class="small mut mb6">Celulares detectados automaticamente na rede Wi-Fi (mDNS):</div><div class="chips tight">${mdnsConn.map(m=>`<button type="button" class="chip" data-a="phmdns" data-v="${esc(m.addr)}" title="${esc(m.name)}">Conectar ${esc(m.addr)}</button>`).join("")}</div></div>`;
@@ -13628,7 +13718,9 @@ function renderPhone(keepFocus){
     h+=`<details class="hd-setup" style="margin-top:12px"><summary>${svg("wifi")} Parear pela 1ª vez (Android 11+ com código de 6 dígitos)</summary><p>Se for a primeira vez usando Depuração por Wi-Fi, faça o pareamento rápido informando o IP:porta e o código mostrados em <b>Parear dispositivo com código de pareamento</b> no celular.</p><div class="ph-connect-row"><input id="phpairaddr" type="text" placeholder="IP:porta de pareamento" value="${esc(P.pairAddr||"")}"><input id="phpaircode" type="text" placeholder="Código (6 dígitos)" maxlength="6" style="max-width:165px" value="${esc(P.pairCode||"")}"><button type="button" class="btn" data-a="phpair" ${P.busy?"disabled":""}>Parear</button></div></details>`;
     if(P.msg)h+=`<div class="sn-res ${P.msgOk?"":"err"}" role="status" style="margin-top:10px">${esc(P.msg)}</div>`;
     h+=`</div>`;
-    $("#app").innerHTML=h;return;
+    $("#app").innerHTML=h;
+    phoneUpdateAddrHint();
+    return;
   }
   const dev=ready.find(d=>d.serial===P.serial)||ready[0];
   P.serial=dev.serial;
@@ -14258,7 +14350,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="phtutorial"){phoneTutorialModal()}
   else if(a==="phsel"){S.phone.serial=v;S.phone.overview=null;S.phone.apps=null;S.phone.trash=null;S.phone.scanSel.clear();S.phone.trashSel.clear();phoneInit()}
   else if(a==="phtab"){S.phone.tab=v;S.phone.msg="";renderPhone();if(v==="overview"&&!S.phone.overview)phoneLoadOverview();if(v==="apps"&&!S.phone.apps)phoneLoadApps();if(v==="trash")phoneLoadTrash();if(v==="scan")phoneScanPoll()}
-  else if(a==="phconnect"){const ip=(document.getElementById("phwifi")||{}).value||S.phone.wifiAddr;S.phone.wifiAddr=ip;S.phone.busy=true;S.phone.msg="Conectando...";S.phone.msgOk=true;renderPhone();const r=await post("/api/phone/connect",{addr:ip});S.phone.busy=false;S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.message||"Conectado!"):(r.error||"Não foi possível conectar.");await phoneInit()}
+  else if(a==="phconnect"){const raw=(document.getElementById("phwifi")||{}).value||S.phone.wifiAddr;const cands=phoneParseAddr(raw,S.phone.localPrefix);const ip=cands.length?cands[0]:raw;S.phone.wifiAddr=ip;S.phone.busy=true;S.phone.msg="Conectando a "+ip+"...";S.phone.msgOk=true;renderPhone();const r=await post("/api/phone/connect",{addr:ip});S.phone.busy=false;if(r.addr)S.phone.wifiAddr=r.addr;S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.message||"Conectado!"):(r.error||"Não foi possível conectar.");await phoneInit()}
+  else if(a==="phuseaddr"){S.phone.wifiAddr=v;const inp=document.getElementById("phwifi");if(inp){inp.value=v;inp.focus()}phoneUpdateAddrHint()}
   else if(a==="phmdns"){S.phone.wifiAddr=v;S.phone.busy=true;S.phone.msg="Conectando a "+v+"...";S.phone.msgOk=true;renderPhone();const r=await post("/api/phone/connect",{addr:v});S.phone.busy=false;S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.message||"Conectado!"):(r.error||"Não foi possível conectar.");await phoneInit()}
   else if(a==="cfgpresetpkg"){S.cfgShowPkg=!S.cfgShowPkg;if(S.cfgShowPkg&&!S.cfgPresets){api("/api/config/presets").then(r=>{S.cfgPresets=r;if(S.view==="settings")renderSettings()}).catch(()=>{})}renderSettings()}
   else if(a==="cfgpresetdir"){S.cfgShowDir=!S.cfgShowDir;if(S.cfgShowDir&&!S.cfgPresets){api("/api/config/presets").then(r=>{S.cfgPresets=r;if(S.view==="settings")renderSettings()}).catch(()=>{})}renderSettings()}
@@ -14456,7 +14549,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="togglebg"){S.cfg.segundo_plano=!S.cfg.segundo_plano;saveCfg();renderSettings()}
   else if(a==="updchecknow"){S.updStatus="Verificando...";renderSettings();await checkUpdates(true);S.updStatus=S.update&&S.update.ok?(S.update.disponivel?`Nova versão v${S.update.ultima} disponível!`:"Você já está na versão mais recente."):"Não foi possível verificar agora.";if(S.view==="settings")renderSettings()}
   else if(a==="sideupdcheck"){modal(`<h4>Verificando atualizações…</h4><div class="mut"><span class="spin"></span> Consultando o repositório no GitHub.</div>`);await checkUpdates(true);if(S.update&&S.update.ok&&S.update.disponivel){updateModal()}else if(S.update&&S.update.ok){modal(`<h4 class="ok">✓ Tudo atualizado</h4><div class="mut">Você já está na versão mais recente (<b>v${esc(VERSAO)}</b>).</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4>Não foi possível verificar</h4><div class="mut">Não foi possível consultar atualizações agora. Verifique sua conexão e tente novamente.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
-  else if(a==="updmodal"){const u=S.update||{};modal(`<h4>Atualização disponível (v${esc(u.ultima||"")})</h4><div class="mut">Versão atual: <b>v${esc(VERSAO)}</b> → Nova versão: <b>v${esc(u.ultima||"")}</b></div>${u.notas?`<div class="tip mt10" style="white-space:pre-line;max-height:180px;overflow:auto">${esc(u.notas)}</div>`:""}<div class="btns"><button class="btn" data-a="closemodal">Depois</button><button class="btn" data-a="opengithub">Ver no GitHub ↗</button><button class="btn pri" data-a="updapply">Atualizar agora</button></div>`)}
+  else if(a==="updmodal"){updateModal()}
   else if(a==="updapply"){modal(`<h4>Atualizando aplicativo...</h4><div class="mut"><span class="spin"></span> Baixando a nova versão do repositório oficial...</div>`);let r={};try{r=await post("/api/update/apply",{})}catch(e){r={ok:false,error:String(e)}}if(r.ok&&r.restart_required){S.updateApplied=true;syncSide();modal(`<h4 class="ok">✓ Atualização concluída${r.dry?" (simulação)":""}</h4><div class="mut">A versão <b>v${esc(r.version||"")}</b> foi instalada. <b>Reinicie o Linux Clean Space</b> para aplicar as novidades.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}else if(r.ok&&r.manual){modal(`<h4>Página da release aberta</h4><div class="mut">Como o aplicativo não está rodando a partir de um AppImage gravável, abrimos a página oficial da release no navegador para você atualizar.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4 class="err">Não foi possível atualizar</h4><div class="err">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Fechar</button></div>`)}}
   else if(a==="updrestart"){modal(`<h4 class="ok">Reinicie o aplicativo</h4><div class="mut">A nova versão já foi baixada e aplicada. Feche completamente o Linux Clean Space (inclusive na bandeja, se o segundo plano estiver ativo) e abra novamente para usar a atualização.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}
   else if(a==="rtab"){S.rtab=v;S.sinfo="";renderScan();window.scrollTo(0,0);const mm=$("#main");if(mm)mm.scrollTop=0}
@@ -14481,7 +14574,7 @@ document.addEventListener("input",ev=>{
   }
   else if(ev.target.id==="trashq"){S.trashQ=ev.target.value;renderTrash(true)}
   else if(ev.target.id==="phappq"){S.phone.appQ=ev.target.value;renderPhone(true)}
-  else if(ev.target.id==="phwifi"){S.phone.wifiAddr=ev.target.value}
+  else if(ev.target.id==="phwifi"){S.phone.wifiAddr=ev.target.value;phoneUpdateAddrHint()}
   else if(ev.target.id==="phpairaddr"){S.phone.pairAddr=ev.target.value}
   else if(ev.target.id==="phpaircode"){S.phone.pairCode=ev.target.value}
   else if(ev.target.id==="isotype"&&S.iso){S.iso.typed=ev.target.value.trim();const p=S.iso.parts.find(x=>x.dev===S.iso.sel),b=document.getElementById("isogo");if(b)b.disabled=!(p&&S.iso.ack&&S.iso.backup&&S.iso.typed===p.nome)}
@@ -14505,6 +14598,99 @@ function hideSplash(){
   setTimeout(()=>{s.classList.add("hide");setTimeout(()=>{if(s.parentNode)s.remove()},700)},wait);
 }
 setTimeout(hideSplash,4500);
+
+function renderUpdateNotes(md){
+  let txt=String(md||"").replace(/\r\n/g,"\n").trim();
+  if(!txt)return "";
+  // Extrai somente a seção do idioma atual se a release for trilíngue
+  const lp=(typeof langPref==="function"?langPref():"pt")||"pt";
+  const heads={pt:/^##\s+.*Portugu[eê]s/im,en:/^##\s+.*English/im,es:/^##\s+.*Espa[ñn]ol/im};
+  const reCur=heads[lp]||heads.pt;
+  const mStart=txt.match(reCur);
+  if(mStart){
+    let slice=txt.slice(mStart.index+mStart[0].length);
+    const nextSec=slice.search(/\n##\s+/);
+    if(nextSec>=0)slice=slice.slice(0,nextSec);
+    txt=slice.trim();
+  }
+  const inline=s=>esc(s).replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>").replace(/`([^`]+)`/g,"<code>$1</code>");
+  const lines=txt.split("\n");
+  let out="",inUl=false;
+  const closeUl=()=>{if(inUl){out+="</ul>";inUl=false}};
+  for(const raw of lines){
+    const ln=raw.trim();
+    if(!ln||/^---+$/.test(ln)||/^🇧🇷\s+\*\*Portugu/.test(ln))continue;
+    if(/^\*\*(Data|Date|Fecha):\*\*/i.test(ln))continue;
+    if(/^#{2,4}\s+/.test(ln)){closeUl();out+=`<h5>${inline(ln.replace(/^#{2,4}\s+/,""))}</h5>`;continue}
+    if(/^[-*•]\s+/.test(ln)){if(!inUl){out+="<ul>";inUl=true}out+=`<li>${inline(ln.replace(/^[-*•]\s+/,""))}</li>`;continue}
+    closeUl();out+=`<p>${inline(ln)}</p>`;
+  }
+  closeUl();
+  return out;
+}
+function updateModal(custom){
+  const u=custom||S.update||{};
+  const verNew=u.ultima||VERSAO;
+  const dateTxt=u.published_at?`<span class="small mut">${esc(u.published_at)}</span>`:"";
+  const shaPill=(u.sha256_ok||u.sha256sums_url)?`<span class="upd-sha">✓ SHA-256 verificado</span>`:"";
+  const notesHtml=renderUpdateNotes(u.notas||"");
+  modal(`<div class="upd-head"><div class="upd-ic"><img src="/logo.svg" alt=""></div><div><h4 style="margin:0">Atualização disponível</h4><div class="upd-meta"><span class="upd-ver">v${esc(VERSAO)} → v${esc(verNew)}</span>${shaPill}${dateTxt}</div></div></div>${notesHtml?`<div class="upd-notes">${notesHtml}</div>`:`<div class="mut mt10">Uma nova versão está disponível no repositório oficial.</div>`}<div class="btns" style="margin-top:16px"><button class="btn" data-a="closemodal">Depois</button><button class="btn" data-a="opengithub">Ver no GitHub ↗</button><button class="btn pri" data-a="updapply">Atualizar agora</button></div>`);
+}
+function phoneParseAddr(raw,pref){
+  const txt=String(raw||"").trim();
+  if(!txt)return [];
+  const okOct=s=>/^\d{1,3}$/.test(s)&&(s.length===1||s[0]!=="0")&&+s>=0&&+s<=255;
+  const okPort=s=>/^\d{1,5}$/.test(s)&&s[0]!=="0"&&+s>=1&&+s<=65535;
+  if(/^[A-Za-z0-9._-]+:\d{1,5}$/.test(txt)&&txt.includes("."))return [txt];
+  const ms=txt.match(/^(\d{1,3})[:\s,]+(\d{2,5})$/);
+  if(ms&&pref&&okOct(ms[1])&&okPort(ms[2]))return [`${pref}.${+ms[1]}:${+ms[2]}`];
+  const toks=txt.split(/[\s,;:/.-]+/).filter(Boolean);
+  if(toks.length===5&&toks.slice(0,4).every(okOct)&&okPort(toks[4]))return [`${toks.slice(0,4).map(Number).join(".")}:${+toks[4]}`];
+  let digits=txt.replace(/\D/g,""),expPort=null;
+  if(txt.includes(":")){
+    const idx=txt.lastIndexOf(":"),ld=txt.slice(0,idx).replace(/\D/g,""),rd=txt.slice(idx+1).replace(/\D/g,"");
+    if(okPort(rd)&&ld.length>=4&&ld.length<=12){digits=ld+rd;expPort=rd.length}
+  }
+  const n=digits.length;
+  if(n<7||n>17)return [];
+  const cands=[],plens=expPort?[expPort]:[5,4,3,2];
+  for(const pl of plens){
+    if(!pl||pl>=n-3)continue;
+    const ps=digits.slice(n-pl),ipd=digits.slice(0,n-pl),m=ipd.length;
+    if(!okPort(ps)||m<4||m>12)continue;
+    const pv=+ps;
+    for(let i=1;i<Math.min(4,m-2);i++){
+      const o1=ipd.slice(0,i);if(!okOct(o1))continue;
+      for(let j=i+1;j<Math.min(i+4,m-1);j++){
+        const o2=ipd.slice(i,j);if(!okOct(o2))continue;
+        for(let k=j+1;k<Math.min(j+4,m);k++){
+          const o3=ipd.slice(j,k),o4=ipd.slice(k);
+          if(!okOct(o3)||!okOct(o4))continue;
+          const v1=+o1,v2=+o2,v3=+o3,v4=+o4;
+          let sc=0;
+          if(pref&&`${v1}.${v2}.${v3}`===pref)sc+=120;
+          if((v1===192&&v2===168)||v1===10||(v1===172&&v2>=16&&v2<=31))sc+=45;
+          if((pv>=30000&&pv<=49999)||pv===5555)sc+=40;else if(pv>=1024&&pv<=65535)sc+=15;
+          if(v4===0||v4===255)sc-=35;
+          if(v1===0||v1>=224)sc-=60;
+          cands.push([sc,`${v1}.${v2}.${v3}.${v4}:${pv}`]);
+        }
+      }
+    }
+  }
+  cands.sort((a,b)=>b[0]-a[0]||a[1].localeCompare(b[1]));
+  const out=[];
+  for(const [sc,a] of cands){if(sc<0&&out.length)break;if(!out.includes(a))out.push(a);if(out.length>=3)break}
+  return out;
+}
+function phoneUpdateAddrHint(){
+  const box=document.getElementById("phwifihint");if(!box)return;
+  const raw=(S.phone.wifiAddr||"").trim();
+  if(!raw||(/^[A-Za-z0-9._-]+:\d{1,5}$/.test(raw)&&raw.includes("."))){box.innerHTML="";return}
+  const cands=phoneParseAddr(raw,S.phone.localPrefix);
+  if(!cands.length){box.innerHTML="";return}
+  box.innerHTML=`<div class="ph-hint"><span>Formatado como:</span>${cands.map(c=>`<button type="button" data-a="phuseaddr" data-v="${esc(c)}">${esc(c)}</button>`).join("")}</div>`;
+}
 
 async function checkUpdates(force){
   try{

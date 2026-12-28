@@ -15,6 +15,7 @@ import posixpath
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -216,25 +217,142 @@ def listar_dispositivos() -> dict:
             "offline": state == "offline",
         })
     mdns = _mdns_servicos() if not any(d["ready"] for d in devices) else []
-    return {"adb_ok": True, "devices": devices, "mdns": mdns, "error": ""}
+    return {"adb_ok": True, "devices": devices, "mdns": mdns, "local_prefix": _prefixo_rede_local(), "error": ""}
+
+
+def _prefixo_rede_local() -> str:
+    """Retorna os 3 primeiros octetos do IPv4 local (ex.: '192.168.1'), sem enviar pacotes."""
+    s = None
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.2)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        partes = ip.split(".")
+        if len(partes) == 4 and partes[0] != "127":
+            return ".".join(partes[:3])
+    except OSError:
+        pass
+    finally:
+        if s is not None:
+            try:
+                s.close()
+            except OSError:
+                pass
+    return ""
+
+
+def _ok_octeto(s: str) -> bool:
+    return bool(s) and s.isdigit() and (len(s) == 1 or not s.startswith("0")) and 0 <= int(s) <= 255
+
+
+def _ok_porta(s: str) -> bool:
+    return bool(s) and s.isdigit() and not s.startswith("0") and 1 <= int(s) <= 65535
+
+
+def interpretar_endereco_wifi(raw: str, local_prefix: str | None = None) -> list[str]:
+    """Interpreta endereços IP:porta mesmo digitados sem pontos ou com espaços/vírgulas."""
+    txt = (raw or "").strip()
+    if not txt:
+        return []
+    pref = _prefixo_rede_local() if local_prefix is None else (local_prefix or "").strip()
+    if ADDR_RE.match(txt) and "." in txt:
+        return [txt]
+    # Formato abreviado: '50:38421' ou '50 38421' usando sub-rede local
+    m_short = re.fullmatch(r"(\d{1,3})[:\s,]+(\d{2,5})", txt)
+    if m_short and pref and _ok_octeto(m_short.group(1)) and _ok_porta(m_short.group(2)):
+        return [f"{pref}.{int(m_short.group(1))}:{int(m_short.group(2))}"]
+    # Separado por espaços, vírgulas ou pontos sem dois-pontos: '192 168 1 50 38421' ou '192,168,1,50:38421'
+    tokens = [t for t in re.split(r"[\s,;:/.-]+", txt) if t]
+    if len(tokens) == 5 and all(_ok_octeto(t) for t in tokens[:4]) and _ok_porta(tokens[4]):
+        return [f"{'.'.join(str(int(t)) for t in tokens[:4])}:{int(tokens[4])}"]
+    # Somente dígitos corridos: ex. '19216815038421'
+    digits = re.sub(r"\D", "", txt)
+    if not (7 <= len(digits) <= 17):
+        return []
+    # Caso especial: usuário digitou '192168150:38421' (porta explícita após ':')
+    explicit_port = None
+    if ":" in txt:
+        left, right = txt.rsplit(":", 1)
+        left_d = re.sub(r"\D", "", left)
+        right_d = re.sub(r"\D", "", right)
+        if _ok_porta(right_d) and 4 <= len(left_d) <= 12:
+            digits = left_d + right_d
+            explicit_port = len(right_d)
+    n = len(digits)
+    cands: list[tuple[int, str]] = []
+    port_lens = [explicit_port] if explicit_port else [5, 4, 3, 2]
+    for plen in port_lens:
+        if not plen or plen >= n - 3:
+            continue
+        p_str = digits[n - plen :]
+        if not _ok_porta(p_str):
+            continue
+        ip_d = digits[: n - plen]
+        m = len(ip_d)
+        if not (4 <= m <= 12):
+            continue
+        p_val = int(p_str)
+        for i in range(1, min(4, m - 2)):
+            o1 = ip_d[:i]
+            if not _ok_octeto(o1):
+                continue
+            for j in range(i + 1, min(i + 4, m - 1)):
+                o2 = ip_d[i:j]
+                if not _ok_octeto(o2):
+                    continue
+                for k in range(j + 1, min(j + 4, m)):
+                    o3 = ip_d[j:k]
+                    o4 = ip_d[k:]
+                    if not (_ok_octeto(o3) and _ok_octeto(o4)):
+                        continue
+                    v1, v2, v3, v4 = int(o1), int(o2), int(o3), int(o4)
+                    score = 0
+                    if pref and f"{v1}.{v2}.{v3}" == pref:
+                        score += 120
+                    if (v1 == 192 and v2 == 168) or v1 == 10 or (v1 == 172 and 16 <= v2 <= 31):
+                        score += 45
+                    if 30000 <= p_val <= 49999 or p_val == 5555:
+                        score += 40
+                    elif 1024 <= p_val <= 65535:
+                        score += 15
+                    if v4 in (0, 255):
+                        score -= 35
+                    if v1 == 0 or v1 >= 224:
+                        score -= 60
+                    cands.append((score, f"{v1}.{v2}.{v3}.{v4}:{p_val}"))
+    cands.sort(key=lambda x: (-x[0], x[1]))
+    seen: list[str] = []
+    for sc, addr in cands:
+        if sc < 0 and seen:
+            break
+        if addr not in seen:
+            seen.append(addr)
+        if len(seen) >= 3:
+            break
+    return seen
 
 
 def conectar_wifi(addr: str) -> dict:
     if not adb_disponivel():
         return {"ok": False, "error": "ADB não está instalado neste computador."}
-    addr = (addr or "").strip()
+    raw = (addr or "").strip()
+    norm = interpretar_endereco_wifi(raw)
+    addr = norm[0] if norm else raw
     if not ADDR_RE.match(addr):
         return {"ok": False, "error": "Informe o endereço no formato IP:porta (ex.: 192.168.1.50:38421)."}
     rc, out, err = _run_adb(["connect", addr], timeout=12)
     msg = (out + " " + err).strip()
     ok = rc == 0 and ("connected to" in msg.lower() or "already connected" in msg.lower())
-    return {"ok": ok, "message": msg, "error": "" if ok else (msg or "Não foi possível conectar.")}
+    return {"ok": ok, "addr": addr, "message": msg, "error": "" if ok else (msg or "Não foi possível conectar.")}
 
 
 def parear_wifi(addr: str, code: str) -> dict:
     if not adb_disponivel():
         return {"ok": False, "error": "ADB não está instalado neste computador."}
-    addr = (addr or "").strip()
+    raw = (addr or "").strip()
+    norm = interpretar_endereco_wifi(raw)
+    addr = norm[0] if norm else raw
     code = (code or "").strip()
     if not ADDR_RE.match(addr):
         return {"ok": False, "error": "Informe o IP:porta de pareamento (ex.: 192.168.1.50:37123)."}
@@ -243,7 +361,7 @@ def parear_wifi(addr: str, code: str) -> dict:
     rc, out, err = _run_adb(["pair", addr, code], timeout=15)
     msg = (out + " " + err).strip()
     ok = rc == 0 and "successfully paired" in msg.lower()
-    return {"ok": ok, "message": msg, "error": "" if ok else (msg or "Falha no pareamento Wi-Fi.")}
+    return {"ok": ok, "addr": addr, "message": msg, "error": "" if ok else (msg or "Falha no pareamento Wi-Fi.")}
 
 
 def desconectar_wifi(serial: str) -> dict:
