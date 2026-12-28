@@ -65,7 +65,7 @@ Analiza la carpeta personal o un disco entero en busca de:
 - uso por tipo de archivo y por carpeta;
 - basura probable (descargas incompletas, temporales olvidados, datos de apps Flatpak ya eliminadas).
 
-El resultado es solo de lectura. Cuando eliges un elemento, la app puede moverlo a la papelera o abrir su carpeta, siempre con confirmación.
+El resultado es solo de lectura. Durante el análisis, muestra las **carpetas más grandes en tiempo real** con barras proporcionales, contadores en vivo y guarda un **resultado parcial al cancelar**. La pantalla de resultados destaca **`Nuevo análisis`** e incluye un botón **`Borrar caché`**. Cuando eliges un elemento, la app puede moverlo a la papelera o abrir su carpeta, siempre con confirmación.
 
 ![Resultado de la verificación profunda](assets/screenshots/es/scan.png)
 
@@ -73,19 +73,21 @@ El resultado es solo de lectura. Cuando eliges un elemento, la app puede moverlo
 Lista, restaura y vacía la papelera del sistema y la de otros discos montados. El área de integridad lee el SMART, hace una prueba de lectura de superficie y permite iniciar autocomprobaciones del disco. El aislamiento de bloques defectuosos es una operación avanzada y destructiva, con avisos explícitos.
 
 ### Configuración y datos locales
-Encabezado compacto con logo de la distro y píldoras clicables de estado (`Sistema OK`, `Aplicación OK`, `Discos OK`, `Actualizado`), selector de **Idioma** (con detección automática del idioma del sistema al abrir por primera vez) y **Tema** (*Oscuro*, *Claro* o *Sistema*), además de **4 pestañas equilibradas**: *General* (segundo plano, días sin uso y datos), *Protecciones* (elementos protegidos, paquetes y carpetas ignoradas), *Dejar todo funcionando* y *Mantenimiento y Acerca de*.
+Encabezado compacto con logo de la distro y píldoras clicables de estado (`Sistema OK`, `Aplicación OK`, `Discos OK`, `Actualizado`), selector de **Idioma** (con detección automática del idioma del sistema al abrir por primera vez) y **Tema** (*Oscuro*, *Claro* o *Sistema*), además de **5 pestañas equilibradas**: *General* (segundo plano, días sin uso y datos), *Protecciones* (elementos protegidos, paquetes y carpetas ignoradas), *Dependencias*, *Limpieza y datos* (separando *Limpieza rápida del PC*, *Datos y cachés de la aplicación* y *Desinstalar*) y *Acerca de*.
 
 ![Configuración](assets/screenshots/es/settings.png)
 
 ### Dejar todo funcionando (Órbita 3D)
-En **Configuración › Dejar todo funcionando**, una órbita 3D interactiva muestra de un vistazo el estado de los 11 componentes esenciales y opcionales del sistema (auxiliar privilegiado, Polkit, SMART, UDisks2, `lsblk`, `journald`, ADB, Flatpak, `paccache`, Btrfs y `e2fsprogs`). Pasa el ratón para pausar, toca cualquier esfera para ver el detalle e instala lo que falte directamente desde la release oficial con verificación **SHA-256**.
+En **Configuración › Dependencias**, una órbita 3D interactiva muestra de un vistazo el estado de los 11 componentes esenciales y opcionales del sistema (auxiliar privilegiado, Polkit, SMART, UDisks2, `lsblk`, `journald`, ADB, Flatpak, `paccache`, Btrfs y `e2fsprogs`). Pasa el ratón para pausar, toca cualquier esfera para ver el detalle e instala lo que falte directamente desde la release oficial con verificación **SHA-256**.
 
 ![Dejar todo funcionando en Órbita 3D](assets/screenshots/es/orbit.png)
 
 ### Interfaz y experiencia
 
-- **Tema Claro, Oscuro y Sistema** en toda la interfaz, con búsqueda global rápida (`Ctrl+K`), barra lateral plegable (solo iconos, `Ctrl+B`) y animaciones suaves que respetan la preferencia de movimiento reducido del sistema.
-- **Configuración rediseñada:** encabezado compacto con logo de la distro y píldoras clicables de estado (`Sistema OK`, `Aplicación OK`, `Discos OK`, `Actualizado`), 4 pestañas equilibradas (*General*, *Protecciones*, *Dejar todo funcionando*, *Mantenimiento y Acerca de*) y órbita 3D interactiva para verificar e instalar componentes opcionales del sistema.
+- **Tema Claro, Oscuro y Sistema** en toda la interfaz, con búsqueda global rápida compacta (`Buscar Ctrl+K`), barra lateral plegable (`Ctrl+B`) con logo de Tux, divisores entre grupos e icono propio para *Análisis profundo*, además de animaciones suaves que respetan la preferencia de movimiento reducido del sistema.
+- **Configuración rediseñada:** encabezado compacto con detección mejorada del logo de la distro y píldoras clicables de estado (`Sistema OK`, `Aplicación OK`, `Discos OK`, `Actualizado`), **5 pestañas equilibradas** (*General*, *Protecciones*, *Dependencias*, *Limpieza y datos*, *Acerca de*) y órbita 3D interactiva para verificar e instalar componentes opcionales del sistema.
+- **Pestaña dedicada `Historial`:** promovida a la barra lateral con contador de limpiezas, gráfico de barras, filtro por texto, *Exportar auditoría (.md)*, *Limpiar historial* y *Deshacer lote*.
+- **Limpieza rápida y `Carpetas de Home` en Resumen:** franja directa **Limpieza rápida del PC** con tooltip `?` explicativo y explorador **Carpetas de Home** con las 20 carpetas más grandes (incluyendo ocultas como `.minecraft`, `.gemini`, `Juegos`) con opciones de abrir y fijar.
 - **Idiomas:** portugués, inglés y español — detecta automáticamente el idioma del sistema al abrir por primera vez (`LC_ALL`/`LANG`) y puede cambiarse al instante en Configuración.
 - **Selector de discos** en tarjetas (SSD/HDD/NVMe, modelo, espacio libre y total), unidades binarias estandarizadas (`KiB/MiB/GiB/TiB`) con capacidad nominal entre paréntesis y leyenda interactiva en el gráfico de disco.
 - **Limpieza visible sin desplazarse:** acción principal arriba del pliegue, división en **Archivos pesados** (`≥ 100 MiB`) y **Archivos más ligeros** (`< 100 MiB`), selector **Mosaico / Lista** y aviso permanente cuando el modo simulación (`--dry-run`) está activo.
@@ -107,20 +109,20 @@ En **Configuración › Dejar todo funcionando**, una órbita 3D interactiva mue
 - **Modo simulación al mismo nivel que limpiar.** El botón **Simular** aparece junto a **Limpiar ahora** (y en la confirmación), y abrir con `--dry-run` muestra un aviso amarillo permanente en todas las pantallas sin borrar nada.
 - **Categorías de riesgo separadas y paquetes esenciales protegidos.** Los paquetes huérfanos y runtimes sin uso exigen revisión; kernel, systemd, pacman, controladores NVIDIA, Plasma y GRUB están bloqueados.
 - **Auditoría local y actualizaciones verificadas.** Registro local consultable/exportable y verificación **SHA-256** antes de aplicar actualizaciones del AppImage.
-- **Probado automáticamente.** **169 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, API HTTP, idioma/traducciones y navegación de la interfaz — siempre en un `HOME` aislado.
+- **Probado automáticamente.** **174 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, cachés de la app, carpetas de Home, API HTTP, idioma/traducciones y navegación de la interfaz — siempre en un `HOME` aislado.
 - **Local y sin telemetría.** Servidor HTTP solo en `127.0.0.1` con token por sesión, validación de `Host`/`Origin` y permisos privados (`0700`/`0600`). Las únicas peticiones externas son consultas oficiales a GitHub para buscar actualizaciones o descargar componentes solicitados por el usuario (sin rastreo).
 
 ![Modo simulación (--dry-run) en Linux Clean Space](assets/screenshots/es/dry-run.png)
 
 ## Instalación
 
-Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.4.2`.
+Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.5.0`.
 
 | Sistema | Archivo | Guía |
 |---|---|---|
 | Arch Linux / CachyOS | `PKGBUILD` | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.4.2_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
-| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.4.2-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.5.0_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
+| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.5.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage o código fuente (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
@@ -138,7 +140,7 @@ linux-clean-space
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.4.2_all.deb
+sudo apt install ./linux-clean-space_1.5.0_all.deb
 linux-clean-space
 ```
 
@@ -147,8 +149,8 @@ El paquete usa `python3-webview` de la distribución (Ubuntu 24.04 y Debian 13 y
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.4.2-x86_64.AppImage
-./Linux-Clean-Space-1.4.2-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.5.0-x86_64.AppImage
+./Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 El AppImage incluye el código de la aplicación y pywebview, pero usa el Python, PyGObject, GTK 3 y WebKitGTK 4.1 del sistema. Consulta los paquetes necesarios en la [guía del AppImage](docs/installation/appimage.md).
@@ -195,7 +197,7 @@ python3 src/main.py --desinstalar
 4. Usa **Análisis profundo** para encontrar archivos grandes, antiguos, duplicados o posible basura.
 5. Usa **Papelera** para restaurar o vaciar elementos (o **Deshacer lote** en el Historial).
 6. Usa **Salud del disco** para consultar el SMART en vivo y probar la superficie del disco.
-7. Usa **Teléfono (Android)** para analizar y limpiar un móvil por ADB (USB o Wi-Fi) y **Configuración › Dejar todo funcionando** para revisar los componentes del sistema.
+7. Usa **Teléfono (Android)** para analizar y limpiar un móvil por ADB (USB o Wi-Fi) y **Configuración › Dependencias** para revisar los componentes del sistema.
 
 El manual completo está en [docs/usage/manual.md](docs/usage/manual.md).
 
@@ -211,7 +213,7 @@ El manual completo está en [docs/usage/manual.md](docs/usage/manual.md).
 
 | Entorno | Estado |
 |---|---|
-| CachyOS (Arch), código fuente + ventana nativa | **Probado** (169 pruebas automatizadas) |
+| CachyOS (Arch), código fuente + ventana nativa | **Probado** (174 pruebas automatizadas) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Probado** (ventana nativa, icono Wayland, bandeja del sistema y SMART en vivo) |
 | Paquete Arch | Generado y validado con `makepkg` |
 | Paquete `.deb` | Generado e inspeccionado en CI (Ubuntu 24.04); instalación con `apt` no ejecutada en equipo real |
@@ -232,6 +234,7 @@ La suite cubre rutas de limpieza, bloqueos de seguridad, API HTTP, autenticació
 - [Arquitectura y seguridad](docs/development/architecture.md)
 - [Pruebas y limitaciones](docs/development/testing.md)
 - [Empaquetado](packaging/README.md)
+- [Notas de la versión 1.5.0](docs/release-notes/v1.5.0.md)
 - [Notas de la versión 1.4.2](docs/release-notes/v1.4.2.md)
 - [Notas de la versión 1.4.1](docs/release-notes/v1.4.1.md)
 - [Notas de la versión 1.4.0](docs/release-notes/v1.4.0.md)

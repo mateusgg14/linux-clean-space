@@ -70,6 +70,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.5.0" date="2026-12-28">
+      <description>
+        <p>Dedicated History tab in the sidebar with search, audit export, and batch undo; Home Folders explorer (including hidden folders like .minecraft and .gemini) with pinning; Quick PC Cleanup bar with help tooltip on Overview; live Deep Scan progress with real-time top folders, partial results on cancel, and Clear Cache button; 5 balanced Settings tabs separating Cleanup &amp; Data (system caches vs. app caches) from About; compact Ctrl+K search pill, improved collapsed sidebar with Tux logo and group dividers, expanded distro logo detection, and 174 automated tests.</p>
+      </description>
+    </release>
     <release version="1.4.2" date="2026-12-28">
       <description>
         <p>Automatic system language detection on first launch (PT/EN/ES), 100% EN and ES translation coverage across all screens, modals, and cleanup categories, inline code styling fix in modals, localized 3D Orbit screenshots, and updated multilingual documentation.</p>

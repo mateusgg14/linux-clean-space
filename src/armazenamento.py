@@ -3442,7 +3442,7 @@ def caminho_icone(nome):
 # configurações (tema etc.) e créditos
 # ======================================================================
 AUTOR = "Mateus Bastos Santos e Rian Santos Terra Carlete"
-VERSAO = "1.4.2"
+VERSAO = "1.5.0"
 DATA_DIR = HOME / ".local/share/linux-clean-space"
 ICON_DEST = HOME / ".local/share/icons/hicolor/scalable/apps/linux-clean-space.svg"
 
@@ -11890,6 +11890,8 @@ I18N_RE_ES.push(
  [/^Temporários do PC · (.+)$/,(m,a)=>"Temporales del PC · "+a],
  [/^Caches \+ Temporários · (.+)$/,(m,a)=>"Cachés + Temporales · "+a],
  [/^Limpar caches \+ temporários · (.+)$/,(m,a)=>"Limpiar cachés + temporales · "+a],
+ [/^(\d+) grupos de cópias$/,(m,a)=>a+" grupos de copias"],
+ [/^(\d+) parados há (\d+)\+ meses$/,(m,a,b)=>a+" sin uso hace "+b+"+ meses"],
  [/^Caches de jogos · (.+)$/,(m,a)=>"Cachés de juegos · "+a],
  [/^Caches de dev · (.+)$/,(m,a)=>"Cachés de desarrollo · "+a],
  [/^Downloads incompletos · (.+)$/,(m,a)=>"Descargas incompletas · "+a],
@@ -11966,6 +11968,7 @@ Object.assign(I18N,{
  "Caches do PC":"PC caches","Temporários do PC":"PC temp files","Caches + Temporários":"Caches + Temp","Limpar caches + temporários":"Clean caches + temp","Caches de jogos":"Game caches","Caches de dev":"Dev caches","Downloads incompletos":"Incomplete downloads","Lixeira do PC":"PC trash",
  "Dependências":"Dependencies","Limpeza e dados":"Cleanup & data","Pacotes, Flatpak e apps":"Packages, Flatpak & apps","Encontrados até agora:":"Found so far:",
  "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Cleans only regenerable system caches and temporary files (such as /tmp, package caches, shaders, and dev tools). Always asks for confirmation and never deletes personal documents.",
+ "Maiores pastas":"Largest folders","Antigos e grandes":"Old & large","Ver detalhes por tipo":"View details by type","Ocultar detalhes por tipo":"Hide details by type","Explorar todas ›":"Explore all ›","Nova verificação":"New scan",
  "Apagar caches do PC?":"Clear PC caches?","Apagar temporários do PC?":"Clear PC temp files?","Apagar caches de jogos?":"Clear game caches?","Apagar caches de desenvolvimento?":"Clear dev caches?","Apagar downloads incompletos?":"Clear incomplete downloads?","Apagar caches e temporários do PC?":"Clear PC caches and temp files?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these system categories will be cleaned. No personal documents are deleted.",
  "Dados e caches do aplicativo":"App data & caches","Só o Linux Clean Space":"Linux Clean Space only",
@@ -12036,6 +12039,8 @@ Object.assign(I18N_ES,{
  "Caches do PC":"Cachés del PC","Temporários do PC":"Temporales del PC","Caches + Temporários":"Cachés + Temporales","Limpar caches + temporários":"Limpiar cachés + temporales","Caches de jogos":"Cachés de juegos","Caches de dev":"Cachés de desarrollo","Downloads incompletos":"Descargas incompletas","Lixeira do PC":"Papelera del PC",
  "Dependências":"Dependencias","Limpeza e dados":"Limpieza y datos","Pacotes, Flatpak e apps":"Paquetes, Flatpak y apps","Encontrados até agora:":"Encontrados hasta ahora:",
  "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Limpia solo cachés y archivos temporales recreables del sistema (como /tmp, cachés de paquetes, shaders y herramientas de desarrollo). Siempre pide confirmación y nunca borra documentos personales.",
+ "Maiores pastas":"Carpetas más grandes","Antigos e grandes":"Antiguos y grandes","Ver detalhes por tipo":"Ver detalles por tipo","Ocultar detalhes por tipo":"Ocultar detalles por tipo","Explorar todas ›":"Explorar todas ›","Nova verificação":"Nuevo análisis",
+ "Minha pasta pessoal tem ":"Mi carpeta personal tiene ",". Dá para recuperar cerca de ":". Se puede recuperar cerca de "," com ":" con ","duplicados, arquivos antigos":"duplicados, archivos antiguos","arquivos antigos":"archivos antiguos","lixo provável, duplicados, arquivos antigos":"basura probable, duplicados, archivos antiguos",
  "Apagar caches do PC?":"¿Borrar cachés del PC?","Apagar temporários do PC?":"¿Borrar temporales del PC?","Apagar caches de jogos?":"¿Borrar cachés de juegos?","Apagar caches de desenvolvimento?":"¿Borrar cachés de desarrollo?","Apagar downloads incompletos?":"¿Borrar descargas incompletas?","Apagar caches e temporários do PC?":"¿Borrar cachés y temporales del PC?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Solo se limpiarán archivos recreables de estas categorías del sistema. No se borra ningún documento personal.",
  "Dados e caches do aplicativo":"Datos y cachés de la aplicación","Só o Linux Clean Space":"Solo Linux Clean Space",
