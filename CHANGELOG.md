@@ -5,7 +5,19 @@ All notable changes to Linux Clean Space are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+> **Compatibilidade das versões (`1.3.0` – `1.5.0`):**
+> - **Testado:** CachyOS (Arch Linux).
+> - **Não testado (previsto para próximas atualizações):** Debian, Ubuntu, Fedora e demais distribuições (o pacote `.deb` é apenas gerado e inspecionado no CI, sem execução em máquina real).
+
+## [Unreleased]
+
+- **Atualização nativa via `pacman`:** suporte a atualização dentro do aplicativo para instalações Arch/CachyOS (`/usr/share/linux-clean-space`) com verificação SHA-256, compilação via `makepkg` e instalação via `pkexec pacman -U`.
+- **Modais de atualização:** timeout de 12s + botão Cancelar na verificação e exibição das novidades da release em ambos os modais.
+- **Compatibilidade:** testado no **CachyOS (Arch)**; Debian, Ubuntu e demais distros ainda **não testados** (previstos para próximas atualizações).
+
 ## [1.4.2] - 2026-12-28
+
+**Compatibilidade:** testado no **CachyOS (Arch)**; Debian, Ubuntu e demais distros **não testados** (previstos para próximas atualizações).
 
 Detecção automática do idioma do sistema na primeira abertura, cobertura de 100% das traduções em Inglês e Espanhol, correção de `<code>` inline nos modais e documentação/capturas atualizadas com a Órbita 3D (*Deixar tudo funcionando*).
 
@@ -23,6 +35,8 @@ Detecção automática do idioma do sistema na primeira abertura, cobertura de 1
 
 ## [1.4.1] - 2026-12-27
 
+**Compatibilidade:** testado no **CachyOS (Arch)**; Debian, Ubuntu e demais distros **não testados** (previstos para próximas atualizações).
+
 Painel de atualização redesenhado e formatado por idioma, verificação de atualizações mais rápida (IPv4-first + ETag), formatação inteligente de IP Wi-Fi sem pontos no Celular (Android) e Integridade do disco mais limpa e sem pisca-pisca ao trocar de disco.
 
 ### Added
@@ -37,6 +51,8 @@ Painel de atualização redesenhado e formatado por idioma, verificação de atu
 - **Integridade do disco simplificada e sem piscar:** card SMART ao vivo permanece sempre visível no topo, cache de resultados salvos por disco (`savedByDev`) ao alternar unidades, remoção do menu *Mais opções ▾*, unificação de *Atualizar SMART* + histórico e *Leitura detalhada (`smartctl`)* dentro de *Mais detalhes técnicos ▾* abrindo automaticamente ao concluir.
 
 ## [1.4.0] - 2026-12-27
+
+**Compatibilidade:** testado no **CachyOS (Arch)**; Debian, Ubuntu e demais distros **não testados** (previstos para próximas atualizações).
 
 Configurações redesenhadas com pílulas de status e 4 abas equilibradas, tema Claro/Escuro/Sistema polido, busca global (`Ctrl+K`), órbita 3D "Deixar tudo funcionando", mostradores visuais na Integridade do disco e Celular, seleção múltipla em Aplicativos, detecção de prefixos Steam `compatdata` órfãos, Duplicados redesenhados e atualização automática completa do AppImage.
 
@@ -61,6 +77,8 @@ Configurações redesenhadas com pílulas de status e 4 abas equilibradas, tema 
 - **Tradução PT / EN / ES completa** revisada para todas as telas e pílulas novas.
 
 ## [1.3.0] - 2026-12-27
+
+**Compatibilidade:** testado no **CachyOS (Arch)**; Debian, Ubuntu e demais distros **não testados** (previstos para próximas atualizações).
 
 Dependências de jogos (com Proton-GE, runners e uso real por launcher), remoção opcional de dados/runners ao desinstalar, Downloads incompletos na Visão geral, segurança reforçada com detector de perfil, auditoria exportável, desfazer por lote, monitoramento leve em segundo plano e atualizações verificadas por SHA-256.
 
