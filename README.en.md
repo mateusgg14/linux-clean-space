@@ -72,20 +72,25 @@ The result is read-only. When you pick an item, the app can move it to the trash
 Lists, restores, and empties the system trash and the trash of other mounted disks. The integrity area reads SMART data, runs a surface read test, and can start disk self-tests. Bad-block isolation is an advanced, destructive operation with explicit warnings.
 
 ### Settings and local data
-Sets the "unused" threshold for applications (30, 60, 90, 180, or 365 days), opens the data folder, and lets you remove the local installation made with `--instalar`.
+Compact top bar with distro logo and clickable status pills (`System OK`, `App OK`, `Disks OK`, `Up to date`), **Language** selector (with automatic system language detection on first launch) and **Theme** (*Dark*, *Light*, or *System*), plus **4 organized tabs**: *General* (background mode, unused threshold, and data), *Protections* (protected items, packages, and ignored folders), *Make everything work*, and *Maintenance & About*.
 
 ![Settings](assets/screenshots/en/settings.png)
+
+### Make everything work (3D Orbit)
+Under **Settings › Make everything work**, an interactive 3D orbit shows the live status of all 11 essential and optional system pieces (privileged helper, Polkit, SMART, UDisks2, `lsblk`, `journald`, ADB, Flatpak, `paccache`, Btrfs, and `e2fsprogs`). Hover to pause, click any sphere for details, and install anything missing straight from the official release with **SHA-256** verification.
+
+![Make everything work in 3D Orbit](assets/screenshots/en/orbit.png)
 
 ### Interface and experience
 
 - **Light, Dark & System theme** across the whole interface, with global quick search (`Ctrl+K`), a collapsible sidebar (icons only, `Ctrl+B`), and smooth animations that respect the system's reduced-motion preference.
 - **Redesigned Settings:** compact top summary with distro logo and clickable status pills (`System OK`, `App OK`, `Disks OK`, `Up to date`), 4 balanced tabs (*General*, *Protections*, *Make everything work*, *Maintenance & About*), and an interactive 3D spherical orbit to check and install optional system components.
-- **Languages:** Portuguese (default), English, and Spanish, switchable in Settings and applied immediately.
+- **Languages:** Portuguese, English, and Spanish — automatically detects your system language on first launch (`LC_ALL`/`LANG`) and can be switched anytime in Settings.
 - **Disk selector** in cards (SSD/HDD/NVMe, model, free and total space), standardized binary units (`KiB/MiB/GiB/TiB`) with nominal capacity in parentheses, and a clickable disk-usage legend.
 - **Above-the-fold cleanup:** main action visible without scrolling, split into **Heavy files** (`≥ 100 MiB`) and **Lighter files** (`< 100 MiB`), **Mosaic / List** toggle, and a permanent banner whenever simulation mode (`--dry-run`) is active.
 - **Safer trash:** nothing pre-selected on open, search/sorting, and explicit separation between **Restore selected**, **Empty selected**, and **Empty all**. User categories move to trash; system categories delete permanently and are clearly labelled.
 - **Live disk health:** unprivileged SMART readings via **UDisks2** (SATA and NVMe) with **sysfs/hwmon** fallback, visual gauges (temperature, power-on time, NVMe remaining life), square block Surface Test grid, saved results per disk with a **Clear cache** button, and uptime formatted in days, months, and years.
-- **Android phone via ADB (no root):** **Devices › Phone** section supporting USB and Wi-Fi (mDNS auto-discovery, first-time pairing, and *How to connect?* guide), multi-color storage donut chart, storage/battery bars, auto-unlock refresh, and 4 tabs (*Overview*, *Apps* User/System, *Deep scan* with duplicates, and *Phone trash* with `.nomedia` and fast batched emptying).
+- **Android phone via ADB (no root):** **Devices › Phone** section supporting USB and Wi-Fi (mDNS auto-discovery, first-time pairing, smart Wi-Fi IP formatting without dots like `19216815038421` or `50:38421`, and *How to connect?* guide), multi-color storage donut chart, storage/battery bars, auto-unlock refresh, and 4 tabs (*Overview*, *Apps* User/System, *Deep scan* with duplicates, and *Phone trash* with `.nomedia` and fast batched emptying).
 - **Manually installed apps:** detects apps in `~/.local/share/applications`, source badges, **Open** button, and safe removal to Trash with preview.
 - **Background mode & updates:** **Keep running in background** toggle with system tray icon (`AyatanaAppIndicator3`), `GitHub ↗` shortcut, and automatic checks every 30 minutes for new repository releases.
 - **Uninstall preview:** before removing an app, Linux Clean Space shows which exclusive dependencies leave with it, which ones stay, and lets you opt in (unchecked by default) to also move the app's data, caches, and runners to Trash.
@@ -101,20 +106,20 @@ Sets the "unused" threshold for applications (30, 60, 90, 180, or 365 days), ope
 - **Simulation mode alongside clean.** The **Simulate** button sits right next to **Clean now** (and inside the confirmation modal), and launching with `--dry-run` shows a permanent yellow banner on every screen without deleting anything.
 - **Risky categories separated & essential packages protected.** Orphan packages and unused runtimes require explicit review; kernel, systemd, pacman, NVIDIA drivers, Plasma, and GRUB are blocked.
 - **Local audit log & verified updates.** Inspectable/exportable local history of what was cleaned and **SHA-256** verification before applying AppImage updates.
-- **Automatically tested.** **166 automated tests** (`unittest`) cover deletion paths, profile detection, trash, batch undo, `--dry-run`, protected packages/folders, HTTP API, and UI navigation — always in an isolated `HOME`.
+- **Automatically tested.** **169 automated tests** (`unittest`) cover deletion paths, profile detection, trash, batch undo, `--dry-run`, protected packages/folders, HTTP API, locale/translations, and UI navigation — always in an isolated `HOME`.
 - **Local-only, zero telemetry.** HTTP server listens only on `127.0.0.1` with a per-session token, `Host`/`Origin` checks, and private permissions (`0700`/`0600`).
 
 ![Simulation mode (--dry-run) in Linux Clean Space](assets/screenshots/en/dry-run.png)
 
 ## Installation
 
-Choose the format that fits your distribution. The files below are the exact names published in the `v1.4.1` release.
+Choose the format that fits your distribution. The files below are the exact names published in the `v1.4.2` release.
 
 | System | File | Guide |
 |---|---|---|
 | Arch Linux / CachyOS | `PKGBUILD` | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.4.1_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
-| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.4.1-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.4.2_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
+| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.4.2-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage or source code (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
@@ -132,7 +137,7 @@ linux-clean-space
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.4.1_all.deb
+sudo apt install ./linux-clean-space_1.4.2_all.deb
 linux-clean-space
 ```
 
@@ -141,8 +146,8 @@ The package uses the distribution's `python3-webview` (Ubuntu 24.04 and Debian 1
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.4.1-x86_64.AppImage
-./Linux-Clean-Space-1.4.1-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.4.2-x86_64.AppImage
+./Linux-Clean-Space-1.4.2-x86_64.AppImage
 ```
 
 The AppImage includes the application code and pywebview, but uses the system's Python, PyGObject, GTK 3, and WebKitGTK 4.1. See the required packages in the [AppImage guide](docs/installation/appimage.md).
@@ -225,6 +230,7 @@ The suite covers cleanup paths, safety blocks, the HTTP API, authentication, set
 - [Architecture and security](docs/development/architecture.md)
 - [Tests and limitations](docs/development/testing.md)
 - [Packaging](packaging/README.md)
+- [Version 1.4.2 release notes](docs/release-notes/v1.4.2.md)
 - [Version 1.4.1 release notes](docs/release-notes/v1.4.1.md)
 - [Version 1.4.0 release notes](docs/release-notes/v1.4.0.md)
 - [Version 1.3.0 release notes](docs/release-notes/v1.3.0.md)
