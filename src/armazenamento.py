@@ -12974,8 +12974,16 @@ function updateHdLive(st){
 }
 async function hdPoll(){
   clearTimeout(hdTimer);let st;
-  try{st=await api("/api/hd/status?dev="+encodeURIComponent(S.hd.dev||""))}catch(e){return}
+  const reqDev=S.hd.dev||"";
+  try{st=await api("/api/hd/status?dev="+encodeURIComponent(reqDev))}catch(e){return}
+  if(reqDev&&S.hd.dev&&reqDev!==S.hd.dev)return;
   const era=S.hd.st&&S.hd.st.state;
+  const oldSavedJson=JSON.stringify((S.hd.st&&S.hd.st.saved)||null);
+  S.hd.savedByDev=S.hd.savedByDev||{};
+  if(reqDev){
+    if(st.saved)S.hd.savedByDev[reqDev]=st.saved;
+    else delete S.hd.savedByDev[reqDev];
+  }
   S.hd.st=st;
   if(st.state==="running"){
     if(S.hd.follow)S.hd.dev=st.dev;
@@ -12990,7 +12998,8 @@ async function hdPoll(){
     hdTimer=setTimeout(hdPoll,1200);
     try{S.hd.disks=(await api("/api/hd/disks")).disks}catch(e){}
   }
-  if(S.view==="hd"&&(era==="running"||era!==st.state))renderHd();
+  const newSavedJson=JSON.stringify(st.saved||null);
+  if(S.view==="hd"&&(era==="running"||era!==st.state||oldSavedJson!==newSavedJson))renderHd();
 }
 async function hdStart(mode){if(S.hd.helperHd===false)return;if(!(await pedirSenha()))return;S.hd.err="";S.hd.savedMode="";const r=await post("/api/hd/start",{dev:S.hd.dev,mode:mode});if(!r.ok){S.hd.err=r.error||"Não foi possível iniciar.";renderHd();return}await hdPoll()}
 async function hdCancel(){await post("/api/hd/cancel");hdPoll()}
@@ -13138,7 +13147,7 @@ function renderHd(){syncSide();
   if(!H.disks.length){$("#app").innerHTML=h+`<div class="card"><div class="empty">Nenhum HD ou SSD encontrado.</div></div>`;return}
   const d=H.disks.find(x=>x.dev===H.dev)||H.disks[0];
   const liveHere=st.state!=="idle"&&st.dev===d.dev;
-  const saved=st.saved||null;
+  const saved=(st.saved||(H.savedByDev&&H.savedByDev[d.dev]))||null;
   const viewMode=H.savedMode&&saved&&saved.checks&&saved.checks[H.savedMode]?H.savedMode:"";
   const liveHealth=(H.health&&H.health[d.dev])||null;
   const dot=x=>{const u=x.ultima||{},c=u.deep||u.basic||u.smart;const lh=H.health&&H.health[x.dev];if(c){const r=hdCheckResumo(c);return ` <span class="okd${r.cls==="warn"?" w":r.cls==="err"?" e":""}" style="margin:0 0 0 2px;width:6px;height:6px;box-shadow:none"></span>`}if(lh&&lh.ok){return ` <span class="okd${lh.nivel==="atencao"?" w":lh.nivel==="risco"?" e":""}" style="margin:0 0 0 2px;width:6px;height:6px;box-shadow:none"></span>`}return ""};
@@ -13148,9 +13157,7 @@ function renderHd(){syncSide();
     h+=`<div class="row between mb10"><span class="badge">Resultado salvo em ${esc(d.nome)}</span><button class="link" data-a="hdshow" data-v="">Voltar ao resumo</button></div>`;
     h+=hdResult(Object.assign({},saved.checks[viewMode],{savedView:true,nome:d.nome}));
   }else if(!run){
-    const lastSurf=saved&&saved.checks&&(saved.checks.deep||saved.checks.basic);
-    const hasSurfResult=!!(liveHere||lastSurf);
-    if(!hasSurfResult)h+=hdSmartCard(liveHealth,d);
+    h+=hdSmartCard(liveHealth,d);
     const est=d.size/(d.tipo==="HD"?110e6:d.tipo==="SSD"?350e6:1500e6);
     const surfMode=H.surfMode==="deep"?"deep":"basic";
     if(H.helperHd===false){
@@ -13161,13 +13168,10 @@ function renderHd(){syncSide();
         :`Testa leitura de amostras em cada região do disco em cerca de 1 minuto (somente leitura).`;
       h+=`<div class="card hd-surf-card"><div class="hd-surf-top"><div><div class="card-title" style="display:flex;align-items:center;gap:8px">Teste de superfície <button type="button" class="help-tip" aria-label="Diferença entre básico e profundo">?<span class="help-pop">Básico testa amostras rápidas em cada região (~1 min). Profundo lê todos os blocos do disco para achar falhas ocultas ou setores lentos. Ambos são somente leitura.</span></button></div><div class="card-sub">${esc(surfDesc)}</div></div><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><div class="segctl" role="tablist" aria-label="Modo do teste de superfície"><button type="button" role="tab" class="${surfMode==="basic"?"on":""}" aria-selected="${surfMode==="basic"}" data-a="hdsurfmode" data-v="basic">Básico (~1 min)</button><button type="button" role="tab" class="${surfMode==="deep"?"on":""}" aria-selected="${surfMode==="deep"}" data-a="hdsurfmode" data-v="deep">Profundo (${fmtDur(est)})</button></div><button class="btn pri" data-a="hdstart" data-v="${surfMode}">Iniciar verificação</button></div></div></div>`;
     }
-    if(liveHere){
+    if(liveHere&&st.state==="done"){
       h+=hdResult(st,true);
-      if(saved)h+=hdSavedPanel(saved);
-    }else if(saved){
-      if(lastSurf)h+=hdResult(Object.assign({},lastSurf,{savedView:false,nome:d.nome,dev:d.dev}),true);
-      h+=hdSavedPanel(saved);
     }
+    if(saved)h+=hdSavedPanel(saved);
   }else if(liveHere){
     h+=hdResult(st);
   }else{
@@ -14402,13 +14406,13 @@ document.addEventListener("click",async ev=>{
   else if(a==="phconfirmemptysel"){const ser=S.phone.serial;const ids=[...S.phone.trashSel];modal(`<h4>Esvaziando selecionados…</h4><div class="mut"><span class="spin"></span> Apagando arquivos selecionados na lixeira do celular.</div>`);await phoneSyncStatusBeforeAction();const useSer=S.phone.serial||ser;const r=await post("/api/phone/trash/empty",{serial:useSer,ids});modal("");S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Esvaziado · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao esvaziar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
   else if(a==="phtrashemptyall"){const tr=S.phone.trash||{count:0,total:0};modal(`<h4>Esvaziar toda a lixeira do celular?</h4><div class="mut">Todos os <b>${tr.count||0}</b> item(ns) (${fmt(tr.total||0)}) serão apagados permanentemente, sem volta.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="phconfirmemptyall">Esvaziar tudo</button></div>`)}
   else if(a==="phconfirmemptyall"){const ser=S.phone.serial;modal(`<h4>Esvaziando toda a lixeira…</h4><div class="mut"><span class="spin"></span> Removendo todos os itens da lixeira do celular.</div>`);await phoneSyncStatusBeforeAction();const useSer=S.phone.serial||ser;const r=await post("/api/phone/trash/empty",{serial:useSer});modal("");S.phone.msgOk=!!r.ok;S.phone.msg=r.ok?(r.dry?`Simulação: liberaria ${fmt(r.freed||0)}.`:`Lixeira do celular esvaziada · ${fmt(r.freed||0)} liberados.`):(r.error||"Erro ao esvaziar.");S.phone.trashSel.clear();await phoneLoadTrash();await phoneLoadOverview();renderPhone()}
-  else if(a==="hdsel"){S.hd.dev=v;S.hd.follow=false;S.hd.err="";S.hd.savedMode="";S.hd.smartHist=null;S.hd.smartMsg="";S.hd.moreOpen=false;S.hd.st={state:"idle"};renderHd();hdPoll();hdLoadHealth(v,false);smartHist(true)}
+  else if(a==="hdsel"){S.hd.dev=v;S.hd.follow=false;S.hd.err="";S.hd.savedMode="";S.hd.smartHist=null;S.hd.smartMsg="";S.hd.moreOpen=false;S.hd.st={state:"idle",saved:(S.hd.savedByDev&&S.hd.savedByDev[v])||null};renderHd();hdPoll();hdLoadHealth(v,false);smartHist(true)}
   else if(a==="hddetails"){S.hd.showDetails=!S.hd.showDetails;renderHd()}
   else if(a==="hdmore"){S.hd.moreOpen=!S.hd.moreOpen;renderHd()}
   else if(a==="hdsurfmode"){S.hd.surfMode=v;renderHd()}
   else if(a==="hdchecksmart"){S.hd.moreOpen=false;hdCheckSmart()}
   else if(a==="hdclearcache"){const d=(S.hd.disks||[]).find(x=>x.dev===S.hd.dev);modal(`<h4>Apagar cache de verificações?</h4><div class="mut">Isto apaga os resultados salvos de verificação para <b>${esc(d?d.nome:S.hd.dev)}</b>. Nenhum arquivo pessoal é afetado.</div><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmhdclear">Apagar cache</button></div>`)}
-  else if(a==="confirmhdclear"){modal("");const r=await post("/api/hd/clear-cache",{dev:S.hd.dev||""});S.hd.savedMode="";S.hd.st={state:"idle"};if(r.ok){try{const _hr=await api("/api/hd/disks");S.hd.disks=_hr.disks}catch(e){}announce("Cache de verificações apagado.")}await hdPoll();renderHd()}
+  else if(a==="confirmhdclear"){modal("");const r=await post("/api/hd/clear-cache",{dev:S.hd.dev||""});S.hd.savedMode="";if(S.hd.savedByDev&&S.hd.dev)delete S.hd.savedByDev[S.hd.dev];S.hd.st={state:"idle",saved:null};if(r.ok){try{const _hr=await api("/api/hd/disks");S.hd.disks=_hr.disks}catch(e){}announce("Cache de verificações apagado.")}await hdPoll();renderHd()}
   else if(a==="hdstart"){hdStart(v)}
   else if(a==="hdcancel"){hdCancel()}
   else if(a==="hdshow"){S.hd.savedMode=v||"";renderHd();const mm=$("#main");if(mm)mm.scrollTop=0}
