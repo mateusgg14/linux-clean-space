@@ -5,6 +5,21 @@ All notable changes to Linux Clean Space are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-27
+
+Painel de atualização redesenhado e formatado por idioma, verificação de atualizações mais rápida (IPv4-first + ETag), formatação inteligente de IP Wi-Fi sem pontos no Celular (Android) e Integridade do disco mais limpa e sem pisca-pisca ao trocar de disco.
+
+### Added
+
+- **Formatação inteligente de IP Wi-Fi no Celular (Android):** `interpretar_endereco_wifi()` em `src/celular.py` e `phoneParseAddr()` na interface aceitam números corridos sem pontos (ex.: `19216815038421`), espaços/vírgulas ou atalho `host:porta` usando a sub-rede local do PC como pista, com chips clicáveis ao vivo abaixo do campo.
+- **166 testes automatizados** (`unittest`), incluindo `test_interpretar_endereco_wifi`.
+
+### Changed
+
+- **Painel de atualização (`updateModal`):** novo cabeçalho com ícone do app, pílula `vAtual → vNova`, data, selo `✓ SHA-256 verificado` e notas em Markdown formatadas e filtradas automaticamente para o idioma ativo (PT/EN/ES).
+- **Checagem de atualizações mais rápida:** conexão IPv4-first (timeout 4s), cache condicional via `ETag` (`304 Not Modified`) e suporte a `SHA256SUMS` e `SHA256SUMS.txt`.
+- **Integridade do disco simplificada e sem piscar:** card SMART ao vivo permanece sempre visível no topo, cache de resultados salvos por disco (`savedByDev`) ao alternar unidades, remoção do menu *Mais opções ▾*, unificação de *Atualizar SMART* + histórico e *Leitura detalhada (`smartctl`)* dentro de *Mais detalhes técnicos ▾* abrindo automaticamente ao concluir.
+
 ## [1.4.0] - 2026-12-27
 
 Configurações redesenhadas com pílulas de status e 4 abas equilibradas, tema Claro/Escuro/Sistema polido, busca global (`Ctrl+K`), órbita 3D "Deixar tudo funcionando", mostradores visuais na Integridade do disco e Celular, seleção múltipla em Aplicativos, detecção de prefixos Steam `compatdata` órfãos, Duplicados redesenhados e atualização automática completa do AppImage.

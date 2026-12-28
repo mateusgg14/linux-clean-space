@@ -101,20 +101,20 @@ Define o limite de “sem uso” para aplicativos (30, 60, 90, 180 ou 365 dias),
 - **Modo simulação no mesmo nível de limpar.** O botão **Simular** fica ao lado de **Limpar agora** (e no modal de confirmação), e abrir com `--dry-run` exibe um selo amarelo permanente em todas as telas sem apagar nada.
 - **Categorias de risco separadas e pacotes essenciais protegidos.** Pacotes órfãos e runtimes sem uso exigem revisão; kernel, systemd, pacman, drivers NVIDIA, Plasma e GRUB são bloqueados.
 - **Auditoria local e atualizações verificadas.** Registro local consultável/exportável do que foi limpo e verificação de **SHA-256** antes de aplicar atualizações do AppImage.
-- **Testado automaticamente.** **165 testes automatizados** (`unittest`) cobrem caminhos de exclusão, detector de perfil, lixeira, desfazer por lote, `--dry-run`, bloqueio de pacotes/pastas protegidas, API HTTP e navegação da interface — sempre em `HOME` isolado.
+- **Testado automaticamente.** **166 testes automatizados** (`unittest`) cobrem caminhos de exclusão, detector de perfil, lixeira, desfazer por lote, `--dry-run`, bloqueio de pacotes/pastas protegidas, API HTTP e navegação da interface — sempre em `HOME` isolado.
 - **Local e sem telemetria.** Servidor HTTP apenas em `127.0.0.1` com token por sessão, validação de `Host`/`Origin` e permissões privadas (`0700`/`0600`).
 
 ![Modo simulação (--dry-run) no Linux Clean Space](assets/screenshots/dry-run.png)
 
 ## Instalação
 
-Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os nomes exatos publicados na release `v1.4.0`.
+Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os nomes exatos publicados na release `v1.4.1`.
 
 | Sistema | Arquivo | Guia |
 |---|---|---|
 | Arch Linux / CachyOS | `PKGBUILD` | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.4.0_all.deb` | [Debian e Ubuntu](docs/installation/debian_ubuntu.md) |
-| Qualquer Linux com GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.4.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.4.1_all.deb` | [Debian e Ubuntu](docs/installation/debian_ubuntu.md) |
+| Qualquer Linux com GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.4.1-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage ou código-fonte (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
@@ -132,7 +132,7 @@ linux-clean-space
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.4.0_all.deb
+sudo apt install ./linux-clean-space_1.4.1_all.deb
 linux-clean-space
 ```
 
@@ -141,8 +141,8 @@ O pacote usa `python3-webview` da distribuição (Ubuntu 24.04 e Debian 13 já o
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.4.0-x86_64.AppImage
-./Linux-Clean-Space-1.4.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.4.1-x86_64.AppImage
+./Linux-Clean-Space-1.4.1-x86_64.AppImage
 ```
 
 O AppImage inclui o código do aplicativo e o pywebview, mas usa o Python, PyGObject, GTK 3 e WebKitGTK 4.1 do sistema. Veja os pacotes necessários no [guia do AppImage](docs/installation/appimage.md).
@@ -225,6 +225,7 @@ A suíte cobre caminhos de limpeza, bloqueios de segurança, API HTTP, autentica
 - [Arquitetura e segurança](docs/development/architecture.md)
 - [Testes e limitações](docs/development/testing.md)
 - [Empacotamento](packaging/README.md)
+- [Notas da versão 1.4.1](docs/release-notes/v1.4.1.md)
 - [Notas da versão 1.4.0](docs/release-notes/v1.4.0.md)
 - [Notas da versão 1.3.0](docs/release-notes/v1.3.0.md)
 - [Notas da versão 1.2.0](docs/release-notes/v1.2.0.md)
