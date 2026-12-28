@@ -5,6 +5,22 @@ All notable changes to Linux Clean Space are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.2] - 2026-12-28
+
+Detecção automática do idioma do sistema na primeira abertura, cobertura de 100% das traduções em Inglês e Espanhol, correção de `<code>` inline nos modais e documentação/capturas atualizadas com a Órbita 3D (*Deixar tudo funcionando*).
+
+### Added
+
+- **Detecção automática do idioma do sistema (`_idioma_sistema`):** na primeira abertura (sem idioma salvo em `config.json`), detecta `LC_ALL`/`LC_MESSAGES`/`LANG` (`pt*` → PT, `es*` → ES, demais idiomas → EN), preservando sempre a escolha manual posterior.
+- **Testes de idioma e cobertura de tradução (`tests/test_i18n_locale.py`):** valida detecção de locale e garante que categorias e modais principais tenham tradução em EN e ES (**169 testes automatizados**).
+- **Capturas localizadas da Órbita 3D (`orbit.png`)** adicionadas em PT, EN e ES e apresentadas nos três READMEs.
+
+### Fixed
+
+- **Cobertura completa de tradução EN/ES:** traduzidos todos os 115 blocos de texto restantes em modais de Boas-vindas, Confirmar limpeza, desinstalação de apps/Proton-GE, Verificação profunda, Lixeira, Integridade do disco, Celular (Android), Órbita 3D e todas as categorias/descrições de limpeza, além da correção de pontuação (`and , part`).
+- **`<code>` inline nos modais:** separado `.modal code` (`display: inline`) de `.code` (`display: block`), corrigindo `--dry-run` e nomes de arquivos dentro de frases.
+- **Capturas do README em EN/ES:** removida a sobreposição do modal de boas-vindas em `home.png` e localizados os nomes dos discos de demonstração por idioma.
+
 ## [1.4.1] - 2026-12-27
 
 Painel de atualização redesenhado e formatado por idioma, verificação de atualizações mais rápida (IPv4-first + ETag), formatação inteligente de IP Wi-Fi sem pontos no Celular (Android) e Integridade do disco mais limpa e sem pisca-pisca ao trocar de disco.

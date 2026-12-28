@@ -72,20 +72,25 @@ El resultado es solo de lectura. Cuando eliges un elemento, la app puede moverlo
 Lista, restaura y vacía la papelera del sistema y la de otros discos montados. El área de integridad lee el SMART, hace una prueba de lectura de superficie y permite iniciar autocomprobaciones del disco. El aislamiento de bloques defectuosos es una operación avanzada y destructiva, con avisos explícitos.
 
 ### Configuración y datos locales
-Define el límite de «sin uso» para las aplicaciones (30, 60, 90, 180 o 365 días), abre la carpeta de datos y permite eliminar la instalación local hecha con `--instalar`.
+Encabezado compacto con logo de la distro y píldoras clicables de estado (`Sistema OK`, `Aplicación OK`, `Discos OK`, `Actualizado`), selector de **Idioma** (con detección automática del idioma del sistema al abrir por primera vez) y **Tema** (*Oscuro*, *Claro* o *Sistema*), además de **4 pestañas equilibradas**: *General* (segundo plano, días sin uso y datos), *Protecciones* (elementos protegidos, paquetes y carpetas ignoradas), *Dejar todo funcionando* y *Mantenimiento y Acerca de*.
 
 ![Configuración](assets/screenshots/es/settings.png)
+
+### Dejar todo funcionando (Órbita 3D)
+En **Configuración › Dejar todo funcionando**, una órbita 3D interactiva muestra de un vistazo el estado de los 11 componentes esenciales y opcionales del sistema (auxiliar privilegiado, Polkit, SMART, UDisks2, `lsblk`, `journald`, ADB, Flatpak, `paccache`, Btrfs y `e2fsprogs`). Pasa el ratón para pausar, toca cualquier esfera para ver el detalle e instala lo que falte directamente desde la release oficial con verificación **SHA-256**.
+
+![Dejar todo funcionando en Órbita 3D](assets/screenshots/es/orbit.png)
 
 ### Interfaz y experiencia
 
 - **Tema Claro, Oscuro y Sistema** en toda la interfaz, con búsqueda global rápida (`Ctrl+K`), barra lateral plegable (solo iconos, `Ctrl+B`) y animaciones suaves que respetan la preferencia de movimiento reducido del sistema.
 - **Configuración rediseñada:** encabezado compacto con logo de la distro y píldoras clicables de estado (`Sistema OK`, `Aplicación OK`, `Discos OK`, `Actualizado`), 4 pestañas equilibradas (*General*, *Protecciones*, *Dejar todo funcionando*, *Mantenimiento y Acerca de*) y órbita 3D interactiva para verificar e instalar componentes opcionales del sistema.
-- **Idiomas:** portugués (predeterminado), inglés y español, cambiables en la Configuración y aplicados al momento.
+- **Idiomas:** portugués, inglés y español — detecta automáticamente el idioma del sistema al abrir por primera vez (`LC_ALL`/`LANG`) y puede cambiarse al instante en Configuración.
 - **Selector de discos** en tarjetas (SSD/HDD/NVMe, modelo, espacio libre y total), unidades binarias estandarizadas (`KiB/MiB/GiB/TiB`) con capacidad nominal entre paréntesis y leyenda interactiva en el gráfico de disco.
 - **Limpieza visible sin desplazarse:** acción principal arriba del pliegue, división en **Archivos pesados** (`≥ 100 MiB`) y **Archivos más ligeros** (`< 100 MiB`), selector **Mosaico / Lista** y aviso permanente cuando el modo simulación (`--dry-run`) está activo.
 - **Papelera más segura:** nada premarcado al abrir, búsqueda/ordenación y separación clara entre **Restaurar seleccionados**, **Vaciar seleccionados** y **Vaciar todo**. Las categorías de usuario van a la papelera; las de sistema se borran definitivamente y están etiquetadas como tal.
 - **Integridad del disco en vivo:** lectura SMART sin privilegios elevados mediante **UDisks2** (SATA y NVMe) con respaldo **sysfs/hwmon**, indicadores visuales graduados (temperatura, tiempo encendido, vida útil NVMe), cuadrícula cuadrada en la Prueba de superficie, resultados guardados por disco con botón **Borrar caché** y tiempo de uso en días, meses y años.
-- **Teléfono Android vía ADB (sin root):** sección **Dispositivos › Teléfono** con conexión USB o Wi-Fi (descubrimiento mDNS, emparejamiento inicial y guía *¿Cómo conectar?*), gráfico circular multicolor, barras de almacenamiento/batería, actualización automática al desbloquear y 4 pestañas (*Resumen*, *Aplicaciones* Usuario/Sistema, *Análisis profundo* con duplicados y *Papelera del teléfono* con `.nomedia` y vaciado rápido por lote).
+- **Teléfono Android vía ADB (sin root):** sección **Dispositivos › Teléfono** con conexión USB o Wi-Fi (descubrimiento mDNS, emparejamiento inicial, formateo inteligente de IP sin puntos como `19216815038421` o `50:38421` y guía *¿Cómo conectar?*), gráfico circular multicolor, barras de almacenamiento/batería, actualización automática al desbloquear y 4 pestañas (*Resumen*, *Aplicaciones* Usuario/Sistema, *Análisis profundo* con duplicados y *Papelera del teléfono* con `.nomedia` y vaciado rápido por lote).
 - **Aplicaciones instaladas manualmente:** detección de apps en `~/.local/share/applications`, etiquetas de origen, botón **Abrir** y eliminación segura a la Papelera con vista previa.
 - **Segundo plano y actualizaciones:** opción **Mantener activo en segundo plano** en la bandeja del sistema (`AyatanaAppIndicator3`), botón `GitHub ↗` y comprobación automática cada 30 minutos de nuevas versiones del repositorio.
 - **Desinstalación con vista previa:** antes de eliminar una app, muestra qué dependencias exclusivas salen con ella, cuáles se quedan y permite optar (desmarcado por defecto) por mover también los datos, cachés y runners de la app a la Papelera.
@@ -101,20 +106,20 @@ Define el límite de «sin uso» para las aplicaciones (30, 60, 90, 180 o 365 d�
 - **Modo simulación al mismo nivel que limpiar.** El botón **Simular** aparece junto a **Limpiar ahora** (y en la confirmación), y abrir con `--dry-run` muestra un aviso amarillo permanente en todas las pantallas sin borrar nada.
 - **Categorías de riesgo separadas y paquetes esenciales protegidos.** Los paquetes huérfanos y runtimes sin uso exigen revisión; kernel, systemd, pacman, controladores NVIDIA, Plasma y GRUB están bloqueados.
 - **Auditoría local y actualizaciones verificadas.** Registro local consultable/exportable y verificación **SHA-256** antes de aplicar actualizaciones del AppImage.
-- **Probado automáticamente.** **166 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, API HTTP y navegación de la interfaz — siempre en un `HOME` aislado.
+- **Probado automáticamente.** **169 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, API HTTP, idioma/traducciones y navegación de la interfaz — siempre en un `HOME` aislado.
 - **Local y sin telemetría.** Servidor HTTP solo en `127.0.0.1` con token por sesión, validación de `Host`/`Origin` y permisos privados (`0700`/`0600`).
 
 ![Modo simulación (--dry-run) en Linux Clean Space](assets/screenshots/es/dry-run.png)
 
 ## Instalación
 
-Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.4.1`.
+Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.4.2`.
 
 | Sistema | Archivo | Guía |
 |---|---|---|
 | Arch Linux / CachyOS | `PKGBUILD` | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.4.1_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
-| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.4.1-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.4.2_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
+| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.4.2-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage o código fuente (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
@@ -132,7 +137,7 @@ linux-clean-space
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.4.1_all.deb
+sudo apt install ./linux-clean-space_1.4.2_all.deb
 linux-clean-space
 ```
 
@@ -141,8 +146,8 @@ El paquete usa `python3-webview` de la distribución (Ubuntu 24.04 y Debian 13 y
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.4.1-x86_64.AppImage
-./Linux-Clean-Space-1.4.1-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.4.2-x86_64.AppImage
+./Linux-Clean-Space-1.4.2-x86_64.AppImage
 ```
 
 El AppImage incluye el código de la aplicación y pywebview, pero usa el Python, PyGObject, GTK 3 y WebKitGTK 4.1 del sistema. Consulta los paquetes necesarios en la [guía del AppImage](docs/installation/appimage.md).
@@ -225,6 +230,7 @@ La suite cubre rutas de limpieza, bloqueos de seguridad, API HTTP, autenticació
 - [Arquitectura y seguridad](docs/development/architecture.md)
 - [Pruebas y limitaciones](docs/development/testing.md)
 - [Empaquetado](packaging/README.md)
+- [Notas de la versión 1.4.2](docs/release-notes/v1.4.2.md)
 - [Notas de la versión 1.4.1](docs/release-notes/v1.4.1.md)
 - [Notas de la versión 1.4.0](docs/release-notes/v1.4.0.md)
 - [Notas de la versión 1.3.0](docs/release-notes/v1.3.0.md)
