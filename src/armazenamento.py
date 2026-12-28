@@ -3538,6 +3538,7 @@ CONFIG_PADRAO = {
     "apps_protegidos": [],
     "exclusoes": [],
     "scan_pastas": [],
+    "pastas_fixadas": [],
     "limites": {"dup_min_mb": 10, "big_min_mb": 1, "old_min_mb": 50, "old_dias": 180},
 }
 ALERTA_PCT_OPCOES = (75, 80, 85, 90, 95)
@@ -3699,6 +3700,15 @@ def ler_config():
             cfg["iniciar_com_sistema"] = d["iniciar_com_sistema"]
         if isinstance(d.get("boas_vindas_visto"), bool):
             cfg["boas_vindas_visto"] = d["boas_vindas_visto"]
+        if isinstance(d.get("pastas_fixadas"), list):
+            home_s = str(HOME.resolve())
+            fix = []
+            for p in d["pastas_fixadas"]:
+                if isinstance(p, str) and p.strip():
+                    rp = os.path.realpath(os.path.expanduser(p.strip()))
+                    if rp.startswith(home_s + "/") and rp not in fix:
+                        fix.append(rp)
+            cfg["pastas_fixadas"] = fix[:24]
         if isinstance(d.get("deps_dispensado"), bool):
             cfg["deps_dispensado"] = d["deps_dispensado"]
         cfg["protegidos_extra"] = _lista_protegidos(d.get("protegidos_extra"))
@@ -3804,6 +3814,15 @@ def gravar_config(novo):
         _sync_autostart(False)
     if isinstance(novo.get("boas_vindas_visto"), bool):
         cfg["boas_vindas_visto"] = novo["boas_vindas_visto"]
+    if isinstance(novo.get("pastas_fixadas"), list):
+        home_s = str(HOME.resolve())
+        fix = []
+        for p in novo["pastas_fixadas"]:
+            if isinstance(p, str) and p.strip():
+                rp = os.path.realpath(os.path.expanduser(p.strip()))
+                if rp.startswith(home_s + "/") and rp not in fix:
+                    fix.append(rp)
+        cfg["pastas_fixadas"] = fix[:24]
     if isinstance(novo.get("deps_dispensado"), bool):
         cfg["deps_dispensado"] = novo["deps_dispensado"]
     if "protegidos_extra" in novo:
@@ -5104,6 +5123,12 @@ def _varrer(path, nome, prof, ctx):
             soltos = frame["soltos"]
             filhos = frame["filhos"]
             parent = frame["parent"]
+            if frame["prof"] == 1 and total > 0:
+                td = getattr(ctx, "top_dirs", None)
+                if td is None:
+                    td = {}
+                    ctx.top_dirs = td
+                td[frame["nome"]] = total
             if frame["ok"]:
                 if (frame["nome"] == "node_modules" and parent and not parent["pula"]
                         and total >= LIXO_NODE_MIN):
@@ -5698,11 +5723,23 @@ def _worker(cfg):
                           "total_seconds": dados["seg"], "date": int(time.time())})
         RESULTADO.update({"key": key, "dados": dados})
         registrar_paths(dados)
-        SCAN.update({"state": "done", "scope": key})
+        SCAN.update({"state": "done", "scope": key, "partial": False})
     except Cancelado:
-        SCAN["state"] = "cancelled"
+        ctx_cur = SCAN.get("ctx")
+        if ctx_cur and getattr(ctx_cur, "files", 0) > 0:
+            td = getattr(ctx_cur, "top_dirs", {}) or {}
+            filhos = [{"n": k, "s": v, "c": [], "r": 0, "l": 0}
+                      for k, v in sorted(td.items(), key=lambda x: -x[1])[:40]]
+            arvore_p = {"n": raiz, "s": ctx_cur.bytes, "c": filhos, "r": 0, "l": 0}
+            dados_p = _montar_resultado(cfg, ctx_cur, arvore_p, None, time.monotonic() - t0)
+            dados_p["parcial"] = True
+            RESULTADO.update({"key": key, "dados": dados_p})
+            registrar_paths(dados_p)
+            SCAN.update({"state": "cancelled", "scope": key, "partial": True})
+        else:
+            SCAN.update({"state": "cancelled", "partial": False})
     except Exception as e:  # noqa: BLE001
-        SCAN.update({"state": "error", "erro": str(e)})
+        SCAN.update({"state": "error", "erro": str(e), "partial": False})
 
 
 def scan_iniciar(key, dup):
@@ -5714,7 +5751,7 @@ def scan_iniciar(key, dup):
             return {"ok": False, "error": "Já existe uma verificação em andamento."}
         SCAN_CANCEL.clear()
         SCAN.update({"state": "running", "key": key, "label": esc["label"], "t0": time.monotonic(),
-                     "fases": [], "ctx": None, "erro": "",
+                     "fases": [], "ctx": None, "erro": "", "partial": False,
                      "fase": {"i": 0, "nome": "Preparando", "sub": "", "prog": Prog(lambda: (0, None))}})
     threading.Thread(target=_worker, args=(dict(esc, dup=bool(dup)),), daemon=True).start()
     return {"ok": True}
@@ -5722,23 +5759,165 @@ def scan_iniciar(key, dup):
 
 def scan_status():
     st = SCAN.get("state", "idle")
-    out = {"state": st, "scope": SCAN.get("key"), "erro": SCAN.get("erro", "")}
+    out = {"state": st, "scope": SCAN.get("key"), "erro": SCAN.get("erro", ""), "partial": bool(SCAN.get("partial"))}
     if st != "running":
         out["hist"] = ler_hist()
         out["escopos"] = escopos_info()
+        out["cache_bytes"] = app_cache_resumo()["scan"]["bytes"]
         return out
     ctx, fase = SCAN.get("ctx"), SCAN["fase"]
     out.update(fase["prog"].estado())
     out.update({"label": SCAN.get("label"), "fases": SCAN.get("fases", []), "fase_i": fase["i"],
                 "fase_nome": fase["nome"], "sub": fase.get("sub", ""),
-                "total_t": time.monotonic() - SCAN["t0"], "files": 0, "dirs": 0, "bytes": 0, "cur": "", "erros": 0})
+                "total_t": time.monotonic() - SCAN["t0"], "files": 0, "dirs": 0, "bytes": 0, "cur": "", "erros": 0,
+                "top_dirs": [], "live_lixo": 0, "live_big": 0})
     if ctx:
         contando = fase["i"] == 0 and fase["nome"] == "Contando arquivos"
         out.update({"files": ctx.n_cont if contando else ctx.files, "dirs": ctx.dirs, "bytes": ctx.bytes,
-                    "cur": ctx.cur, "erros": ctx.erros})
+                    "cur": ctx.cur, "erros": ctx.erros,
+                    "live_lixo": len(getattr(ctx, "lixo", []) or []),
+                    "live_big": len(getattr(ctx, "big", []) or [])})
+        td = getattr(ctx, "top_dirs", None) or {}
+        if td:
+            out["top_dirs"] = [{"n": k, "s": v} for k, v in sorted(td.items(), key=lambda x: -x[1])[:5]]
         if fase.get("varrer"):
-            out["vel"] = round(ctx.files / max(0.5, out["decorrido"]))
+            vel = round(ctx.files / max(0.5, out["decorrido"]))
+            out["vel"] = vel
+            if out.get("eta") is None and getattr(ctx, "total_files", 0) > ctx.files and vel > 0:
+                out["eta"] = round((ctx.total_files - ctx.files) / vel)
+                if out.get("frac") is None:
+                    out["frac"] = min(0.99, ctx.files / max(1, ctx.total_files))
     return out
+
+
+def listar_pastas_home(limite=20):
+    """Lista as maiores pastas de 1º nível na pasta pessoal (incluindo ocultas como .gemini, .minecraft, Jogos)."""
+    home_r = HOME.resolve()
+    cfg = ler_config()
+    fixadas = set(cfg.get("pastas_fixadas") or [])
+    itens = []
+    try:
+        entries = list(os.scandir(home_r))
+    except OSError:
+        return {"ok": False, "items": [], "error": "Não foi possível ler a pasta pessoal."}
+    dirs = []
+    for e in entries:
+        try:
+            if e.is_dir() and not e.is_symlink():
+                dirs.append(e)
+        except OSError:
+            continue
+    sizes = {}
+    if dirs and tem("du"):
+        try:
+            r = subprocess.run(
+                ["du", "-sb", "--one-file-system", "--"] + [e.path for e in dirs],
+                capture_output=True, text=True, timeout=8, check=False,
+            )
+            for ln in (r.stdout or "").splitlines():
+                partes = ln.split("\t", 1)
+                if len(partes) == 2 and partes[0].isdigit():
+                    sizes[partes[1]] = int(partes[0])
+        except Exception:  # noqa: BLE001
+            pass
+    for e in dirs:
+        sz = sizes.get(e.path)
+        if sz is None:
+            sz = tamanho_dir(e.path)
+        rp = os.path.realpath(e.path)
+        itens.append({
+            "name": e.name,
+            "path": rp,
+            "size": sz,
+            "hidden": e.name.startswith("."),
+            "pinned": rp in fixadas,
+        })
+    itens.sort(key=lambda x: (-x["size"], x["name"].lower()))
+    return {"ok": True, "items": itens[:limite], "total_dirs": len(itens)}
+
+
+def alternar_pasta_fixada(caminho):
+    if not isinstance(caminho, str) or not caminho.strip():
+        return {"ok": False, "error": "Caminho inválido."}
+    home_s = str(HOME.resolve())
+    rp = os.path.realpath(os.path.expanduser(caminho.strip()))
+    if not rp.startswith(home_s + "/") or not os.path.isdir(rp):
+        return {"ok": False, "error": "Só é possível fixar pastas existentes dentro da sua pasta pessoal."}
+    cfg = ler_config()
+    fix = list(cfg.get("pastas_fixadas") or [])
+    if rp in fix:
+        fix.remove(rp)
+        pinned = False
+    else:
+        fix.append(rp)
+        pinned = True
+    gravar_config({"pastas_fixadas": fix})
+    return {"ok": True, "path": rp, "pinned": pinned, "pastas_fixadas": fix}
+
+
+def _tam_arquivos(paths):
+    tot = 0
+    exist = []
+    for p in paths:
+        try:
+            if p.is_file():
+                tot += p.stat().st_size
+                exist.append(p)
+        except OSError:
+            pass
+    return tot, exist
+
+
+def app_cache_resumo():
+    """Calcula o tamanho real dos caches internos do Linux Clean Space em ~/.local/share/linux-clean-space."""
+    scan_files = list(DATA_DIR.glob("last-*.json")) + [HASH_CACHE_PATH, HIST_PATH]
+    hd_files = [HD_HIST, SMART_HIST]
+    hist_files = [HIST_LIMP]
+    s_b, s_f = _tam_arquivos(scan_files)
+    h_b, h_f = _tam_arquivos(hd_files)
+    l_b, l_f = _tam_arquivos(hist_files)
+    return {
+        "ok": True,
+        "dir": str(DATA_DIR),
+        "scan": {"bytes": s_b, "files": len(s_f)},
+        "hd": {"bytes": h_b, "files": len(h_f)},
+        "history": {"bytes": l_b, "files": len(l_f)},
+        "scan_bytes": s_b,
+        "hd_bytes": h_b,
+        "history_bytes": l_b,
+        "total": s_b + h_b + l_b,
+        "total_bytes": s_b + h_b + l_b,
+    }
+
+
+def limpar_app_cache(alvo="all"):
+    """Apaga caches internos do próprio Linux Clean Space (nunca apaga config.json nem proteções)."""
+    alvo = str(alvo or "all").strip().lower()
+    if alvo not in ("scan", "hd", "history", "all"):
+        return {"ok": False, "error": "Alvo de cache inválido."}
+    alvos = []
+    if alvo in ("scan", "all"):
+        alvos += list(DATA_DIR.glob("last-*.json")) + [HASH_CACHE_PATH, HIST_PATH]
+    if alvo in ("hd", "all"):
+        alvos += [HD_HIST, SMART_HIST]
+    if alvo in ("history", "all"):
+        alvos += [HIST_LIMP]
+    freed, exist = _tam_arquivos(alvos)
+    if DRY:
+        return {"ok": True, "dry": True, "freed": freed, "removed": len(exist), "resumo": app_cache_resumo()}
+    removed = 0
+    for p in exist:
+        try:
+            p.unlink()
+            removed += 1
+        except OSError:
+            pass
+    if alvo in ("scan", "all"):
+        RESULTADO.update({"key": None, "dados": None})
+        RESULT_PATHS.clear()
+        if SCAN.get("state") != "running":
+            SCAN.update({"state": "idle", "partial": False})
+    return {"ok": True, "dry": False, "freed": freed, "removed": removed, "resumo": app_cache_resumo()}
 
 
 def scan_resultado(key):
@@ -7735,17 +7914,37 @@ def _distro_info():
 
 
 def _logo_sistema_path():
-    nome = (_distro_info().get("logo") or "").strip()
-    if not nome or "/" in nome or ".." in nome:
-        return None
-    for base in ("/usr/share/icons", "/usr/share/pixmaps",
-                 "/usr/share/icons/hicolor/scalable/apps",
-                 "/usr/share/icons/hicolor/256x256/apps",
-                 "/usr/share/icons/hicolor/128x128/apps"):
-        for ext in (".svg", ".png"):
-            cand = os.path.join(base, nome + ext)
-            if os.path.isfile(cand):
-                return cand
+    di = _distro_info()
+    logo = (di.get("logo") or "").strip()
+    did = (di.get("id") or "").strip().lower()
+    nomes = []
+    for cand in (logo, f"{logo}-icon" if logo else "", f"distributor-logo-{did}" if did else "",
+                 f"{did}-logo" if did else "", f"{did}-logo-icon" if did else "", did):
+        if cand and "/" not in cand and ".." not in cand and cand not in nomes:
+            nomes.append(cand)
+    bases = (
+        "/usr/share/icons",
+        "/usr/share/pixmaps",
+        "/usr/share/icons/hicolor/scalable/apps",
+        "/usr/share/icons/hicolor/scalable/places",
+        "/usr/share/icons/hicolor/256x256/apps",
+        "/usr/share/icons/hicolor/128x128/apps",
+        "/usr/share/icons/hicolor/64x64/apps",
+        "/usr/share/icons/hicolor/48x48/apps",
+        "/usr/share/icons/Yaru/scalable/places",
+        "/usr/share/icons/Adwaita/scalable/places",
+        "/usr/share/icons/breeze/apps/48",
+    )
+    for nome in nomes:
+        for base in bases:
+            for ext in (".svg", ".png"):
+                cand = os.path.join(base, nome + ext)
+                if os.path.isfile(cand):
+                    return cand
+    for nome in nomes:
+        p = caminho_icone(nome)
+        if p and os.path.isfile(p):
+            return p
     return None
 
 
@@ -8099,6 +8298,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, ler_config())
             if u.path == "/api/config/presets":
                 return self._send(200, opcoes_prontas_config())
+            if u.path == "/api/home-folders":
+                return self._send(200, listar_pastas_home())
+            if u.path == "/api/app-cache":
+                return self._send(200, app_cache_resumo())
             if u.path == "/api/history":
                 return self._send(200, resumo_historico())
             if u.path == "/api/audit":
@@ -8390,6 +8593,20 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, hd_verificar_smart(str(corpo.get("dev", ""))))
         if u.path == "/api/hd/clear-cache":
             return self._send(200, hd_limpar_cache(str(corpo.get("dev", ""))))
+        if u.path == "/api/scan/clear-cache":
+            return self._send(200, limpar_app_cache("scan"))
+        if u.path == "/api/app-cache/clear":
+            return self._send(200, limpar_app_cache(str(corpo.get("target", "all"))))
+        if u.path == "/api/home-folders/pin":
+            return self._send(200, alternar_pasta_fixada(str(corpo.get("path", ""))))
+        if u.path == "/api/home-folders/open":
+            p = os.path.realpath(os.path.expanduser(str(corpo.get("path", ""))))
+            if not p.startswith(str(HOME.resolve()) + "/") or not os.path.isdir(p):
+                return self._send(400, {"ok": False, "error": "Pasta inválida."})
+            if tem("xdg-open"):
+                subprocess.Popen(["xdg-open", p], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self._send(200, {"ok": True})
+            return self._send(200, {"ok": False, "error": "xdg-open não encontrado"})
         if u.path == "/api/open-data":
             if tem("xdg-open"):
                 subprocess.Popen(["xdg-open", str(DATA_DIR)], stdout=subprocess.DEVNULL,
@@ -10393,6 +10610,27 @@ h3.setfold-h.closed .chev{transform:rotate(-90deg)}
 .sw.on.part{background:repeating-linear-gradient(135deg,var(--bc) 0 6px,color-mix(in srgb,var(--bc) 55%,transparent) 6px 12px)}
 .sw:disabled{opacity:.55;cursor:default}
 .sw:focus-visible,.bdl:focus-visible,.gch:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#app:focus,#app:focus-visible{outline:none}
+.btn-ic{display:inline-flex;align-items:center;gap:6px}
+.btn-ic svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.scan-stepper{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
+.scan-step{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mut);background:var(--card2)}
+.scan-step.done{color:var(--ok);border-color:var(--okb);background:var(--oks)}
+.scan-step.cur{color:var(--accsfg);border-color:var(--accb);background:var(--accs)}
+.scan-live-dirs{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.scan-live-row{display:grid;grid-template-columns:minmax(110px,180px) 1fr auto;gap:10px;align-items:center;padding:5px 0;font-size:12.5px}
+.scan-live-row b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scan-live-bar{height:6px;border-radius:99px;background:var(--track);overflow:hidden}
+.scan-live-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--acc),#2dd4bf);transition:width .35s ease}
+.maint-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:650;padding:2px 9px;border-radius:999px;border:1px solid var(--accb);background:var(--accs);color:var(--accsfg)}
+.maint-badge.app{border-color:var(--okb);background:var(--oks);color:var(--okfg)}
+.maint-grid{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.hf-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;border-bottom:1px solid var(--line)}
+.hf-row:last-child{border-bottom:0}
+.hf-row .hf-l{min-width:0;flex:1}
+.hf-row .hf-n{font-weight:600;font-size:13px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hf-row .hf-p{font-size:11.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hf-row .hf-r{display:flex;align-items:center;gap:8px;flex:none}
 .bdet .bdw{margin-top:12px;padding:8px 12px;border-radius:12px;font-size:12.5px;background:var(--warns);color:var(--warn)}
 .bdet .bdl{display:block;margin:12px 0 0;padding:6px 0;background:none;border:0;color:var(--accsfg);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .bdet .det{margin-top:6px}
@@ -11581,7 +11819,21 @@ I18N_RE.push(
  [/^Aplicativo (OK )?(\d+)%(.*)$/,(m,ok,p,r)=>"App "+(ok||"")+p+"%"+(r||"")],
  [/^(\d+) discos? com defeito$/,(m,n)=>n+" faulty disk"+(n==="1"?"":"s")],
  [/^(\d+) discos? em atenção$/,(m,n)=>n+" disk"+(n==="1"?"":"s")+" warning"],
- [/^Atualização v(.+)$/,(m,v)=>"Update v"+v]
+ [/^Atualização v(.+)$/,(m,v)=>"Update v"+v],
+ [/^Apagar cache \((.+)\)$/,(m,a)=>"Clear cache ("+a+")"],
+ [/^Lixo provável: (.+)$/,(m,a)=>"Likely junk: "+a],
+ [/^Arquivos grandes: (.+)$/,(m,a)=>"Large files: "+a],
+ [/^(\d+) de (\d+) registro\(s\)$/,(m,a,b)=>a+" of "+b+" record(s)"],
+ [/^Caches do PC · (.+)$/,(m,a)=>"PC caches · "+a],
+ [/^Temporários do PC · (.+)$/,(m,a)=>"PC temp files · "+a],
+ [/^Caches \+ Temporários · (.+)$/,(m,a)=>"Caches + Temp · "+a],
+ [/^Caches de jogos · (.+)$/,(m,a)=>"Game caches · "+a],
+ [/^Caches de dev · (.+)$/,(m,a)=>"Dev caches · "+a],
+ [/^Downloads incompletos · (.+)$/,(m,a)=>"Incomplete downloads · "+a],
+ [/^Lixeira do PC · (.+)$/,(m,a)=>"PC trash · "+a],
+ [/^Cache da Verificação profunda · (.+)$/,(m,a)=>"Deep Scan cache · "+a],
+ [/^Cache da Integridade do disco · (.+)$/,(m,a)=>"Disk Health cache · "+a],
+ [/^Histórico de limpezas · (.+)$/,(m,a)=>"Cleanup history · "+a]
 );
 I18N_RE_ES.push(
  [/^✨ Marcar o que é seguro · (.+)$/,(m,a)=>"✨ Marcar lo seguro · "+a],
@@ -11594,7 +11846,21 @@ I18N_RE_ES.push(
  [/^Aplicativo (OK )?(\d+)%(.*)$/,(m,ok,p,r)=>"Aplicación "+(ok||"")+p+"%"+(r||"")],
  [/^(\d+) discos? com defeito$/,(m,n)=>n+" disco"+(n==="1"?"":"s")+" con fallo"],
  [/^(\d+) discos? em atenção$/,(m,n)=>n+" disco"+(n==="1"?"":"s")+" en alerta"],
- [/^Atualização v(.+)$/,(m,v)=>"Actualización v"+v]
+ [/^Atualização v(.+)$/,(m,v)=>"Actualización v"+v],
+ [/^Apagar cache \((.+)\)$/,(m,a)=>"Borrar caché ("+a+")"],
+ [/^Lixo provável: (.+)$/,(m,a)=>"Basura probable: "+a],
+ [/^Arquivos grandes: (.+)$/,(m,a)=>"Archivos grandes: "+a],
+ [/^(\d+) de (\d+) registro\(s\)$/,(m,a,b)=>a+" de "+b+" registro(s)"],
+ [/^Caches do PC · (.+)$/,(m,a)=>"Cachés del PC · "+a],
+ [/^Temporários do PC · (.+)$/,(m,a)=>"Temporales del PC · "+a],
+ [/^Caches \+ Temporários · (.+)$/,(m,a)=>"Cachés + Temporales · "+a],
+ [/^Caches de jogos · (.+)$/,(m,a)=>"Cachés de juegos · "+a],
+ [/^Caches de dev · (.+)$/,(m,a)=>"Cachés de desarrollo · "+a],
+ [/^Downloads incompletos · (.+)$/,(m,a)=>"Descargas incompletas · "+a],
+ [/^Lixeira do PC · (.+)$/,(m,a)=>"Papelera del PC · "+a],
+ [/^Cache da Verificação profunda · (.+)$/,(m,a)=>"Caché del Análisis profundo · "+a],
+ [/^Cache da Integridade do disco · (.+)$/,(m,a)=>"Caché de Salud del disco · "+a],
+ [/^Histórico de limpezas · (.+)$/,(m,a)=>"Historial de limpiezas · "+a]
 );
 
 Object.assign(I18N,{
@@ -11649,7 +11915,26 @@ Object.assign(I18N,{
  "Segundo plano e atualizações":"Background & updates","Manter ativo em segundo plano":"Keep running in background",
  "Quando ativado, fechar a janela mantém o ícone do aplicativo na bandeja do sistema (painel) e continua verificando atualizações do repositório a cada 30 minutos.":"When enabled, closing the window keeps the app icon in the system tray (panel) and keeps checking the repository for updates every 30 minutes.",
  "Verificar atualizações agora":"Check for updates now","Verificando...":"Checking...","Você já está na versão mais recente.":"You are already on the latest version.","Não foi possível verificar agora.":"Could not check right now.",
- "Atualizar aplicativo":"Update app","Reiniciar para aplicar":"Restart to apply","Nova versão pronta":"New version ready","Atualizar agora":"Update now","Depois":"Later","Ver no GitHub ↗":"View on GitHub ↗","Entendi":"Got it"
+ "Atualizar aplicativo":"Update app","Reiniciar para aplicar":"Restart to apply","Nova versão pronta":"New version ready","Atualizar agora":"Update now","Depois":"Later","Ver no GitHub ↗":"View on GitHub ↗","Entendi":"Got it",
+ "Histórico":"History","Limpezas e auditoria":"Cleanups & audit","Abrir histórico ›":"Open history ›","Carregando histórico…":"Loading history…","Limpar histórico":"Clear history","Filtrar por categoria ou item…":"Filter by category or item…",
+ "Nenhuma limpeza registrada ainda. Quando você limpar algo na Visão geral ou na Verificação profunda, o histórico aparece aqui.":"No cleanups recorded yet. Once you clean something in Overview or Deep Scan, the history appears here.",
+ "Pastas da Home":"Home folders","Pastas grandes da sua Home":"Largest folders in your Home","Inclui pastas ocultas e personalizadas fora das pastas padrão do sistema. Somente visualização — nada é apagado aqui.":"Includes hidden and custom folders outside the standard system folders. View only — nothing is deleted here.",
+ "Oculta":"Hidden","Fixada":"Pinned","Fixar":"Pin","Desafixar":"Unpin","Abrir ›":"Open ›","Nenhuma pasta encontrada.":"No folders found.",
+ "Maiores pastas encontradas até agora":"Largest folders found so far",
+ "Verificação cancelada — um resultado parcial foi salvo com o que já foi lido.":"Scan cancelled — a partial result was saved from what was already read.","Ver resultado parcial ›":"View partial result ›",
+ "Resultado parcial — a verificação foi cancelada antes de terminar. Inicie uma nova verificação para um mapa completo.":"Partial result — the scan was cancelled before finishing. Start a new scan for a complete map.",
+ "Limpeza rápida do PC":"Quick PC cleanup","Sistema Linux":"Linux system",
+ "Limpa apenas caches e arquivos temporários recriáveis do seu computador (como ":"Cleans only regenerable caches and temporary files on your computer (such as ",
+ ", caches de pacotes, shaders e ferramentas de desenvolvimento). ":" , package caches, shaders, and dev tools). ",
+ "Sempre pede confirmação":"Always asks for confirmation"," e nunca apaga documentos pessoais.":" and never deletes personal documents.",
+ "Caches do PC":"PC caches","Temporários do PC":"PC temp files","Caches + Temporários":"Caches + Temp","Caches de jogos":"Game caches","Caches de dev":"Dev caches","Downloads incompletos":"Incomplete downloads","Lixeira do PC":"PC trash",
+ "Apagar caches do PC?":"Clear PC caches?","Apagar temporários do PC?":"Clear PC temp files?","Apagar caches de jogos?":"Clear game caches?","Apagar caches de desenvolvimento?":"Clear dev caches?","Apagar downloads incompletos?":"Clear incomplete downloads?","Apagar caches e temporários do PC?":"Clear PC caches and temp files?",
+ "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these system categories will be cleaned. No personal documents are deleted.",
+ "Dados e caches do aplicativo":"App data & caches","Só o Linux Clean Space":"Linux Clean Space only",
+ "Arquivos internos salvos em ":"Internal files stored in "," (total de cache: ":" (total cache: ","). Suas configurações e itens protegidos ":"). Your settings and protected items ","nunca":"never"," são apagados aqui.":" are deleted here.",
+ "Cache da Verificação profunda":"Deep Scan cache","Cache da Integridade do disco":"Disk Health cache","Histórico de limpezas":"Cleanup history","Limpar todos os caches do app":"Clear all app caches",
+ "Todos os caches do Linux Clean Space":"All Linux Clean Space caches","Limpar cache do aplicativo":"Clear app cache","Limpando cache do aplicativo…":"Clearing app cache…","Cache do aplicativo limpo":"App cache cleared","Confirmar":"Confirm",
+ "Isto remove apenas arquivos internos salvos em ":"This only removes internal files saved in ",". Suas configurações e itens protegidos permanecem intactos.":". Your settings and protected items remain intact."
 });
 
 Object.assign(I18N_ES,{
@@ -11699,6 +11984,25 @@ Object.assign(I18N_ES,{
  "Limpeza rápida do sistema":"Limpieza rápida del sistema","Remove apenas caches e arquivos temporários recriáveis do sistema, sempre com confirmação antes de apagar.":"Elimina solo cachés y archivos temporales recreables del sistema, siempre pidiendo confirmación antes.",
  "Apagar cache do sistema":"Borrar caché del sistema","Apagar temporários do sistema":"Borrar temporales del sistema","Apagar cache e temporários":"Borrar caché y temporales",
  "Apagar cache do sistema?":"¿Borrar caché del sistema?","Apagar temporários do sistema?":"¿Borrar archivos temporales del sistema?","Apagar cache e temporários do sistema?":"¿Borrar caché y temporales del sistema?",
+ "Histórico":"Historial","Limpezas e auditoria":"Limpiezas y auditoría","Abrir histórico ›":"Abrir historial ›","Carregando histórico…":"Cargando historial…","Limpar histórico":"Limpiar historial","Filtrar por categoria ou item…":"Filtrar por categoría o elemento…",
+ "Nenhuma limpeza registrada ainda. Quando você limpar algo na Visão geral ou na Verificação profunda, o histórico aparece aqui.":"Aún no hay limpiezas registradas. Cuando limpies algo en Resumen o Análisis profundo, el historial aparecerá aquí.",
+ "Pastas da Home":"Carpetas de Home","Pastas grandes da sua Home":"Carpetas grandes de tu Home","Inclui pastas ocultas e personalizadas fora das pastas padrão do sistema. Somente visualização — nada é apagado aqui.":"Incluye carpetas ocultas y personalizadas fuera de las carpetas estándar. Solo lectura — nada se borra aquí.",
+ "Oculta":"Oculta","Fixada":"Fijada","Fixar":"Fijar","Desafixar":"Desfijar","Abrir ›":"Abrir ›","Nenhuma pasta encontrada.":"No se encontraron carpetas.",
+ "Maiores pastas encontradas até agora":"Carpetas más grandes encontradas hasta ahora",
+ "Verificação cancelada — um resultado parcial foi salvo com o que já foi lido.":"Análisis cancelado — se guardó un resultado parcial con lo que ya se leyó.","Ver resultado parcial ›":"Ver resultado parcial ›",
+ "Resultado parcial — a verificação foi cancelada antes de terminar. Inicie uma nova verificação para um mapa completo.":"Resultado parcial — el análisis se canceló antes de terminar. Inicia un nuevo análisis para un mapa completo.",
+ "Limpeza rápida do PC":"Limpieza rápida del PC","Sistema Linux":"Sistema Linux",
+ "Limpa apenas caches e arquivos temporários recriáveis do seu computador (como ":"Limpia solo cachés y archivos temporales recreables de tu equipo (como ",
+ ", caches de pacotes, shaders e ferramentas de desenvolvimento). ":", cachés de paquetes, shaders y herramientas de desarrollo). ",
+ "Sempre pede confirmação":"Siempre pide confirmación"," e nunca apaga documentos pessoais.":" y nunca borra documentos personales.",
+ "Caches do PC":"Cachés del PC","Temporários do PC":"Temporales del PC","Caches + Temporários":"Cachés + Temporales","Caches de jogos":"Cachés de juegos","Caches de dev":"Cachés de desarrollo","Downloads incompletos":"Descargas incompletas","Lixeira do PC":"Papelera del PC",
+ "Apagar caches do PC?":"¿Borrar cachés del PC?","Apagar temporários do PC?":"¿Borrar temporales del PC?","Apagar caches de jogos?":"¿Borrar cachés de juegos?","Apagar caches de desenvolvimento?":"¿Borrar cachés de desarrollo?","Apagar downloads incompletos?":"¿Borrar descargas incompletas?","Apagar caches e temporários do PC?":"¿Borrar cachés y temporales del PC?",
+ "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Solo se limpiarán archivos recreables de estas categorías del sistema. No se borra ningún documento personal.",
+ "Dados e caches do aplicativo":"Datos y cachés de la aplicación","Só o Linux Clean Space":"Solo Linux Clean Space",
+ "Arquivos internos salvos em ":"Archivos internos guardados en "," (total de cache: ":" (total de caché: ","). Suas configurações e itens protegidos ":"). Tu configuración y elementos protegidos ","nunca":"nunca"," são apagados aqui.":" se borran aquí.",
+ "Cache da Verificação profunda":"Caché del Análisis profundo","Cache da Integridade do disco":"Caché de Salud del disco","Histórico de limpezas":"Historial de limpiezas","Limpar todos os caches do app":"Limpiar todas las cachés de la app",
+ "Todos os caches do Linux Clean Space":"Todas las cachés de Linux Clean Space","Limpar cache do aplicativo":"Limpiar caché de la app","Limpando cache do aplicativo…":"Limpiando caché de la app…","Cache do aplicativo limpo":"Caché de la app limpiada","Confirmar":"Confirmar",
+ "Isto remove apenas arquivos internos salvos em ":"Esto solo elimina archivos internos guardados en ",". Suas configurações e itens protegidos permanecem intactos.":". Tu configuración y elementos protegidos permanecen intactos.",
  "Apenas arquivos recriáveis destas categorias serão limpos. Nenhum documento pessoal é apagado.":"Solo se limpiarán archivos recreables de estas categorías. No se borra ningún documento personal.",
  "Limpando...":"Limpiando...","Limpeza concluída":"Limpieza completada","Simulação concluída":"Simulación completada",
  "Segundo plano e atualizações":"Segundo plano y actualizaciones","Manter ativo em segundo plano":"Mantener activo en segundo plano",
@@ -12247,7 +12551,7 @@ try{
 }catch(e){}
 
 /* ---------- barra lateral ---------- */
-const NAV=[["home","Visão geral","home","Espaço e limpeza dos discos"],["apps","Aplicativos instalados","grid","Pacotes, Flatpaks e manuais"],["scan","Verificação profunda","search","Grandes, duplicados e lixo"],["trash","Lixeira","trash","Restaurar ou esvaziar"],["hd","Integridade do disco","pulse","Estado e saúde do disco"]];
+const NAV=[["home","Visão geral","home","Espaço e limpeza dos discos"],["apps","Aplicativos instalados","grid","Pacotes, Flatpaks e manuais"],["scan","Verificação profunda","search","Grandes, duplicados e lixo"],["trash","Lixeira","trash","Restaurar ou esvaziar"],["history","Histórico","clock","Limpezas e auditoria"],["hd","Integridade do disco","pulse","Estado e saúde do disco"]];
 function sideHtml(){
   const hdSt=()=>{const st=S.hd&&S.hd.st;if(!st)return "";
     if(st.state==="running")return "Verificação em andamento";
@@ -12256,6 +12560,7 @@ function sideHtml(){
     return ""};
   const badge=n=>{
     if(n[0]==="apps"&&S.apps)return `<span class="nb">${S.apps.pacman.filter(p=>p.app).length+S.apps.flatpak.filter(f=>f.kind==="app").length+(S.apps.manual||[]).length}</span>`;
+    if(n[0]==="history"&&S.hist&&S.hist.n)return `<span class="nb">${S.hist.n}</span>`;
     const t=n[0]==="hd"?hdSt():"",st=S.hd&&S.hd.st;
     if(t)return `<span class="okd${st.bad>0?" e":st.slow>0?" w":""}" title="${esc(t)}"></span>`;
     return "";
@@ -12278,7 +12583,7 @@ function sideHtml(){
   const phBtn=`<button class="nav${S.view==="phone"?" on":""}" data-a="view" data-v="phone" title="Celular (Android via ADB)" aria-label="Celular"${S.view==="phone"?' aria-current="page"':""}>${svg("phone")}<span class="nt">Celular<small>${phReady?"Conectado via ADB":"USB ou Wi-Fi (ADB)"}</small></span>${phBadge}</button>`;
   const essMiss=S.deps&&Array.isArray(S.deps.itens)&&S.deps.itens.some(i=>!i.opcional&&!i.ok);
   const setBtn=`<button class="nav${S.view==="settings"?" on":""}" data-a="view" data-v="settings" title="Configurações" aria-label="Configurações"${S.view==="settings"?' aria-current="page"':""}>${svg("gear")}<span class="nt">Configurações</span>${essMiss?`<span class="okd w" title="Falta item essencial em Deixar tudo funcionando"></span>`:""}</button>`;
-  return `<div class="brandrow"><div class="brand"><img src="/logo.svg" alt="" width="30" height="30"><span>Linux Clean Space</span></div>${toggle}</div>${updBtn}${qkBtn}<div class="nsec">Espaço</div>${b(NAV[0])}${b(NAV[1])}<div class="nsec">Análise</div>${b(NAV[2])}${b(NAV[3])}${b(NAV[4])}<div class="nsec">Dispositivos</div>${phBtn}<div class="grow"></div>${updCheckBtn}${ghBtn}${setBtn}`;
+  return `<div class="brandrow"><div class="brand"><img src="/logo.svg" alt="" width="30" height="30"><span>Linux Clean Space</span></div>${toggle}</div>${updBtn}${qkBtn}<div class="nsec">Espaço</div>${b(NAV[0])}${b(NAV[1])}<div class="nsec">Análise</div>${b(NAV[2])}${b(NAV[3])}${b(NAV[4])}${b(NAV[5])}<div class="nsec">Dispositivos</div>${phBtn}<div class="grow"></div>${updCheckBtn}${ghBtn}${setBtn}`;
 }
 function applySide(){document.documentElement.dataset.side=S.sideMini?"mini":"full"}
 function toggleSide(){S.sideMini=!S.sideMini;try{localStorage.setItem("lcs-side-mini",S.sideMini?"1":"0")}catch(e){}applySide();syncSide();announce(S.sideMini?"Menu recolhido, só ícones":"Menu completo")}
@@ -12324,7 +12629,7 @@ function renderHome(){if(!S.cleaning)paperCleanup();
       ?`<div class="home-cta"><span class="home-cta-txt"><b>${fmt(topSelSz)}</b> selecionados para limpeza</span><button type="button" class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div>`
       :(safeSz>0?`<div class="home-cta"><span class="home-cta-txt">Dá para liberar <b>${fmt(safeSz)}</b> com segurança</span></div>`:"");
     const activeSeg=seg&&S.segOpen?seg.find(s=>s.k===S.segOpen):null;
-    const segAct=activeSeg?(activeSeg.k==="apps"?`<button type="button" class="btn sm" data-a="view" data-v="apps">Abrir Aplicativos</button>`:activeSeg.k==="flatpak"?`<button type="button" class="btn sm" data-a="segflatpak">Abrir Flatpak</button>`:activeSeg.k==="other"||activeSeg.k==="folders"?`<button type="button" class="btn sm" data-a="view" data-v="scan">Abrir Verificação profunda</button>`:""):"";
+    const segAct=activeSeg?(activeSeg.k==="apps"?`<button type="button" class="btn sm" data-a="view" data-v="apps">Abrir Aplicativos</button>`:activeSeg.k==="flatpak"?`<button type="button" class="btn sm" data-a="segflatpak">Abrir Flatpak</button>`:activeSeg.k==="other"||activeSeg.k==="folders"?`<div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm btn-ic" data-a="openhomefolders">${svg("folder")}<span>Pastas da Home</span></button><button type="button" class="btn sm" data-a="view" data-v="scan">Abrir Verificação profunda</button></div>`:""):"";
     h+=`<div class="card disk">
       <div class="card-head mb">
         <div>
@@ -12387,7 +12692,7 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   else{
     head=sk.length?`<div class="hx"><div class="hl">Você vai liberar</div><div class="hn" id="cnt">${fmt(S.shownEst||0)}</div><div class="tank" role="img" aria-label="${pcT}% do que dá para limpar está marcado"><i style="width:${pcT}%"></i></div><div class="bs">${sk.length===1?"1 item marcado":sk.length+" itens marcados"} de ${fmt(totB)} liberáveis${fotos(sEst)?" · "+fotos(sEst):""} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</div></div>`:`<div class="bt">O que você quer limpar?</div><div class="bs">Clique num cartão para marcar para limpeza ou em <b>Ver dentro ›</b> para conferir os itens antes.</div>`;
     if(sk.length)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="bundo" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar tudo</button>${szTabs}</div>${S.vlist?"":leg}</div>`+mkc;
-    else if(safeSz)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="bsafe" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>Marcar o que é seguro · ${fmt(safeSz)}</button>${szTabs}</div>${S.vlist?"":leg}</div>`;
+    else if(safeSz)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="bsafe btn-ic" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>${svg("shield")}<span>Marcar o que é seguro · ${fmt(safeSz)}</span></button>${szTabs}</div>${S.vlist?"":leg}</div>`;
     else if(!S.vlist)cta=`<div class="clean-bar">${szTabs}${leg}</div>`;
   }
   let mosaicHtml="";
@@ -12410,8 +12715,10 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     return `<div class="bdet card b-${cl}"><div class="bdh"><span class="bdo">${svg(c.icon)}</span><div class="bdm"><div class="be">${sel?"Marcado para limpar":"Ainda não marcado"}${stt?" · ":""}${stt}</div><div class="bdt">${esc(fn(c))}<span class="bsz">${part?fmt(selSize(c.key))+" de "+fmt(sz):fmt(sz)}</span></div><div class="bdd">${esc(FRD[c.key]||c.desc||"")}</div></div></div>${k==="confira"?`<div class="bdw">Cuidado: isto pode afetar algo que você usa. Confira os itens antes.</div>`:""}${c.root?`<div class="bdw">Vai pedir a sua senha.</div>`:""}${c.lixeira?`<div class="bdw">Vai para a lixeira: dá para restaurar depois na aba Lixeira.</div>`:`<div class="bdw">Apaga de vez, sem volta: não dá para restaurar.</div>`}<div class="bda"><button type="button" class="btn${sel?" pri":""} bdb" data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}>${bt}</button><button type="button" class="bdl" data-a="details" data-v="${esc(c.key)}" aria-expanded="${op}">${op?(c.sub?"Fechar a lista de apps ▴":"Fechar os itens ▴"):(c.sub?"Ver os apps ▾":"Ver os itens ▾")}</button></div>${op&&c.sub?`<div class="bdh2">Marque só os apps que quiser limpar:</div>`:""}${rows}</div>`};
   const sheet=fc?`<div class="sheetbg" data-a="closefocus"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(fn(fc[0]))}"><div class="sgrip"></div><button type="button" class="sx" data-a="closefocus" aria-label="Fechar">✕</button>${dtl(fc)}</div>`:"";
   const protN=protectedCount();
-  const protBtn=`<button type="button" class="btn sm" data-a="openprot" title="Ver e remover pastas, caches e aplicativos protegidos">Protegidos${protN?` (${protN})`:""}</button>`;
-  const sw=lst?`<div class="vsw-wrap">${protBtn}<button type="button" class="btn sm" data-a="refreshhome" ${S.cleaning?"disabled":""} title="Recalcular discos, caches e pastas agora">Atualizar</button><span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:`<div class="vsw-wrap">${protBtn}<button type="button" class="btn sm" data-a="refreshhome" ${S.cleaning?"disabled":""} title="Recalcular discos, caches e pastas agora">Atualizar</button></div>`;
+  const protBtn=`<button type="button" class="btn sm btn-ic" data-a="openprot" title="Ver e remover pastas, caches e aplicativos protegidos">${svg("shield")}<span>Protegidos${protN?` (${protN})`:""}</span></button>`;
+  const hfBtn=`<button type="button" class="btn sm btn-ic" data-a="openhomefolders" title="Ver maiores pastas da sua pasta pessoal (incluindo ocultas como .minecraft, .gemini, Jogos)">${svg("folder")}<span>Pastas da Home</span></button>`;
+  const refBtn=`<button type="button" class="btn sm btn-ic" data-a="refreshhome" ${S.cleaning?"disabled":""} title="Recalcular discos, caches e pastas agora">${svg("refresh")}<span>Atualizar</span></button>`;
+  const sw=lst?`<div class="vsw-wrap">${protBtn}${hfBtn}${refBtn}<span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:`<div class="vsw-wrap">${protBtn}${hfBtn}${refBtn}</div>`;
   const bubH=(CD.length||bubs.length)?`<div class="bub card"><div class="clean-head"><div class="bh">${head}</div>${sw}</div>${cta}${S.vlist?"":(bubs.length?mosaicHtml:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
   const lstH="";
   h+=bgRecsHtml()+bubH+trashHint()+histHtml()+lstH;
@@ -12923,12 +13230,35 @@ function scanScopePretty(e){
   const base=(e.raiz||e.label||"").split("/").filter(Boolean).pop()||e.label;
   return {title:base.toUpperCase(),sub:e.raiz||e.label,ic:"disk"};
 }
+function truncPath(p,maxLen){
+  const s=String(p||""),lim=maxLen||76;
+  if(s.length<=lim)return s;
+  const keep=Math.floor((lim-3)/2);
+  return s.slice(0,keep)+"…"+s.slice(s.length-keep);
+}
+function scanLiveDirsHtml(dirs){
+  const L=dirs||[];
+  if(!L.length)return "";
+  const mx=Math.max(1,...L.map(x=>x.size||0));
+  return `<div class="mut small fw600 mb6">Maiores pastas encontradas até agora</div>`+L.map(x=>{
+    const pct=Math.max(4,Math.round((x.size||0)/mx*100));
+    return `<div class="scan-live-row"><b title="${esc(x.name)}">${esc(x.name)}</b><span class="scan-live-bar"><i style="width:${pct}%"></i></span><span class="mut small">${fmt(x.size||0)}</span></div>`;
+  }).join("");
+}
+function scanStepperHtml(sc){
+  const fases=sc.fases||[];
+  if(!fases.length)return "";
+  const fi=sc.fase_i||0;
+  return fases.map((f,i)=>`<span class="scan-step${i<fi?" done":i===fi?" cur":""}">${i<fi?"✓ ":""}${i+1}. ${esc(f)}</span>`).join("");
+}
 function scanIdle(sc){
   const es=sc.escopos||[];if(es.length&&!es.find(e=>e.key===S.scope))S.scope=es[0].key;
   const hist=(sc.hist||{})[S.scope];
   const exclN=(S.cfg&&S.cfg.exclusoes||[]).length;
-  let h=`<div class="card"><div class="card-head sm"><div><div class="page-title">Verificação profunda</div><div class="page-sub">Escolha um local para mapear o que mais ocupa espaço. <b>Nada é apagado automaticamente</b> — você revisa tudo antes.</div></div>${hist?`<button class="btn" data-a="scanshow">Ver último resultado ›</button>`:""}</div>`;
-  if(sc.state==="cancelled")h+=`<div class="banner bad mt12">Verificação cancelada.</div>`;
+  const cacheB=sc.cache_bytes||0;
+  const clearBtn=(hist||cacheB>0)?`<button type="button" class="btn danger sm btn-ic" data-a="scanclearcache" title="Apagar resultados e caches salvos da Verificação profunda">${svg("trash")}<span>Apagar cache${cacheB>0?" ("+fmt(cacheB)+")":""}</span></button>`:"";
+  let h=`<div class="card"><div class="card-head sm"><div><div class="page-title">Verificação profunda</div><div class="page-sub">Escolha um local para mapear o que mais ocupa espaço. <b>Nada é apagado automaticamente</b> — você revisa tudo antes.</div></div><div class="row" style="gap:8px;flex-wrap:wrap">${hist?`<button class="btn" data-a="scanshow">Ver último resultado ›</button>`:""}${clearBtn}</div></div>`;
+  if(sc.state==="cancelled")h+=`<div class="banner ${sc.partial?"warn":"bad"} mt12" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>${sc.partial?"Verificação cancelada — um resultado parcial foi salvo com o que já foi lido.":"Verificação cancelada."}</span>${sc.partial?`<button type="button" class="btn sm pri" data-a="scanshow">Ver resultado parcial ›</button>`:""}</div>`;
   if(sc.state==="error")h+=`<div class="banner bad mt12">A verificação falhou: ${esc(sc.erro)}</div>`;
   if(S.scanErr)h+=`<div class="banner bad mt12">${esc(S.scanErr)}</div>`;
   h+=`<div class="mut small mt14 fw600">1. Escolha onde verificar</div><div class="scan-scopes">${es.map(e=>{const pr=scanScopePretty(e),eh=(sc.hist||{})[e.key];return `<button type="button" class="scan-scope${e.key===S.scope?" on":""}" data-a="scope" data-v="${esc(e.key)}">${svg(pr.ic)}<span><b>${esc(pr.title)}</b><small>${esc(pr.sub)}${eh?" · "+ago(eh.date):""}</small></span></button>`}).join("")}</div>`;
@@ -12936,19 +13266,23 @@ function scanIdle(sc){
   if(hist)h+=`<div class="tip">Última verificação: <b>${ago(hist.date)}</b> · ${num(hist.files)} arquivos analisados em ${fmtDur(hist.seconds)}. Estimativa agora: <b>~${fmtDur(hist.seconds)}</b>${S.dup?" + duplicados":""}.</div>`;
   else h+=`<div class="tip">Primeira verificação deste local — a estimativa de tempo ficará mais precisa nas próximas vezes.</div>`;
   if(S.scope==="disk:/")h+=`<div class="mut small mt8">Como usuário comum, pastas restritas do sistema são puladas automaticamente.</div>`;
-  h+=`<div class="row between mt16" style="gap:10px;flex-wrap:wrap"><div class="toolbar" style="margin:0"><button class="btn pri" data-a="scanstart">Iniciar verificação</button>${hist?`<button class="btn" data-a="scanshow">Abrir último resultado</button>`:""}</div><span class="mut small">${exclN?`${exclN} pasta(s) ignorada(s) · `:"Nenhuma pasta ignorada · "}<button type="button" class="link" data-a="view" data-v="settings">Configurar exclusões ›</button></span></div></div>`;
+  h+=`<div class="row between mt16" style="gap:10px;flex-wrap:wrap"><div class="toolbar" style="margin:0"><button class="btn pri btn-ic" data-a="scanstart">${svg("search")}<span>Iniciar verificação</span></button>${hist?`<button class="btn" data-a="scanshow">Abrir último resultado</button>`:""}</div><span class="mut small">${exclN?`${exclN} pasta(s) ignorada(s) · `:"Nenhuma pasta ignorada · "}<button type="button" class="link" data-a="view" data-v="settings">Configurar exclusões ›</button></span></div></div>`;
   h+=`<div class="card"><div class="card-title" style="font-size:14px">O que esta verificação encontra</div><div class="scan-what"><div><b>Maiores pastas</b>Mostra quais pastas ocupam mais espaço para você navegar dentro delas.</div><div><b>Arquivos antigos e grandes</b>Destaca arquivos pesados parados há meses sem uso.</div><div><b>Cópias duplicadas</b>Acha arquivos idênticos e mantém sempre pelo menos 1 cópia segura.</div><div><b>Lixo provável</b>Downloads incompletos, sobras de apps Flatpak e temporários esquecidos.</div></div></div>`;
   return h;
 }
 function scanRunning(sc){
   const pct=sc.frac==null?null:Math.round(sc.frac*100);
-  const hasEta=sc.eta!=null&&sc.frac!=null;
+  const hasEta=sc.eta!=null;
   const fases=sc.fases||[];
+  const liveBadges=`<div class="row mt10" style="gap:8px;flex-wrap:wrap" id="scan-live-badges">${sc.live_lixo?`<span class="badge warnb">Lixo provável: ${num(sc.live_lixo)}</span>`:""}${sc.live_big?`<span class="badge">Arquivos grandes: ${num(sc.live_big)}</span>`:""}</div>`;
   let h=`<div class="card" data-scan-live="1"><div class="card-head sm"><div><div class="page-title">Verificando ${esc(sc.label||"")}</div><div class="card-sub" id="scan-phase">Etapa ${(sc.fase_i||0)+1} de ${Math.max(1,fases.length)} · ${esc(sc.fase_nome||"")}${sc.sub?" ("+esc(sc.sub)+")":""}</div></div><button class="btn" data-a="scancancel">Cancelar</button></div>`;
+  h+=`<div class="scan-stepper" id="scan-stepper">${scanStepperHtml(sc)}</div>`;
   h+=`<div class="bar big mt10" id="scan-bar">${pct==null?`<div class="ind"></div>`:`<div class="seg" style="width:${pct}%;background:var(--acc)"></div>`}</div>`;
   h+=`<div class="row2"><span id="scan-pct">${pct==null?"Analisando em passagem única…":pct+"%"}</span><span id="scan-eta">${hasEta?"Restam ~"+fmtDur(sc.eta):(pct==null?"Estimando tempo…":"Calculando tempo restante…")}</span></div>`;
   h+=`<div class="stats mt14"><div class="stat"><div class="k">Decorrido</div><div class="v" id="scan-elapsed">${clock(sc.total_t||0)}</div></div><div class="stat"><div class="k">Restante</div><div class="v" id="scan-remaining">${hasEta?"~ "+fmtDur(sc.eta):"—"}</div></div><div class="stat"><div class="k">Arquivos</div><div class="v" id="scan-files">${num(sc.files)}</div></div><div class="stat"><div class="k">Dados lidos</div><div class="v" id="scan-bytes">${fmt(sc.bytes||0)}</div></div><div class="stat"><div class="k">Velocidade</div><div class="v" id="scan-speed">${sc.vel?num(sc.vel)+" arq/s":"—"}</div></div></div>`;
-  h+=`<div class="cur" id="scan-cur" title="${esc(sc.cur||"")}">${esc(sc.cur||"")}</div></div>`;
+  h+=liveBadges;
+  h+=`<div class="cur" id="scan-cur" title="${esc(sc.cur||"")}">${esc(truncPath(sc.cur||""))}</div>`;
+  h+=`<div class="scan-live-dirs" id="scan-live-dirs"${(sc.top_dirs||[]).length?"":` style="display:none"`}>${scanLiveDirsHtml(sc.top_dirs)}</div></div>`;
   if(sc.erros)h+=`<div class="tip">${sc.erros} pasta(s) sem permissão de leitura foram ignoradas.</div>`;
   return h;
 }
@@ -12972,7 +13306,8 @@ function scanResult(){
     :`${esc(R.label)} tem <b>${fmt(R.bytes)}</b>. Nenhum arquivo óbvio para liberar agora.`;
   const sub=av?`<div class="card-sub mt6">${num(R.arquivos)} arquivos em ${num(R.pastas)} pastas · ${fmtDur(R.seg)} · ${ago(R.quando)}${R.erros?` · ${R.erros} pasta(s) sem permissão`:""}</div>`:"";
   const freeBox=LIV>0?`<div class="scan-hero-free"><span>Espaço livre</span><b>${fmt(LIV)}</b></div>`:"";
-  let h=`<div class="card"><div class="scan-hero"><div class="scan-hero-main"><div class="scan-hero-lead">${resumo}</div>${sub}</div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${freeBox}${modoSw()}<button class="btn" data-a="scannew">Nova verificação</button></div></div></div>`;
+  let h=`<div class="card"><div class="scan-hero"><div class="scan-hero-main"><div class="scan-hero-lead">${resumo}</div>${sub}</div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${freeBox}${modoSw()}<button class="btn" data-a="scannew">Nova verificação</button><button type="button" class="btn danger sm btn-ic" data-a="scanclearcache" title="Apagar resultados e caches salvos da Verificação profunda">${svg("trash")}<span>Apagar cache</span></button></div></div></div>`;
+  if(R.parcial)h+=`<div class="banner warn">Resultado parcial — a verificação foi cancelada antes de terminar. Inicie uma nova verificação para um mapa completo.</div>`;
   if(R.lixo===undefined)h+=`<div class="tip">Esta verificação é antiga e não incluiu busca por lixo. Inicie uma nova verificação para obter esses resultados.</div>`;
   if(tab==="home"){
     const showT=av||S.showTipos;
@@ -13171,13 +13506,15 @@ function dupsView(){
 let scanTimer=null;
 function updateScanLive(sc){
   const pct=sc.frac==null?null:Math.round(sc.frac*100);
-  const eta=sc.eta!=null&&sc.frac!=null;
+  const eta=sc.eta!=null;
   const set=(id,value)=>{const e=document.getElementById(id);if(e)e.textContent=String(value)};
   const bar=document.getElementById("scan-bar");
   if(bar){
     const html=pct==null?'<div class="ind"></div>':`<div class="seg" style="width:${pct}%;background:var(--acc)"></div>`;
     if(bar.innerHTML!==html)bar.innerHTML=html;
   }
+  const stp=document.getElementById("scan-stepper");
+  if(stp)stp.innerHTML=scanStepperHtml(sc);
   set("scan-phase",`Etapa ${(sc.fase_i||0)+1} de ${Math.max(1,(sc.fases||[]).length)} · ${sc.fase_nome||""}${sc.sub?" ("+sc.sub+")":""}`);
   set("scan-pct",pct==null?"Analisando em passagem única…":pct+"%");
   set("scan-eta",eta?"Restam ~"+fmtDur(sc.eta):(pct==null?"Estimando tempo…":"Calculando tempo restante…"));
@@ -13186,8 +13523,16 @@ function updateScanLive(sc){
   set("scan-files",num(sc.files||0));
   set("scan-bytes",fmt(sc.bytes||0));
   set("scan-speed",sc.vel?num(sc.vel)+" arq/s":"—");
+  const badges=document.getElementById("scan-live-badges");
+  if(badges)badges.innerHTML=`${sc.live_lixo?`<span class="badge warnb">Lixo provável: ${num(sc.live_lixo)}</span>`:""}${sc.live_big?`<span class="badge">Arquivos grandes: ${num(sc.live_big)}</span>`:""}`;
   const cur=document.getElementById("scan-cur");
-  if(cur){cur.textContent=sc.cur||"";cur.title=sc.cur||""}
+  if(cur){cur.textContent=truncPath(sc.cur||"");cur.title=sc.cur||""}
+  const dirs=document.getElementById("scan-live-dirs");
+  if(dirs){
+    const L=sc.top_dirs||[];
+    dirs.style.display=L.length?"":"none";
+    if(L.length)dirs.innerHTML=scanLiveDirsHtml(L);
+  }
 }
 async function scanPoll(){
   clearTimeout(scanTimer);let st;try{st=await api("/api/scan/status")}catch(e){return}
@@ -13631,7 +13976,7 @@ function dupSelect(keepOldest){
 
 function sistemaHtml(){
   const si=S.sistema,dp=S.deps;
-  const logoFallback=`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true"><path d="M38 14a16 16 0 1 0 0 20"/><path d="M31 24h9" stroke-width="4"/></svg>`;
+  const logoFallback=`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9" width="34" height="24" rx="4"/><path d="M18 39h12M24 33v6"/></svg>`;
   if(!si)return `<div class="syscard"><div class="syslogo">${logoFallback}</div><div class="sysmeta"><div class="t">Sistema</div><div class="d">Verificando o sistema e a integridade…</div></div></div>`;
   const itens=(dp&&dp.itens)||[],okN=itens.filter(i=>i.ok).length,tot=itens.length;
   const ess=itens.filter(i=>!i.opcional),essOk=ess.filter(i=>i.ok).length;
@@ -13675,6 +14020,8 @@ const SET_TAB_OF={
   "Dados":"Geral",
   "Proteções pessoais":"Proteções",
   "Deixar tudo funcionando":"Deixar tudo funcionando",
+  "Limpeza rápida do PC":"Manutenção & Sobre",
+  "Dados e caches do aplicativo":"Manutenção & Sobre",
   "Desinstalar":"Manutenção & Sobre",
   "Sobre":"Manutenção & Sobre"
 };
@@ -13734,7 +14081,7 @@ function renderSettings(){syncSide();
       <label class="row" style="gap:8px;font-size:13px"><span>Frequência</span><select class="sel" id="bgintcfg">${[[1,"A cada 1 hora"],[6,"A cada 6 horas"],[12,"A cada 12 horas"],[24,"1 vez por dia"]].map(x=>`<option value="${x[0]}"${x[0]===bgInt?" selected":""}>${x[1]}</option>`).join("")}</select></label>
     </div>
   </div>`:"";
-  h+=`<h3>Segundo plano, análises e atualizações</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("sino")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Manter ativo em segundo plano</span></span><span style="display:inline-flex;align-items:center;gap:10px"><span class="small ${bgOn?"ok":"mut"}" style="font-weight:600">${bgOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgOn?" on":""}" data-a="togglebg" role="switch" aria-checked="${bgOn}" aria-label="Manter ativo em segundo plano"><i></i></button></span></div><div class="desc" style="margin-top:6px">Interruptor principal: mantém o ícone na bandeja do sistema, checa atualizações a cada 30 min e habilita análises leves com recomendações.</div>${bgSub}<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn" data-a="bgscannow">Analisar agora</button><button type="button" class="btn" data-a="updchecknow">Verificar atualizações agora</button>${S.bgMsg?`<span class="mut small" role="status">${esc(S.bgMsg)}</span>`:""}${S.updStatus?`<span class="mut small" role="status">${esc(S.updStatus)}</span>`:""}</div></div>`;
+  h+=`<h3>Segundo plano, análises e atualizações</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("sino")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Manter ativo em segundo plano</span></span><span style="display:inline-flex;align-items:center;gap:10px"><span class="small ${bgOn?"ok":"mut"}" style="font-weight:600">${bgOn?"Ativado":"Desativado"}</span><button type="button" class="sw${bgOn?" on":""}" data-a="togglebg" role="switch" aria-checked="${bgOn}" aria-label="Manter ativo em segundo plano"><i></i></button></span></div><div class="desc" style="margin-top:6px">Interruptor principal: mantém o ícone na bandeja do sistema, checa atualizações a cada 30 min e habilita análises leves com recomendações.</div>${bgSub}<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn btn-ic" data-a="bgscannow">${svg("search")}<span>Analisar agora</span></button><button type="button" class="btn btn-ic" data-a="updchecknow">${svg("refresh")}<span>Verificar atualizações agora</span></button>${S.bgMsg?`<span class="mut small" role="status">${esc(S.bgMsg)}</span>`:""}${S.updStatus?`<span class="mut small" role="status">${esc(S.updStatus)}</span>`:""}</div></div>`;
   h+=`<h3>Aplicativos</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("relogio")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Considerar aplicativo sem uso após</span></span><select class="sel" id="dayscfg">${DIAS.map(n=>`<option value="${n}"${n===S.cfg.dias_sem_uso?" selected":""}>${n} dia${n>1?"s":""}</option>`).join("")}</select></div><div class="desc" style="margin-top:6px">Define o filtro “Não usado há N dias” na aba Aplicativos.</div><div class="tip" style="margin-top:10px">O último uso é estimado a partir de processos em execução, atalhos, histórico do terminal e arquivos na pasta pessoal. Dependências herdam o uso dos aplicativos que precisam delas.</div></div>`;
   const _protList=(S.cfg.protegidos_extra||[]).map(x=>x.trim()).filter(Boolean);
   const _exclList=(S.cfg.exclusoes||[]).map(x=>x.trim()).filter(Boolean);
@@ -13742,11 +14089,18 @@ function renderSettings(){syncSide();
   const _pkgChips=S.cfgShowPkg?`<div class="chips tight mt8">${(_pr.packages||[]).length?_pr.packages.map(p=>`<button type="button" class="chip${_protList.includes(p)?" on":""}" data-a="togglepresetpkg" data-v="${esc(p)}">${esc(p)}</button>`).join(""):`<span class="mut small">Carregando opções...</span>`}</div>`:"";
   const _dirChips=S.cfgShowDir?`<div class="chips tight mt8">${(_pr.folders||[]).length?_pr.folders.map(f=>`<button type="button" class="chip${_exclList.includes(f)?" on":""}" data-a="togglepresetdir" data-v="${esc(f)}">${esc(f)}</button>`).join(""):`<span class="mut small">Carregando opções...</span>`}</div>`:"";
   const _protN=protectedCount();
-  h+=`<h3>Proteções pessoais</h3><div class="card"><div class="row between" style="gap:8px;flex-wrap:wrap;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)"><div><div class="nm" style="font-size:14.5px;font-weight:600">Itens protegidos (${_protN})</div><div class="desc">Veja tudo o que você marcou como protegido (caches, pastas, aplicativos e pacotes) e remova a proteção quando quiser.</div></div><button type="button" class="btn sm pri" data-a="openprot">Ver protegidos${_protN?` (${_protN})`:""}</button></div><div class="row between" style="gap:8px;flex-wrap:wrap"><label class="nm" for="protcfg" style="font-size:14.5px;font-weight:600">Pacotes protegidos (um por linha ou separados por vírgula)</label><button type="button" class="btn sm" data-a="cfgpresetpkg" aria-expanded="${!!S.cfgShowPkg}">${S.cfgShowPkg?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_pkgChips}<textarea id="protcfg" rows="3" placeholder="ex: neovim, docker, postgresql" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_protList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Pacotes listados aqui não podem ser removidos nem como dependência de outro pacote.</div><div class="row between" style="gap:8px;flex-wrap:wrap;margin-top:14px"><label class="nm" for="exclcfg" style="font-size:14.5px;font-weight:600">Pastas ignoradas na verificação profunda (uma por linha)</label><button type="button" class="btn sm" data-a="cfgpresetdir" aria-expanded="${!!S.cfgShowDir}">${S.cfgShowDir?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_dirChips}<textarea id="exclcfg" rows="3" placeholder="ex: ~/Work&#10;~/Projetos" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_exclList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Essas pastas não entram na varredura nem nas sugestões de limpeza. Caminhos relativos ou de sistema são ignorados.</div></div>`;
+  h+=`<h3>Proteções pessoais</h3><div class="card"><div class="row between" style="gap:8px;flex-wrap:wrap;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)"><div><div class="nm" style="font-size:14.5px;font-weight:600">Itens protegidos (${_protN})</div><div class="desc">Veja tudo o que você marcou como protegido (caches, pastas, aplicativos e pacotes) e remova a proteção quando quiser.</div></div><button type="button" class="btn sm pri btn-ic" data-a="openprot">${svg("shield")}<span>Ver protegidos${_protN?` (${_protN})`:""}</span></button></div><div class="row between" style="gap:8px;flex-wrap:wrap"><label class="nm" for="protcfg" style="font-size:14.5px;font-weight:600">Pacotes protegidos (um por linha ou separados por vírgula)</label><button type="button" class="btn sm" data-a="cfgpresetpkg" aria-expanded="${!!S.cfgShowPkg}">${S.cfgShowPkg?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_pkgChips}<textarea id="protcfg" rows="3" placeholder="ex: neovim, docker, postgresql" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_protList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Pacotes listados aqui não podem ser removidos nem como dependência de outro pacote.</div><div class="row between" style="gap:8px;flex-wrap:wrap;margin-top:14px"><label class="nm" for="exclcfg" style="font-size:14.5px;font-weight:600">Pastas ignoradas na verificação profunda (uma por linha)</label><button type="button" class="btn sm" data-a="cfgpresetdir" aria-expanded="${!!S.cfgShowDir}">${S.cfgShowDir?"Ocultar opções prontas ▴":"Opções prontas ▾"}</button></div>${_dirChips}<textarea id="exclcfg" rows="3" placeholder="ex: ~/Work&#10;~/Projetos" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card2);color:var(--fg);font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace">${esc(_exclList.join("\n"))}</textarea><div class="desc" style="margin-top:6px">Essas pastas não entram na varredura nem nas sugestões de limpeza. Caminhos relativos ou de sistema são ignorados.</div></div>`;
   h+=depsSettingsHtml();
   h+=`<h3>Dados</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("arquivo")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Configurações e históricos</span></span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="opendata">Abrir pasta</button><button class="btn" data-a="showwelcome">Guia de boas-vindas</button><button class="btn" data-a="cfgreset" title="Limpar proteções e pastas ignoradas e voltar aos valores padrão">Voltar ao padrão</button></div></div><div class="desc" style="margin-top:6px">Armazenados em <code>~/.local/share/linux-clean-space</code> (somente seu usuário). Remover essa pasta restaura o padrão.</div>${S.cfgMsg?`<div class="sn-res" role="status" style="margin-top:8px">${esc(S.cfgMsg)}</div>`:""}</div>`;
   h+=`<div class="savebar" id="savebar" hidden><button class="btn pri" id="savecfgbtn" data-a="savecfg" disabled>Salvar configurações</button><button class="btn" data-a="cfgundo">Desfazer</button><span class="mut small" id="cfgstate" role="status">Alterações não salvas</span></div>`;
-  h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic danger">${setSymbol("saida")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar Linux Clean Space</span></span><button class="btn danger" data-a="selfuninstall">Desinstalar…</button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div><div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><div class="nm" style="font-size:13.5px;font-weight:600;margin-bottom:6px">Limpeza rápida do sistema</div><div class="desc" style="margin-bottom:10px">Remove apenas caches e arquivos temporários recriáveis do sistema, sempre com confirmação antes de apagar.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="sysquickclean" data-v="cache">Apagar cache do sistema</button><button class="btn" data-a="sysquickclean" data-v="temp">Apagar temporários do sistema</button><button class="btn pri" data-a="sysquickclean" data-v="both">Apagar cache e temporários</button></div></div></div>`;
+  if(S.appCache===undefined){S.appCache=null;loadAppCache()}
+  const ac=S.appCache||{};
+  const szOf=mode=>{const cs=sysQuickCats(mode);if(!cs.length)return 0;return cs.reduce((a,c)=>a+(S.sizes[c.key]||0),0)};
+  const trSz=(S.trash&&S.trash.total)||0;
+  const qBtn=(mode,label,cls)=>`<button type="button" class="btn ${cls||""} btn-ic" data-a="sysquickclean" data-v="${mode}">${svg("trash")}<span>${label}${szOf(mode)>0?" · "+fmt(szOf(mode)):""}</span></button>`;
+  h+=`<h3>Limpeza rápida do PC</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("grade")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Limpeza rápida do PC</span></span><span class="maint-badge">Sistema Linux</span></div><div class="desc" style="margin-top:6px">Limpa apenas caches e arquivos temporários recriáveis do seu computador (como <code>/tmp</code>, caches de pacotes, shaders e ferramentas de desenvolvimento). <b>Sempre pede confirmação</b> e nunca apaga documentos pessoais.</div><div class="maint-grid">${qBtn("cache","Caches do PC")}${qBtn("temp","Temporários do PC")}${qBtn("both","Caches + Temporários","pri")}${qBtn("games","Caches de jogos")}${qBtn("dev","Caches de dev")}${qBtn("incompletos","Downloads incompletos")}<button type="button" class="btn btn-ic" data-a="view" data-v="trash">${svg("trash")}<span>Lixeira do PC${trSz>0?" · "+fmt(trSz):""}</span></button></div></div>`;
+  h+=`<h3>Dados e caches do aplicativo</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic">${setSymbol("arquivo")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Dados e caches do aplicativo</span></span><span class="maint-badge app">Só o Linux Clean Space</span></div><div class="desc" style="margin-top:6px">Arquivos internos salvos em <code>~/.local/share/linux-clean-space</code> (total de cache: <b>${ac.total!=null?fmt(ac.total):"…"}</b>). Suas configurações e itens protegidos <b>nunca</b> são apagados aqui.</div><div class="maint-grid"><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="scan">${svg("trash")}<span>Cache da Verificação profunda${ac.scan_bytes>0?" · "+fmt(ac.scan_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="hd">${svg("trash")}<span>Cache da Integridade do disco${ac.hd_bytes>0?" · "+fmt(ac.hd_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="history">${svg("trash")}<span>Histórico de limpezas${ac.history_bytes>0?" · "+fmt(ac.history_bytes):""}</span></button><button type="button" class="btn danger btn-ic" data-a="appcacheclear" data-v="all">${svg("trash")}<span>Limpar todos os caches do app</span></button></div></div>`;
+  h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic danger">${setSymbol("saida")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar Linux Clean Space</span></span><button class="btn danger btn-ic" data-a="selfuninstall">${svg("trash")}<span>Desinstalar…</span></button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div></div>`;
   h+=`<h3>Sobre</h3><div class="card about">
   <div class="about-hero">
     <div class="about-mark">${svg("disk")}</div>
@@ -13783,18 +14137,42 @@ function renderSettings(){syncSide();
   check();
   depsStartOrbit3D(document);
 }
-const SYS_CACHE_KEYS=new Set(["thumbs","npm","nvcache","steamshader","cargo","gradle","go","pacman"]);
+const SYS_CACHE_KEYS=new Set(["thumbs","npm","nvcache","steamshader","cargo","gradle","go","bun","pacman","apt","dnf"]);
 const SYS_TEMP_KEYS=new Set(["tmp","journal","coredump"]);
+const SYS_GAME_KEYS=new Set(["steamshader","nvcache"]);
+const SYS_DEV_KEYS=new Set(["npm","cargo","gradle","go","bun"]);
+const SYS_INCOMP_KEYS=new Set(["incompletos"]);
 function sysQuickCats(mode){
-  const allow=mode==="cache"?SYS_CACHE_KEYS:mode==="temp"?SYS_TEMP_KEYS:new Set([...SYS_CACHE_KEYS,...SYS_TEMP_KEYS]);
-  return (S.cats||[]).filter(c=>allow.has(c.key)&&(c.risco||"seguro")==="seguro");
+  const allow=mode==="cache"?SYS_CACHE_KEYS:mode==="temp"?SYS_TEMP_KEYS:mode==="games"?SYS_GAME_KEYS:mode==="dev"?SYS_DEV_KEYS:mode==="incompletos"?SYS_INCOMP_KEYS:new Set([...SYS_CACHE_KEYS,...SYS_TEMP_KEYS]);
+  return (S.cats||[]).filter(c=>allow.has(c.key));
 }
 function sysQuickModal(mode){
   const cats=sysQuickCats(mode);
-  const tit=mode==="cache"?"Apagar cache do sistema?":mode==="temp"?"Apagar temporários do sistema?":"Apagar cache e temporários do sistema?";
+  const tit=mode==="cache"?"Apagar caches do PC?":mode==="temp"?"Apagar temporários do PC?":mode==="games"?"Apagar caches de jogos?":mode==="dev"?"Apagar caches de desenvolvimento?":mode==="incompletos"?"Apagar downloads incompletos?":"Apagar caches e temporários do PC?";
   if(!cats.length){modal(`<h4>${tit}</h4><div class="mut">Nenhuma categoria aplicável foi encontrada neste sistema.</div><div class="btns"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);return}
   const list=cats.map(c=>`<li><span>${esc(c.nome)}</span><em>${S.sizes[c.key]!=null?fmt(S.sizes[c.key]):"…"}</em></li>`).join("");
-  modal(`<h4>${tit}</h4><div class="mut">Apenas arquivos recriáveis destas categorias serão limpos. Nenhum documento pessoal é apagado.</div><ul class="un-list mt10">${list}</ul><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmsysquick" data-v="${esc(mode)}">Confirmar limpeza</button></div>`);
+  modal(`<h4>${tit}</h4><div class="mut">Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.</div><ul class="un-list mt10">${list}</ul><div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmsysquick" data-v="${esc(mode)}">Confirmar limpeza</button></div>`);
+}
+async function loadAppCache(){
+  try{S.appCache=await api("/api/app-cache")}catch(e){S.appCache={total:0,scan_bytes:0,hd_bytes:0,history_bytes:0}}
+  if(S.view==="settings")renderSettings();
+}
+function appCacheClearModal(alvo){
+  const nomes={scan:"Cache da Verificação profunda",hd:"Cache da Integridade do disco",history:"Histórico de limpezas",all:"Todos os caches do Linux Clean Space"};
+  const tit=nomes[alvo]||"Limpar cache do aplicativo";
+  modal(`<h4>${tit}?</h4><div class="mut">Isto remove apenas arquivos internos salvos em <code>~/.local/share/linux-clean-space</code>. Suas configurações e itens protegidos permanecem intactos.${S.dry?" Modo simulação: nada será apagado.":""}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmappcacheclear" data-v="${esc(alvo)}">Confirmar</button></div>`);
+}
+async function runAppCacheClear(alvo){
+  modal(`<h4>Limpando cache do aplicativo…</h4><div class="mut"><span class="spin"></span> Aguarde.</div>`);
+  let r={};try{r=await post("/api/app-cache/clear",{alvo})}catch(e){r={ok:false,error:String(e)}}
+  if(alvo==="scan"||alvo==="all"){S.result=null;S.rview="idle";if(S.scan)S.scan.hist={}}
+  if(alvo==="hd"||alvo==="all"){if(S.hd){S.hd.savedByDev={};S.hd.savedMode="";S.hd.st=null}}
+  if(alvo==="history"||alvo==="all"){await loadHist()}
+  await loadAppCache();
+  modal(r.ok?`<h4 class="ok">✓ ${r.dry?"Simulação concluída":"Cache do aplicativo limpo"}</h4><div class="mut">${r.dry?"Seriam removidos ":"Removidos "}<b>${num(r.removed||0)}</b> arquivo(s) (${fmt(r.freed||0)}).</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`:`<h4 class="err">Não foi possível limpar</h4><div class="mut">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);
+  if(S.view==="scan")scanPoll();
+  else if(S.view==="history")renderHistory();
+  else if(S.view==="settings")renderSettings();
 }
 async function runSysQuickClean(mode){
   const cats=sysQuickCats(mode);
@@ -14262,7 +14640,7 @@ function renderPhone(keepFocus){
   if(fId){const fe=document.getElementById(fId);if(fe){fe.focus();if(fPos!=null)try{fe.setSelectionRange(fPos,fPos)}catch(e){}}}
 }
 
-function render(){paperCleanup();syncDryBar();const sd=$("#side");sd.__h=sideHtml();sd.innerHTML=sd.__h;({home:renderHome,apps:renderApps,scan:renderScan,trash:renderTrash,hd:renderHd,phone:renderPhone,settings:renderSettings}[S.view]||renderHome)();syncAppIcons($("#app"));if(S._animView!==S.view){S._animView=S.view;animateView()}}
+function render(){paperCleanup();syncDryBar();const sd=$("#side");sd.__h=sideHtml();sd.innerHTML=sd.__h;({home:renderHome,apps:renderApps,scan:renderScan,trash:renderTrash,history:renderHistory,hd:renderHd,phone:renderPhone,settings:renderSettings}[S.view]||renderHome)();syncAppIcons($("#app"));if(S._animView!==S.view){S._animView=S.view;animateView()}}
 function syncModalScrollBtn(){
   const cur=document.querySelector("#modal .modal");
   const btn=cur&&cur.querySelector(".modal-scroll-down");
@@ -14621,24 +14999,47 @@ function bgRecsHtml(){
   if(!recs.length)return "";
   return `<div class="card" style="border-color:var(--accb);background:color-mix(in srgb,var(--acc) 6%,var(--card))"><div class="row between mb8"><b style="font-size:14px">Recomendações da análise em segundo plano</b><button type="button" class="link" data-a="bgdismiss">Dispensar</button></div>${recs.map(r=>`<div class="row between" style="padding:7px 0;border-top:1px solid var(--line);gap:10px;flex-wrap:wrap"><div><b style="font-size:13px">${esc(r.title)}</b><div class="mut small">${esc(r.desc)}</div></div><button type="button" class="btn sm" data-a="bgreview" data-v="${esc(r.action||"home")}">Revisar</button></div>`).join("")}</div>`;
 }
-async function loadHist(){try{S.hist=await api("/api/history")}catch(e){}if(S.view==="home")renderHome()}
+async function loadHist(){try{S.hist=await api("/api/history")}catch(e){}if(S.view==="home")renderHome();else if(S.view==="history")renderHistory()}
 function histHtml(){
-  const H=S.hist;if(!H||H.error)return "";
-  if(H.n&&!S.histFull){
-    const desfaz=(H.items||[]).filter(x=>x.desfazivel||x.can_undo).length;
-    return `<div class="trow hist-compact"><span class="ti">${svg("pulse")}</span><span class="tx"><b>Histórico e auditoria local</b><small><b style="color:var(--ok)">${fmt(H.total)}</b> liberados · ${H.n} ${H.n===1?"limpeza":"limpezas"} · ${fmt(H.mes)} neste mês${desfaz?` · ${desfaz} restaurável`:""}</small></span><button type="button" class="btn sm pri" data-a="histfull">Ver histórico ▾</button></div>`;
-  }
+  const H=S.hist;if(!H||H.error||!H.n)return "";
+  const desfaz=(H.items||[]).filter(x=>x.desfazivel||x.can_undo).length;
+  return `<div class="trow hist-compact"><span class="ti">${svg("clock")}</span><span class="tx"><b>Histórico e auditoria local</b><small><b style="color:var(--ok)">${fmt(H.total)}</b> liberados · ${H.n} ${H.n===1?"limpeza":"limpezas"} · ${fmt(H.mes)} neste mês${desfaz?` · ${desfaz} restaurável`:""}</small></span><button type="button" class="btn sm pri" data-a="view" data-v="history">Abrir histórico ›</button></div>`;
+}
+function renderHistory(keepFocus){
+  syncSide();
+  if(S.hist===undefined){S.hist=null;loadHist()}
+  const H=S.hist;
+  let h=`<div class="crumb"><span>Análise</span><i>›</i>Histórico</div>`;
+  if(!H){$("#app").innerHTML=h+`<div class="empty"><span class="spin"></span> Carregando histórico…</div>`;return}
+  if(H.error){$("#app").innerHTML=h+`<div class="banner bad">${esc(H.error)}</div>`;return}
   const dt=t=>{const d=new Date(t*1000);return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"short"})+" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})};
-  let h=`<div class="card hist"><div class="ht2"><div class="ht-left"><span class="ht-ic">${svg("pulse")}</span><div><b>Histórico e auditoria local</b><div class="ht-sub">Registro local dos últimos ${H.dias||90} dias · desfazer por lote e auditoria exportável</div></div></div><div class="row" style="gap:8px;flex-wrap:wrap">${H.n?`<button type="button" class="btn sm" data-a="exportaudit">Exportar auditoria (.md)</button>`:""}</div></div>`;
+  const q=(S.histQ||"").trim().toLowerCase();
+  const items=(H.items||[]).filter(x=>!q||(x.nome||"").toLowerCase().includes(q));
   const bars=H.n?(()=>{const L=H.items.slice(0,12).reverse(),mx=Math.max(1,...L.map(x=>x.freed));return `<div class="tile tchart"><div class="bars" role="img" aria-label="Espaço liberado nas últimas ${L.length} limpezas">${L.map((x,i)=>`<i class="${i===L.length-1?"n":""}" title="${esc(x.nome)} (${dt(x.t)}): ${fmt(x.freed)}" style="height:${Math.max(8,Math.round(x.freed/mx*100))}%"></i>`).join("")}</div><span>últimas ${L.length} ${L.length===1?"limpeza":"limpezas"}</span></div>`})():"";
+  h+=`<div class="card hist"><div class="ht2"><div class="ht-left"><span class="ht-ic">${svg("clock")}</span><div><b>Histórico e auditoria local</b><div class="ht-sub">Registro local dos últimos ${H.dias||90} dias · desfazer por lote e auditoria exportável</div></div></div><div class="row" style="gap:8px;flex-wrap:wrap">${H.n?`<button type="button" class="btn sm btn-ic" data-a="exportaudit">${svg("download")}<span>Exportar auditoria (.md)</span></button>`:""}${H.n?`<button type="button" class="btn sm danger btn-ic" data-a="appcacheclear" data-v="history">${svg("trash")}<span>Limpar histórico</span></button>`:""}</div></div>`;
   h+=`<div class="tiles${H.n?" w4":""}"><div class="tile hi"><b>${fmt(H.total)}</b><span>liberados no total</span></div><div class="tile"><b>${fmt(H.mes)}</b><span>neste mês</span></div><div class="tile"><b>${H.n}</b><span>${H.n===1?"limpeza":"limpezas"}</span></div>${bars}</div>`;
-  if(!H.n)h+=`<div class="mut small" style="margin-top:10px">Quando você limpar algo, o registro aparece aqui.</div>`;
-  if(S.histOpen&&H.n)h+=`<div class="hl">${H.items.map(x=>{
-    const badge=x.desfeita?`<span class="badge okb">Desfeita</span>`:x.desfazivel?`<span class="badge">${num(x.ainda_lixeira)} na lixeira</span>`:x.can_undo?`<span class="badge">Na lixeira</span>`:"";
-    const undoBtn=x.desfazivel?`<button type="button" class="btn sm" data-a="histundo" data-v="${esc(x.id)}">Desfazer lote</button>`:x.can_undo?`<button type="button" class="btn sm" data-a="undobatch" data-v="${x.t}">Desfazer lote</button>`:"";
-    return `<div class="hl-row"><span class="hd">${dt(x.t)}</span><span class="hn" title="${esc(x.nome)}"><span class="hn-txt">${esc(x.nome)}</span>${badge}</span>${undoBtn}<span class="hz">${fmt(x.freed)}</span></div>`;
-  }).join("")}</div>`;
-  return h+(H.n?`<div class="row between mt12" style="gap:10px;flex-wrap:wrap"><span class="mut small">Tudo fica salvo apenas neste computador, sem telemetria.</span><div class="row" style="gap:8px"><button type="button" class="btn sm" data-a="histfull">Recolher ▴</button><button type="button" class="btn sm ${S.histOpen?"":"pri"}" data-a="histtoggle">${S.histOpen?"Ocultar lista ▴":"Ver lista ▾"}</button></div></div>`:"")+`</div>`;
+  if(H.n){
+    h+=`<div class="row between mt14 mb8" style="gap:10px;flex-wrap:wrap"><input class="inp" id="histq" type="search" placeholder="Filtrar por categoria ou item…" value="${esc(S.histQ||"")}" style="max-width:340px"><span class="mut small">${num(items.length)} de ${num(H.n)} registro(s)</span></div>`;
+    h+=items.length?`<div class="hl">${items.map(x=>{
+      const badge=x.desfeita?`<span class="badge okb">Desfeita</span>`:x.desfazivel?`<span class="badge">${num(x.ainda_lixeira)} na lixeira</span>`:x.can_undo?`<span class="badge">Na lixeira</span>`:"";
+      const undoBtn=x.desfazivel?`<button type="button" class="btn sm" data-a="histundo" data-v="${esc(x.id)}">Desfazer lote</button>`:x.can_undo?`<button type="button" class="btn sm" data-a="undobatch" data-v="${x.t}">Desfazer lote</button>`:"";
+      return `<div class="hl-row"><span class="hd">${dt(x.t)}</span><span class="hn" title="${esc(x.nome)}"><span class="hn-txt">${esc(x.nome)}</span>${badge}</span>${undoBtn}<span class="hz">${fmt(x.freed)}</span></div>`;
+    }).join("")}</div>`:`<div class="mut small mt10">Nenhum registro combina com “${esc(S.histQ)}”.</div>`;
+    h+=`<div class="mut small mt12">Tudo fica salvo apenas neste computador, sem telemetria.</div>`;
+  }else{
+    h+=`<div class="empty" style="padding:26px 12px">Nenhuma limpeza registrada ainda. Quando você limpar algo na Visão geral ou na Verificação profunda, o histórico aparece aqui.</div>`;
+  }
+  h+=`</div>`;
+  $("#app").innerHTML=h;
+  if(keepFocus){const inp=document.getElementById("histq");if(inp){inp.focus();try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch(e){}}}
+}
+async function openHomeFoldersModal(){
+  modal(`<h4>Pastas grandes da sua Home</h4><div class="mut"><span class="spin"></span> Calculando maiores pastas (incluindo ocultas como <code>.minecraft</code>, <code>.gemini</code>, <code>Jogos</code>)…</div>`);
+  let r;try{r=await api("/api/home-folders")}catch(e){r={items:[],error:String(e)}}
+  if(r.error){modal(`<h4>Pastas grandes da sua Home</h4><div class="err">${esc(r.error)}</div><div class="btns mt12"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);return}
+  const its=r.items||[];
+  const rows=its.length?its.map(x=>`<div class="hf-row"><div class="hf-l"><div class="hf-n"><span>${esc(x.name)}</span>${x.hidden?`<span class="badge">Oculta</span>`:""}${x.pinned?`<span class="badge okb">Fixada</span>`:""}</div><div class="hf-p" title="${esc(x.path)}">${esc(x.path)}</div></div><div class="hf-r"><b class="small">${fmt(x.size)}</b><button type="button" class="btn sm" data-a="hfpin" data-v="${esc(x.path)}">${x.pinned?"Desafixar":"Fixar"}</button><button type="button" class="btn sm pri" data-a="hfopen" data-v="${esc(x.path)}">Abrir ›</button></div></div>`).join(""):`<div class="mut small">Nenhuma pasta encontrada.</div>`;
+  modal(`<h4>Pastas grandes da sua Home</h4><div class="mut small mb10">Inclui pastas ocultas e personalizadas fora das pastas padrão do sistema. Somente visualização — nada é apagado aqui.</div><div style="max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card2)">${rows}</div><div class="btns mt14"><button type="button" class="btn" data-a="view" data-v="scan" onclick="modal('')">Abrir Verificação profunda</button><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
 }
 
 const waitMs=ms=>new Promise(r=>setTimeout(r,ms));
@@ -14760,7 +15161,13 @@ document.addEventListener("click",async ev=>{
   const el=ev.target.closest("[data-a]");if(!el){if(_outHdMenu){S.hd.moreOpen=false;if(S.view==="hd")renderHd()}return}if(_outHdMenu&&el.dataset.a!=="hdmore")S.hd.moreOpen=false;if(el.classList.contains("modalbg")&&ev.target!==el)return;
   const a=el.dataset.a,v=el.dataset.v;
   if(el.tagName==="BUTTON"&&el.disabled)return;
-  if(a==="view"){S.focus=null;S.view=v;render();if(v==="home"){loadHist();loadTrash()}if(v==="apps"){if(!S.apps)loadApps();loadUse()}if(v==="scan")scanPoll();if(v==="hd")hdInit();if(v==="trash")loadTrash();if(v==="phone")phoneInit()}
+  if(a==="view"){S.focus=null;S.view=v;render();if(v==="home"){loadHist();loadTrash()}if(v==="apps"){if(!S.apps)loadApps();loadUse()}if(v==="scan")scanPoll();if(v==="hd")hdInit();if(v==="trash")loadTrash();if(v==="history")loadHist();if(v==="settings")loadAppCache();if(v==="phone")phoneInit()}
+  else if(a==="openhomefolders"){openHomeFoldersModal()}
+  else if(a==="hfopen"){post("/api/home-folders/open",{path:v})}
+  else if(a==="hfpin"){const r=await post("/api/home-folders/pin",{path:v});if(r&&r.ok){S.cfg.pastas_fixadas=r.pastas_fixadas||[];openHomeFoldersModal()}}
+  else if(a==="scanclearcache"){appCacheClearModal("scan")}
+  else if(a==="appcacheclear"){appCacheClearModal(v)}
+  else if(a==="confirmappcacheclear"){runAppCacheClear(v)}
   else if(a==="phrefresh"){S.phone.msg="";S.phone.overview=null;S.phone.apps=null;await phoneInit()}
   else if(a==="phtutorial"){phoneTutorialModal()}
   else if(a==="phsel"){S.phone.serial=v;S.phone.overview=null;S.phone.apps=null;S.phone.trash=null;S.phone.scanSel.clear();S.phone.trashSel.clear();phoneInit()}
@@ -14988,6 +15395,7 @@ document.addEventListener("input",ev=>{
     appsSearchTimer=setTimeout(()=>{if(S.view==="apps")renderApps(true)},180);
   }
   else if(ev.target.id==="trashq"){S.trashQ=ev.target.value;renderTrash(true)}
+  else if(ev.target.id==="histq"){S.histQ=ev.target.value;renderHistory(true)}
   else if(ev.target.id==="phappq"){S.phone.appQ=ev.target.value;renderPhone(true)}
   else if(ev.target.id==="phwifi"){S.phone.wifiAddr=ev.target.value;phoneUpdateAddrHint()}
   else if(ev.target.id==="phpairaddr"){S.phone.pairAddr=ev.target.value}
