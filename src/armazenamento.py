@@ -7692,6 +7692,19 @@ def _ipv4_open(req, timeout=4):
     return status, hdrs, body
 
 
+PACMAN_APP_DIR = "/usr/share/linux-clean-space"
+
+
+def _is_pacman_install() -> bool:
+    """Retorna True se o app está rodando da instalação nativa pacman (/usr/share/linux-clean-space)."""
+    try:
+        here = os.path.realpath(__file__)
+    except OSError:
+        here = os.path.abspath(__file__)
+    prefix = PACMAN_APP_DIR.rstrip("/") + "/"
+    return here.startswith(prefix) and tem("makepkg") and tem("pacman") and tem("pkexec")
+
+
 def verificar_atualizacao(forcar=False):
     """Consulta a última release no GitHub (cache de 30 min + ETag + IPv4-first, sem telemetria)."""
     global UPDATE_ETAG
@@ -7733,22 +7746,39 @@ def verificar_atualizacao(forcar=False):
         asset_url = ""
         asset_name = ""
         sha_url = ""
+        pkgbuild_url = ""
+        install_url = ""
+        tarball_url = ""
+        tarball_name = ""
         for a in (rel.get("assets") or []):
             nm = str(a.get("name") or "")
             dl = str(a.get("browser_download_url") or "")
-            if nm.endswith(".AppImage") and dl.startswith(f"{REPO_URL}/releases/") and not asset_url:
+            if not dl.startswith(f"{REPO_URL}/releases/"):
+                continue
+            if nm.endswith(".AppImage") and not asset_url:
                 asset_url = dl
                 asset_name = nm
-            elif nm in ("SHA256SUMS", "SHA256SUMS.txt") and dl.startswith(f"{REPO_URL}/releases/") and not sha_url:
-                sha_url = dl
+            elif nm in ("SHA256SUMS", "SHA256SUMS.txt"):
+                if not sha_url or nm == "SHA256SUMS":
+                    sha_url = dl
+            elif nm == "PKGBUILD":
+                pkgbuild_url = dl
+            elif nm == "linux-clean-space.install":
+                install_url = dl
+            elif nm.startswith("linux-clean-space-") and nm.endswith(".tar.gz") and not tarball_url:
+                tarball_url = dl
+                tarball_name = nm
         notas = str(rel.get("body") or "").strip()[:12000]
         pub = str(rel.get("published_at") or "")[:10]
         res = {
             "ok": True, "atual": VERSAO, "ultima": ultima or VERSAO, "tag": tag,
             "disponivel": disponivel, "url": html_url, "asset_url": asset_url,
             "asset_name": asset_name, "sha256sums_url": sha_url, "sha256_ok": bool(sha_url),
+            "pkgbuild_url": pkgbuild_url, "install_url": install_url,
+            "tarball_url": tarball_url, "tarball_name": tarball_name,
             "published_at": pub,
             "notas": notas, "appimage": bool(os.environ.get("APPIMAGE")),
+            "pacman_install": _is_pacman_install(),
             "checked_at": int(time.time()),
         }
         with UPDATE_LOCK:
@@ -7813,8 +7843,91 @@ def _atualizar_desktop_appimage(old_path: str, new_path: str):
             pass
 
 
+def _baixar_arquivo_release(url: str, destino: str, timeout: int = 90) -> None:
+    """Baixa um arquivo de release oficial do GitHub para destino."""
+    if not str(url or "").startswith(f"{REPO_URL}/releases/"):
+        raise RuntimeError("URL fora da release oficial do repositório.")
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp, open(destino, "wb") as f:
+        shutil.copyfileobj(resp, f)
+
+
+def _aplicar_atualizacao_pacman(info: dict) -> dict:
+    """Baixa PKGBUILD + tarball da release, confere SHA-256, compila com makepkg e instala via pkexec."""
+    pkgbuild_url = info.get("pkgbuild_url") or ""
+    tarball_url = info.get("tarball_url") or ""
+    tarball_name = info.get("tarball_name") or os.path.basename(tarball_url)
+    install_url = info.get("install_url") or ""
+    sha_url = info.get("sha256sums_url") or ""
+    if not (pkgbuild_url.startswith(f"{REPO_URL}/releases/") and tarball_url.startswith(f"{REPO_URL}/releases/")):
+        return {"ok": False, "error": "Assets do pacote Arch (PKGBUILD/tarball) não encontrados na release."}
+    if not sha_url.startswith(f"{REPO_URL}/releases/"):
+        return {"ok": False, "error": "Arquivo SHA256SUMS não encontrado na release oficial."}
+    try:
+        import urllib.request
+        with tempfile.TemporaryDirectory(prefix="lcs-upd-") as tmpdir:
+            sreq = urllib.request.Request(sha_url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+            with urllib.request.urlopen(sreq, timeout=20) as sresp:
+                sha_txt = sresp.read().decode("utf-8", "replace")
+
+            tar_path = os.path.join(tmpdir, tarball_name)
+            _baixar_arquivo_release(tarball_url, tar_path, timeout=90)
+            if os.path.getsize(tar_path) < 10_000:
+                raise RuntimeError("Tarball da release parece incompleto.")
+            ok_t, msg_t = _verificar_sha256_arquivo(tar_path, tarball_name, sha_txt)
+            if not ok_t:
+                raise RuntimeError(msg_t)
+
+            pkgbuild_path = os.path.join(tmpdir, "PKGBUILD")
+            _baixar_arquivo_release(pkgbuild_url, pkgbuild_path, timeout=30)
+            if any(ln.strip().split()[-1].lstrip("*") == "PKGBUILD" for ln in sha_txt.splitlines() if len(ln.strip().split()) >= 2):
+                ok_p, msg_p = _verificar_sha256_arquivo(pkgbuild_path, "PKGBUILD", sha_txt)
+                if not ok_p:
+                    raise RuntimeError(msg_p)
+
+            if install_url.startswith(f"{REPO_URL}/releases/"):
+                inst_path = os.path.join(tmpdir, "linux-clean-space.install")
+                _baixar_arquivo_release(install_url, inst_path, timeout=30)
+
+            mk = subprocess.run(
+                ["makepkg", "-f", "--noconfirm"],
+                cwd=tmpdir, capture_output=True, text=True, env=ENV, timeout=180,
+            )
+            if mk.returncode != 0:
+                detalhe = (mk.stderr or mk.stdout or "").strip().splitlines()
+                raise RuntimeError("Falha ao compilar pacote com makepkg: " + (detalhe[-1] if detalhe else "erro desconhecido"))
+
+            pkgs = [
+                p for p in sorted(glob.glob(os.path.join(tmpdir, "linux-clean-space-*.pkg.tar.*")))
+                if not p.endswith(".sig") and "-debug-" not in os.path.basename(p)
+            ]
+            if not pkgs:
+                raise RuntimeError("Pacote compilado (.pkg.tar.*) não foi gerado pelo makepkg.")
+
+            inst = subprocess.run(
+                ["pkexec", "pacman", "-U", "--noconfirm", pkgs[0]],
+                capture_output=True, text=True, env=ENV, timeout=180,
+            )
+            if inst.returncode in (126, 127) or "dismissed" in (inst.stderr or "").lower():
+                return {"ok": False, "error": "Autorização cancelada ou negada."}
+            if inst.returncode != 0:
+                detalhe = (inst.stderr or inst.stdout or "").strip().splitlines()
+                raise RuntimeError("Falha ao instalar pacote: " + (detalhe[-1] if detalhe else f"código {inst.returncode}"))
+
+        return {
+            "ok": True,
+            "restart_required": True,
+            "version": info["ultima"],
+            "sha256_verified": True,
+            "method": "pacman",
+        }
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)}
+
+
 def aplicar_atualizacao():
-    """Atualiza o AppImage em uso com verificação de SHA-256, renomeando para a nova versão e atualizando .desktop."""
+    """Atualiza o AppImage em uso ou pacote pacman com verificação de SHA-256, ou abre a página da release."""
     info = verificar_atualizacao(forcar=True)
     if not info.get("ok"):
         return {"ok": False, "error": info.get("error") or "Não foi possível consultar atualizações."}
@@ -7865,6 +7978,8 @@ def aplicar_atualizacao():
             except OSError:
                 pass
             return {"ok": False, "error": str(e)}
+    if _is_pacman_install() and info.get("pkgbuild_url") and info.get("tarball_url"):
+        return _aplicar_atualizacao_pacman(info)
     abrir_github(info.get("url") or f"{REPO_URL}/releases")
     return {"ok": True, "manual": True, "restart_required": False, "url": info.get("url"), "version": info["ultima"]}
 
@@ -15435,10 +15550,10 @@ document.addEventListener("click",async ev=>{
   else if(a==="opendata"){let r;try{r=await post("/api/open-data",{})}catch(e){r={ok:false,error:String(e)}}if(!r.ok)alert("Não foi possível abrir a pasta: "+(r.error||"erro"))}
   else if(a==="opengithub"){post("/api/open-github",{})}
   else if(a==="togglebg"){S.cfg.segundo_plano=!S.cfg.segundo_plano;saveCfg();renderSettings()}
-  else if(a==="updchecknow"){S.updStatus="Verificando...";renderSettings();await checkUpdates(true);S.updStatus=S.update&&S.update.ok?(S.update.disponivel?`Nova versão v${S.update.ultima} disponível!`:"Você já está na versão mais recente."):"Não foi possível verificar agora.";if(S.view==="settings")renderSettings()}
-  else if(a==="sideupdcheck"){modal(`<h4>Verificando atualizações…</h4><div class="mut"><span class="spin"></span> Consultando o repositório no GitHub.</div>`);await checkUpdates(true);if(S.update&&S.update.ok&&S.update.disponivel){updateModal()}else if(S.update&&S.update.ok){modal(`<h4 class="ok">✓ Tudo atualizado</h4><div class="mut">Você já está na versão mais recente (<b>v${esc(VERSAO)}</b>).</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4>Não foi possível verificar</h4><div class="mut">Não foi possível consultar atualizações agora. Verifique sua conexão e tente novamente.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
+  else if(a==="updchecknow"){S.updStatus="Verificando...";renderSettings();await checkUpdates(true,12000);S.updStatus=S.update&&S.update.ok?(S.update.disponivel?`Nova versão v${S.update.ultima} disponível!`:"Você já está na versão mais recente."):"Não foi possível verificar agora.";if(S.view==="settings")renderSettings()}
+  else if(a==="sideupdcheck"){const seq=(S._updSeq=(S._updSeq||0)+1);modal(`<h4>Verificando atualizações…</h4><div class="mut"><span class="spin"></span> Consultando o repositório no GitHub.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button></div>`);await checkUpdates(true,12000);if(S._updSeq!==seq||!document.querySelector(".modalbg"))return;if(S.update&&S.update.ok&&S.update.disponivel){updateModal()}else if(S.update&&S.update.ok){modal(`<h4 class="ok">✓ Tudo atualizado</h4><div class="mut">Você já está na versão mais recente (<b>v${esc(VERSAO)}</b>).</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4>Não foi possível verificar</h4><div class="mut">Não foi possível consultar atualizações agora. Verifique sua conexão e tente novamente.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
   else if(a==="updmodal"){updateModal()}
-  else if(a==="updapply"){modal(`<h4>Atualizando aplicativo...</h4><div class="mut"><span class="spin"></span> Baixando a nova versão do repositório oficial...</div>`);let r={};try{r=await post("/api/update/apply",{})}catch(e){r={ok:false,error:String(e)}}if(r.ok&&r.restart_required){S.updateApplied=true;syncSide();modal(`<h4 class="ok">✓ Atualização concluída${r.dry?" (simulação)":""}</h4><div class="mut">A versão <b>v${esc(r.version||"")}</b> foi instalada. <b>Reinicie o Linux Clean Space</b> para aplicar as novidades.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}else if(r.ok&&r.manual){modal(`<h4>Página da release aberta</h4><div class="mut">Como o aplicativo não está rodando a partir de um AppImage gravável, abrimos a página oficial da release no navegador para você atualizar.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4 class="err">Não foi possível atualizar</h4><div class="err">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Fechar</button></div>`)}}
+  else if(a==="updapply"){const pac=S.update&&S.update.pacman_install;modal(`<h4>Atualizando aplicativo...</h4><div class="mut"><span class="spin"></span> ${pac?"Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Baixando a nova versão do repositório oficial..."}</div>`);let r={};try{r=await post("/api/update/apply",{})}catch(e){r={ok:false,error:String(e)}}if(r.ok&&r.restart_required){S.updateApplied=true;syncSide();modal(`<h4 class="ok">✓ Atualização concluída${r.dry?" (simulação)":""}</h4><div class="mut">A versão <b>v${esc(r.version||"")}</b> foi instalada. <b>Reinicie o Linux Clean Space</b> para aplicar as novidades.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}else if(r.ok&&r.manual){modal(`<h4>Página da release aberta</h4><div class="mut">Como o aplicativo não está rodando a partir de um AppImage gravável, abrimos a página oficial da release no navegador para você atualizar.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4 class="err">Não foi possível atualizar</h4><div class="err">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Fechar</button></div>`)}}
   else if(a==="updrestart"){modal(`<h4 class="ok">Reinicie o aplicativo</h4><div class="mut">A nova versão já foi baixada e aplicada. Feche completamente o Linux Clean Space (inclusive na bandeja, se o segundo plano estiver ativo) e abra novamente para usar a atualização.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}
   else if(a==="rtab"){S.rtab=v;S.sinfo="";renderScan();window.scrollTo(0,0);const mm=$("#main");if(mm)mm.scrollTop=0}
   else if(a==="tdown"){const ch=nodeChain(),n=ch[ch.length-1],c=(n.c||[]).find(x=>x.n===v);if(c&&((c.c&&c.c.length)||c.l)){S.tpath.push(v);renderScan()}}
@@ -15581,12 +15696,18 @@ function phoneUpdateAddrHint(){
   box.innerHTML=`<div class="ph-hint"><span>Formatado como:</span>${cands.map(c=>`<button type="button" data-a="phuseaddr" data-v="${esc(c)}">${esc(c)}</button>`).join("")}</div>`;
 }
 
-async function checkUpdates(force){
+async function checkUpdates(force,timeoutMs){
+  const ctrl=typeof AbortController!=="undefined"?new AbortController():null;
+  const tm=ctrl&&timeoutMs?setTimeout(()=>ctrl.abort(),timeoutMs):null;
   try{
-    const r=await api("/api/update/check"+(force?"?force=1":""));
+    const r=await api("/api/update/check"+(force?"?force=1":""),ctrl?{signal:ctrl.signal}:{});
     S.update=r;
     syncSide();
-  }catch(e){}
+  }catch(e){
+    if(force&&!S.update)S.update={ok:false,error:String(e)};
+  }finally{
+    if(tm)clearTimeout(tm);
+  }
 }
 (async function init(){
   try{
