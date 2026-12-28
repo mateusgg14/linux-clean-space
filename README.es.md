@@ -32,7 +32,7 @@
 - qué archivos son grandes, antiguos o duplicados;
 - cómo está la salud del HDD/SSD y qué guarda todavía la papelera.
 
-La interfaz es local y se ejecuta dentro de una ventana PyWebView/WebKitGTK. Ningún dato se envía a internet y ningún documento personal se borra automáticamente.
+La interfaz es local y se ejecuta dentro de una ventana PyWebView/WebKitGTK. Ningún dato personal ni telemetría se envía a internet — las únicas conexiones externas son consultas puntuales a la API oficial de GitHub al comprobar/descargar actualizaciones o componentes opcionales (siempre verificados con SHA-256). Ningún documento personal se borra automáticamente.
 
 ## Funciones
 
@@ -42,19 +42,20 @@ Uso por disco, división por tipo (aplicaciones, Flatpak, temporales, carpetas p
 ### Limpieza segura
 Categorías separadas por riesgo, con vista previa de los archivos y confirmación antes de eliminar:
 
-- caché de aplicaciones, miniaturas y archivos temporales antiguos;
-- cachés de npm, Steam, NVIDIA, Cargo, Gradle y Go;
+- caché de aplicaciones (con protección automática de perfiles/inicios de sesión), miniaturas y archivos temporales antiguos;
+- cachés de npm, Steam (incluso en discos secundarios), NVIDIA, Cargo, Gradle, Go y Bun;
+- descargas incompletas detenidas hace más de 24h (movidas a la Papelera);
 - versiones antiguas de paquetes de pacman (se conservan las dos más recientes);
-- registros de `journald` por encima de 200 MB;
-- coredumps y runtimes Flatpak sin uso;
-- caché de aplicaciones Flatpak (los datos dejados por apps Flatpak desinstaladas aparecen en la verificación profunda).
+- registros de `journald` por encima de 200 MB, coredumps y runtimes Flatpak sin uso;
+- caché de aplicaciones Flatpak (los datos dejados por apps Flatpak desinstaladas aparecen en la verificación profunda);
+- categorías adicionales en *Revisar antes*: paquetes huérfanos, kernels antiguos (conservando el actual y uno de respaldo), instantáneas antiguas de Snapper e imágenes sin uso de Docker/Podman (los volúmenes nunca se tocan).
 
 Las categorías que exigen revisión (como los paquetes huérfanos) aparecen separadas y nunca se seleccionan solas. El modo `--dry-run` simula toda la limpieza sin borrar nada.
 
 ![Confirmación de limpieza](assets/screenshots/es/cleanup.png)
 
 ### Aplicaciones instaladas
-Lista paquetes de pacman y aplicaciones Flatpak con nombre, versión, tamaño y último uso estimado. La desinstalación muestra las dependencias que se eliminarán y bloquea paquetes esenciales del sistema (kernel, systemd, controladores, entorno gráfico, etc.).
+Lista paquetes de pacman, aplicaciones Flatpak, aplicaciones instaladas manualmente y una pestaña dedicada a **Dependencias de juegos** (Proton-GE y runners de Steam, Bottles, Heroic y Lutris, además de prefijos Steam `compatdata` huérfanos) con nombre, versión, tamaño, origen y último uso estimado. Admite selección múltiple por lote, muestra las dependencias que se eliminarán, permite optar (desmarcado por defecto) por mover datos/runners a la Papelera y bloquea paquetes esenciales del sistema (kernel, systemd, controladores, entorno gráfico, etc.).
 
 ### Verificación profunda
 Analiza la carpeta personal o un disco entero en busca de:
@@ -107,7 +108,7 @@ En **Configuración › Dejar todo funcionando**, una órbita 3D interactiva mue
 - **Categorías de riesgo separadas y paquetes esenciales protegidos.** Los paquetes huérfanos y runtimes sin uso exigen revisión; kernel, systemd, pacman, controladores NVIDIA, Plasma y GRUB están bloqueados.
 - **Auditoría local y actualizaciones verificadas.** Registro local consultable/exportable y verificación **SHA-256** antes de aplicar actualizaciones del AppImage.
 - **Probado automáticamente.** **169 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, API HTTP, idioma/traducciones y navegación de la interfaz — siempre en un `HOME` aislado.
-- **Local y sin telemetría.** Servidor HTTP solo en `127.0.0.1` con token por sesión, validación de `Host`/`Origin` y permisos privados (`0700`/`0600`).
+- **Local y sin telemetría.** Servidor HTTP solo en `127.0.0.1` con token por sesión, validación de `Host`/`Origin` y permisos privados (`0700`/`0600`). Las únicas peticiones externas son consultas oficiales a GitHub para buscar actualizaciones o descargar componentes solicitados por el usuario (sin rastreo).
 
 ![Modo simulación (--dry-run) en Linux Clean Space](assets/screenshots/es/dry-run.png)
 
@@ -189,11 +190,12 @@ python3 src/main.py --desinstalar
 ## Uso rápido
 
 1. Abre la aplicación desde el menú o con el comando `linux-clean-space`.
-2. En la **Vista general**, revisa el espacio usado y haz clic en **Liberar espacio ahora**.
-3. Revisa las categorías, desmarca lo que quieras conservar y confirma.
-4. Usa la **Verificación profunda** para encontrar archivos grandes, antiguos o duplicados.
-5. Usa **Papelera** para restaurar o vaciar elementos.
-6. Usa **Integridad del disco** para consultar el SMART y probar el disco.
+2. En **Resumen**, revisa el espacio usado y haz clic en **Marcar lo seguro**.
+3. Revisa las categorías (usa **Ver dentro ›** o **Simular** para probar antes) y haz clic en **Limpiar ahora**.
+4. Usa **Análisis profundo** para encontrar archivos grandes, antiguos, duplicados o posible basura.
+5. Usa **Papelera** para restaurar o vaciar elementos (o **Deshacer lote** en el Historial).
+6. Usa **Salud del disco** para consultar el SMART en vivo y probar la superficie del disco.
+7. Usa **Teléfono (Android)** para analizar y limpiar un móvil por ADB (USB o Wi-Fi) y **Configuración › Dejar todo funcionando** para revisar los componentes del sistema.
 
 El manual completo está en [docs/usage/manual.md](docs/usage/manual.md).
 
@@ -203,13 +205,13 @@ El manual completo está en [docs/usage/manual.md](docs/usage/manual.md).
 - Python 3.10 o más reciente.
 - PyWebView 5.0 o más reciente.
 - PyGObject, GTK 3 y WebKitGTK 4.1.
-- Opcionales: `pacman`/`paccache`, `flatpak`, `smartmontools`, `btrfs-progs`, `snapper`, `polkit` y `xdg-utils`.
+- Opcionales: `pacman`/`paccache`, `flatpak`, `smartmontools`, `btrfs-progs`, `snapper`, `polkit`, `xdg-utils`, `adb` (`android-tools`, para la sección Teléfono) y `libayatana-appindicator` (para el icono en la bandeja en segundo plano).
 
 ## Compatibilidad y validación de esta versión
 
 | Entorno | Estado |
 |---|---|
-| CachyOS (Arch), código fuente + ventana nativa | **Probado** (117 pruebas automatizadas) |
+| CachyOS (Arch), código fuente + ventana nativa | **Probado** (169 pruebas automatizadas) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Probado** (ventana nativa, icono Wayland, bandeja del sistema y SMART en vivo) |
 | Paquete Arch | Generado y validado con `makepkg` |
 | Paquete `.deb` | Generado e inspeccionado en CI (Ubuntu 24.04); instalación con `apt` no ejecutada en equipo real |
@@ -221,7 +223,7 @@ Estas limitaciones se detallan en las guías de instalación y en el [informe de
 ## Desarrollo y pruebas
 
 ```bash
-python3 -m py_compile src/main.py src/armazenamento.py src/helper.py
+python3 -m py_compile src/main.py src/armazenamento.py src/helper.py src/celular.py
 python3 -m unittest discover -s tests -v
 ```
 
@@ -258,7 +260,7 @@ tests/                Pruebas automatizadas
 - SMART depende del disco, de la controladora y de `smartmontools`; algunos dispositivos no exponen todos los atributos.
 - El aislamiento de bloques defectuosos **formatea una partición** y debe usarse solo como último recurso, con copia de seguridad.
 - El AppImage depende de las bibliotecas nativas del sistema y no funciona en entornos sin GTK 3/WebKitGTK 4.1.
-- No hay actualización automática; descarga la nueva versión y repite la instalación de tu formato.
+- La actualización integrada en la app (con verificación SHA-256, renombrado del archivo y sincronización automática del acceso directo) funciona para el formato **AppImage**; en paquetes nativos (Arch/`.deb`), la app abre la página oficial de la release para actualizar con el gestor de paquetes.
 
 ## Contribución
 
