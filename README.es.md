@@ -25,6 +25,8 @@
 
 ## Qué es
 
+> **Aviso de compatibilidad:** todas las versiones publicadas hasta ahora (`1.3.0`, `1.4.0`, `1.4.1`, `1.4.2` y `1.5.0`) han sido **probadas únicamente en CachyOS (Arch Linux)**. El soporte y los paquetes para **Debian, Ubuntu, Fedora** y otras distribuciones aún **no se han probado en equipos reales** y están previstos para validación en próximas actualizaciones.
+
 **Linux Clean Space** reúne, en una ventana nativa, las herramientas que necesitas para entender y cuidar el almacenamiento de tu computadora:
 
 - cuánto espacio ocupa cada disco, carpeta y aplicación;
@@ -213,12 +215,14 @@ El manual completo está en [docs/usage/manual.md](docs/usage/manual.md).
 
 | Entorno | Estado |
 |---|---|
-| CachyOS (Arch), código fuente + ventana nativa | **Probado** (174 pruebas automatizadas) |
+| CachyOS (Arch), código fuente + ventana nativa | **Probado** (179 pruebas automatizadas) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Probado** (ventana nativa, icono Wayland, bandeja del sistema y SMART en vivo) |
-| Paquete Arch | Generado y validado con `makepkg` |
-| Paquete `.deb` | Generado e inspeccionado en CI (Ubuntu 24.04); instalación con `apt` no ejecutada en equipo real |
-| Ubuntu/Debian reales | **No probado** en esta preparación |
-| Fedora | **Experimental / no probado** |
+| Paquete Arch (`1.5.0` y anteriores) | **Probado en CachyOS** (generado e instalado con `makepkg` / `pacman`) |
+| Paquete `.deb` (Debian / Ubuntu) | Generado e inspeccionado en CI (Ubuntu 24.04); **no probado** en equipo real (previsto para próximas actualizaciones) |
+| Ubuntu / Debian reales | **No probado** — validación prevista para próximas actualizaciones |
+| Fedora | **Experimental / no probado** — previsto para próximas actualizaciones |
+
+**Historial de pruebas por versión:** `1.3.0`, `1.4.0`, `1.4.1`, `1.4.2` y `1.5.0` se probaron únicamente en **CachyOS (Arch)**; Debian, Ubuntu y otras distros aún no se han probado en sistemas reales.
 
 Estas limitaciones se detallan en las guías de instalación y en el [informe de pruebas](docs/development/testing.md).
 
