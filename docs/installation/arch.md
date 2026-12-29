@@ -1,6 +1,6 @@
 # Instalação no Arch Linux e CachyOS
 
-Guia para instalar o **Linux Clean Space 1.4.0** no Arch Linux, CachyOS e derivados.
+Guia para instalar o **Linux Clean Space 1.5.0** no Arch Linux, CachyOS e derivados.
 
 > No Arch e no CachyOS, instale compilando com o PKGBUILD publicado na release.
 
@@ -21,7 +21,9 @@ Opcionais:
 - `smartmontools` — leitura SMART e testes do disco;
 - `btrfs-progs` — informações de volumes Btrfs;
 - `polkit` — autorização gráfica via `pkexec`;
-- `xdg-utils` — abrir pastas no gerenciador de arquivos.
+- `xdg-utils` — abrir pastas no gerenciador de arquivos;
+- `android-tools` (`adb`) — gerenciamento de celular Android na seção *Celular*;
+- `libayatana-appindicator` — ícone na bandeja quando o modo em segundo plano está ativo.
 
 ## Compilar e instalar com o PKGBUILD
 
@@ -65,12 +67,14 @@ linux-clean-space --versao
 Saída esperada:
 
 ```text
-Linux Clean Space 1.4.0
+Linux Clean Space 1.5.0
 ```
 
 ## Atualizar
 
-Com o PKGBUILD da nova versão:
+A partir da `1.5.0`, o aplicativo também suporta **atualização nativa via `pacman` diretamente pela interface** (em **Verificar atualizações**).
+
+Se preferir atualizar manualmente com o PKGBUILD da nova versão:
 
 ```bash
 cd ~/linux-clean-space-arch

@@ -1,6 +1,6 @@
 # Fedora (experimental)
 
-> **Status:** o Linux Clean Space 1.0.0 **não foi testado no Fedora**. Não existe pacote RPM oficial nesta release. As instruções abaixo são experimentais e usam o AppImage ou o código-fonte com as bibliotecas nativas do Fedora.
+> **Status:** o Linux Clean Space 1.5.0 **não foi testado no Fedora**. Não existe pacote RPM oficial nesta release. As instruções abaixo são experimentais e usam o AppImage ou o código-fonte com as bibliotecas nativas do Fedora. Se testar, [abra um relato de compatibilidade](https://github.com/mateusgg14/linux-clean-space/issues/new?template=distro_compatibility.md)!
 
 ## O que existe no Fedora
 
@@ -24,14 +24,14 @@ sudo dnf install python3 python3-gobject gtk3 webkit2gtk4.1 xdg-utils
 Baixe o AppImage:
 
 ```bash
-wget https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/Linux-Clean-Space-1.0.0-x86_64.AppImage
+wget https://github.com/mateusgg14/linux-clean-space/releases/download/v1.5.0/Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 Dê permissão de execução e inicie:
 
 ```bash
-chmod +x Linux-Clean-Space-1.0.0-x86_64.AppImage
-./Linux-Clean-Space-1.0.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.5.0-x86_64.AppImage
+./Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 O AppImage inclui o pywebview, mas usa o Python, o PyGObject, o GTK 3 e o WebKitGTK 4.1 do Fedora.
@@ -39,7 +39,7 @@ O AppImage inclui o pywebview, mas usa o Python, o PyGObject, o GTK 3 e o WebKit
 Se o FUSE não estiver disponível:
 
 ```bash
-APPIMAGE_EXTRACT_AND_RUN=1 ./Linux-Clean-Space-1.0.0-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 ## Opção 2 — código-fonte em um ambiente virtual (experimental)
@@ -102,7 +102,7 @@ Recursos específicos do Arch (pacman, `paccache`, pacotes órfãos) não existe
 Para o AppImage, apague o arquivo:
 
 ```bash
-rm Linux-Clean-Space-1.0.0-x86_64.AppImage
+rm Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 Para a instalação a partir do código-fonte, remova o diretório clonado e o ambiente virtual:

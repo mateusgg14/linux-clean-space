@@ -1,3 +1,11 @@
+linux-clean-space (1.5.0) unstable; urgency=medium
+
+  * Dedicated History tab, Home folders explorer, Quick PC cleanup bar with help tooltip.
+  * Live Deep Scan progress with real-time top folders, partial results on cancel, and Clear Cache.
+  * 5 balanced Settings tabs, 3D Dependencies Orbit, Android Phone via ADB, Gaming Dependencies, and EN/ES/PT translations.
+
+ -- Mateus Bastos Santos <187395472+mateusgg14@users.noreply.github.com>  Mon, 28 Dec 2026 16:00:00 +0000
+
 linux-clean-space (1.0.0) unstable; urgency=medium
 
   * First official release.

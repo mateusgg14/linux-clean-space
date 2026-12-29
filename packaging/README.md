@@ -1,7 +1,7 @@
 # Empacotamento
 
 Esta pasta contém os arquivos usados para gerar os pacotes oficiais do
-**Linux Clean Space 1.0.0**. Os artefatos finais são gravados em `dist/`, que não
+**Linux Clean Space 1.5.0**. Os artefatos finais são gravados em `dist/`, que não
 é versionado.
 
 ## Estrutura
@@ -22,13 +22,13 @@ packaging/
 └── THIRD_PARTY_NOTICES.md
 ```
 
-Os nomes publicados na release `v1.0.0` são:
+Os nomes publicados na release `v1.5.0` são:
 
 ```text
-linux-clean-space-1.0.0-1-any.pkg.tar.zst
-linux-clean-space_1.0.0_all.deb
-Linux-Clean-Space-1.0.0-x86_64.AppImage
-linux-clean-space-1.0.0.tar.gz
+linux-clean-space-1.5.0-1-any.pkg.tar.zst
+linux-clean-space_1.5.0_all.deb
+Linux-Clean-Space-1.5.0-x86_64.AppImage
+linux-clean-space-1.5.0.tar.gz
 SHA256SUMS
 PKGBUILD
 linux-clean-space.install
@@ -55,7 +55,7 @@ bash packaging/debian/build-deb.sh
 Saída:
 
 ```text
-dist/linux-clean-space_1.0.0_all.deb
+dist/linux-clean-space_1.5.0_all.deb
 ```
 
 O script monta a árvore em `build/debian/root`, instala o código em
@@ -75,8 +75,8 @@ e destrutivo de isolamento de blocos defeituosos (`mkfs.ext4`, `dumpe2fs` e `pke
 Para inspecionar sem instalar:
 
 ```bash
-dpkg-deb -I dist/linux-clean-space_1.0.0_all.deb
-dpkg-deb -c dist/linux-clean-space_1.0.0_all.deb
+dpkg-deb -I dist/linux-clean-space_1.5.0_all.deb
+dpkg-deb -c dist/linux-clean-space_1.5.0_all.deb
 ```
 
 Se o host não tiver `dpkg-deb`, use `ar t` e `tar -tzf` nos membros do arquivo.
@@ -90,7 +90,7 @@ bash packaging/appimage/build-appimage.sh
 Saída:
 
 ```text
-dist/Linux-Clean-Space-1.0.0-x86_64.AppImage
+dist/Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 O script:
@@ -107,7 +107,7 @@ O AppImage **não** inclui Python, PyGObject, GTK 3 nem WebKitGTK 4.1. Essas
 bibliotecas precisam existir no sistema. Para testar sem interface gráfica:
 
 ```bash
-./dist/Linux-Clean-Space-1.0.0-x86_64.AppImage --versao
+./dist/Linux-Clean-Space-1.5.0-x86_64.AppImage --versao
 ```
 
 ## Arch Linux e CachyOS
@@ -115,18 +115,18 @@ bibliotecas precisam existir no sistema. Para testar sem interface gráfica:
 O `PKGBUILD` baixa o tarball publicado em:
 
 ```text
-https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/linux-clean-space-1.0.0.tar.gz
+https://github.com/mateusgg14/linux-clean-space/releases/download/v1.5.0/linux-clean-space-1.5.0.tar.gz
 ```
 
 Por isso o checksum só pode ser preenchido depois que o tarball final existir.
 O fluxo de release é:
 
-1. Gerar `dist/linux-clean-space-1.0.0.tar.gz` sem `packaging/arch/` (para não
+1. Gerar `dist/linux-clean-space-1.5.0.tar.gz` sem `packaging/arch/` (para não
    criar dependência circular entre o tarball e o checksum do PKGBUILD).
 2. Calcular o SHA-256:
 
    ```bash
-   sha256sum dist/linux-clean-space-1.0.0.tar.gz
+   sha256sum dist/linux-clean-space-1.5.0.tar.gz
    ```
 
 3. Substituir `sha256sums=('SKIP')` pelo valor em `packaging/arch/PKGBUILD`.
@@ -137,12 +137,12 @@ Para compilar a partir da release:
 ```bash
 mkdir -p ~/linux-clean-space-arch
 cd ~/linux-clean-space-arch
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/PKGBUILD
-curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/linux-clean-space.install
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.5.0/PKGBUILD
+curl -LO https://github.com/mateusgg14/linux-clean-space/releases/download/v1.5.0/linux-clean-space.install
 makepkg -si
 ```
 
-O pacote resultante é `linux-clean-space-1.0.0-1-any.pkg.tar.zst`.
+O pacote resultante é `linux-clean-space-1.5.0-1-any.pkg.tar.zst`.
 
 Para testar o PKGBUILD antes de publicar, crie o tarball localmente, copie
 `PKGBUILD` e `linux-clean-space.install` para uma pasta de teste, ajuste
@@ -161,7 +161,7 @@ desktop-file-validate packaging/common/linux-clean-space.desktop
 
 Depois de gerar cada pacote, confira:
 
-- o launcher responde `--versao` com `Linux Clean Space 1.0.0`;
+- o launcher responde `--versao` com `Linux Clean Space 1.5.0`;
 - o `.desktop` e o metainfo estão nos caminhos esperados;
 - os ícones SVG e PNG existem;
 - os arquivos de documentação e a licença estão incluídos;
