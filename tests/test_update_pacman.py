@@ -166,8 +166,10 @@ class PacmanUpdateTests(unittest.TestCase):
     def test_frontend_defines_update_modal_and_cancel_button(self):
         html = backend.HTML
         self.assertIn("function updateModal(", html)
+        self.assertIn("function upToDateModal(", html)
         self.assertIn('else if(a==="updmodal"){updateModal()}', html)
         self.assertIn('if(S.update&&S.update.ok&&S.update.disponivel){updateModal()}', html)
+        self.assertIn("O que mudou da v", html)
         self.assertIn("Cancelar</button>", html)
 
 

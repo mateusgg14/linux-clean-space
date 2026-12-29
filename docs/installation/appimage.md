@@ -1,8 +1,8 @@
 # Instalação via AppImage
 
-Guia para executar o **Linux Clean Space 1.0.0** como AppImage.
+Guia para executar o **Linux Clean Space 1.5.0** como AppImage.
 
-> **Status de validação:** o AppImage foi gerado e testado no CachyOS com `--versao`, servidor local e `/api/health`. A janela nativa a partir do AppImage não foi testada nesta preparação. O AppImage **não é totalmente autocontido**: ele inclui o código do aplicativo e o pywebview, mas usa o Python, o PyGObject, o GTK 3 e o WebKitGTK 4.1 do sistema.
+> **Status de validação:** o AppImage foi gerado e testado no CachyOS (Arch Linux / KDE Plasma / Wayland) com janela nativa, ícone Wayland, bandeja do sistema, SMART ao vivo via UDisks2 e atualização interna com verificação SHA-256. O AppImage **não é totalmente autocontido**: ele inclui o código do aplicativo e o pywebview, mas usa o Python, o PyGObject, o GTK 3 e o WebKitGTK 4.1 do sistema.
 
 ## Requisitos do sistema
 
@@ -36,20 +36,20 @@ O `python-pywebview`/`python3-webview` **não** é necessário para o AppImage, 
 
 ## Baixar
 
-Baixe `Linux-Clean-Space-1.0.0-x86_64.AppImage` na release:
+Baixe `Linux-Clean-Space-1.5.0-x86_64.AppImage` na release:
 
-<https://github.com/mateusgg14/linux-clean-space/releases/tag/v1.0.0>
+<https://github.com/mateusgg14/linux-clean-space/releases/tag/v1.5.0>
 
 Ou pelo terminal:
 
 ```bash
-wget https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/Linux-Clean-Space-1.0.0-x86_64.AppImage
+wget https://github.com/mateusgg14/linux-clean-space/releases/download/v1.5.0/Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 ## Dar permissão de execução
 
 ```bash
-chmod +x Linux-Clean-Space-1.0.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 Pela interface gráfica: clique com o botão direito no arquivo → **Propriedades** → **Permissões** → marque **Permitir executar arquivo como programa**.
@@ -57,7 +57,7 @@ Pela interface gráfica: clique com o botão direito no arquivo → **Propriedad
 ## Executar
 
 ```bash
-./Linux-Clean-Space-1.0.0-x86_64.AppImage
+./Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 Também é possível dar duplo clique no arquivo, dependendo do gerenciador de arquivos.
@@ -65,13 +65,13 @@ Também é possível dar duplo clique no arquivo, dependendo do gerenciador de a
 Para conferir a versão sem abrir a janela:
 
 ```bash
-./Linux-Clean-Space-1.0.0-x86_64.AppImage --versao
+./Linux-Clean-Space-1.5.0-x86_64.AppImage --versao
 ```
 
 Saída esperada:
 
 ```text
-Linux Clean Space 1.0.0
+Linux Clean Space 1.5.0
 ```
 
 ## Se o AppImage não iniciar
@@ -81,7 +81,7 @@ Linux Clean Space 1.0.0
 Alguns sistemas não têm o FUSE necessário para montar AppImages. Execute extraindo temporariamente:
 
 ```bash
-APPIMAGE_EXTRACT_AND_RUN=1 ./Linux-Clean-Space-1.0.0-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 **Erro de importação do PyGObject ou WebKitGTK**
@@ -98,16 +98,16 @@ Confirme o pacote `gir1.2-webkit2-4.1` (Debian/Ubuntu) ou `webkit2gtk-4.1` (Arch
 
 ## Atualizar
 
-O AppImage não possui atualização automática. Baixe o arquivo da nova versão, dê permissão de execução e use o novo arquivo. Você pode apagar o antigo depois de confirmar que o novo funciona.
+O AppImage possui **atualização integrada dentro do aplicativo** (em **Verificar atualizações** na barra lateral ou em **Configurações › Geral**): ao confirmar, o app baixa a nova versão da release oficial, verifica o **SHA-256** (`SHA256SUMS.txt`), substitui o arquivo de forma atômica e atualiza o atalho `.desktop` caso exista.
 
-Os dados do usuário em `~/.local/share/linux-clean-space` são preservados entre versões.
+Se preferir atualizar manualmente, baixe o arquivo da nova versão, dê permissão de execução e substitua o antigo. Os dados do usuário em `~/.local/share/linux-clean-space` são preservados entre versões.
 
 ## Desinstalar
 
 O AppImage não instala arquivos no sistema. Para removê-lo:
 
 ```bash
-rm Linux-Clean-Space-1.0.0-x86_64.AppImage
+rm Linux-Clean-Space-1.5.0-x86_64.AppImage
 ```
 
 Se quiser apagar também os dados locais do aplicativo:
@@ -120,10 +120,10 @@ rm -rf ~/.local/share/linux-clean-space
 
 ## Verificar a integridade
 
-Se você baixou o arquivo `SHA256SUMS` junto com a release:
+Se você baixou o arquivo `SHA256SUMS.txt` junto com a release:
 
 ```bash
-sha256sum -c --ignore-missing SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS.txt
 ```
 
 O comando deve mostrar `OK` para o AppImage baixado.

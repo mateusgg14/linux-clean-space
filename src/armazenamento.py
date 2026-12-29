@@ -10450,9 +10450,12 @@ html.lcs-light .actionbar,html.lcs-light .trashbar{background:rgba(255,255,255,.
 .qk-item b{font-size:13.5px;font-weight:600}
 .qk-item small{display:block;font-size:11.5px;color:var(--mut)}
 .upd-head{display:flex;align-items:center;gap:12px;margin-bottom:10px}
-.upd-ic{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;background:var(--accs);border:1px solid var(--accb);flex:none}
+.upd-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--accs);border:1px solid var(--accb);flex:none}
+.upd-ic.ok{background:var(--oks);border-color:var(--okb)}
 .upd-ic img{width:28px;height:28px;border-radius:6px}
-.upd-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
+.upd-sub{font-size:12.5px;color:var(--mut);margin-top:2px}
+.upd-lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:12px 0 -6px}
+.upd-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px}
 .upd-ver{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:650;padding:2px 9px;border-radius:999px;background:var(--accs);color:var(--accsfg);border:1px solid var(--accb)}
 .upd-sha{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--oks);color:var(--okfg);border:1px solid var(--okb)}
 .upd-notes{margin-top:12px;padding:14px 16px;border-radius:10px;background:var(--card2);border:1px solid var(--line);max-height:290px;overflow:auto;font-size:13px;line-height:1.55;color:var(--fg)}
@@ -11977,6 +11980,8 @@ I18N_RE.push(
  [/^Temporários do PC · (.+)$/,(m,a)=>"PC temp files · "+a],
  [/^Caches \+ Temporários · (.+)$/,(m,a)=>"Caches + Temp · "+a],
  [/^Limpar caches \+ temporários · (.+)$/,(m,a)=>"Clean caches + temp · "+a],
+ [/^O que mudou da v(.+) para a v(.+)$/,(m,a,b)=>"What changed from v"+a+" to v"+b],
+ [/^O que há nesta versão \(v(.+)\)$/,(m,a)=>"What's in this version (v"+a+")"],
  [/^Caches de jogos · (.+)$/,(m,a)=>"Game caches · "+a],
  [/^Caches de dev · (.+)$/,(m,a)=>"Dev caches · "+a],
  [/^Downloads incompletos · (.+)$/,(m,a)=>"Incomplete downloads · "+a],
@@ -12005,6 +12010,8 @@ I18N_RE_ES.push(
  [/^Temporários do PC · (.+)$/,(m,a)=>"Temporales del PC · "+a],
  [/^Caches \+ Temporários · (.+)$/,(m,a)=>"Cachés + Temporales · "+a],
  [/^Limpar caches \+ temporários · (.+)$/,(m,a)=>"Limpiar cachés + temporales · "+a],
+ [/^O que mudou da v(.+) para a v(.+)$/,(m,a,b)=>"Qué cambió de v"+a+" a v"+b],
+ [/^O que há nesta versão \(v(.+)\)$/,(m,a)=>"Qué hay en esta versión (v"+a+")"],
  [/^(\d+) grupos de cópias$/,(m,a)=>a+" grupos de copias"],
  [/^(\d+) parados há (\d+)\+ meses$/,(m,a,b)=>a+" sin uso hace "+b+"+ meses"],
  [/^Caches de jogos · (.+)$/,(m,a)=>"Cachés de juegos · "+a],
@@ -12084,6 +12091,7 @@ Object.assign(I18N,{
  "Dependências":"Dependencies","Limpeza e dados":"Cleanup & data","Pacotes, Flatpak e apps":"Packages, Flatpak & apps","Encontrados até agora:":"Found so far:",
  "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Cleans only regenerable system caches and temporary files (such as /tmp, package caches, shaders, and dev tools). Always asks for confirmation and never deletes personal documents.",
  "Maiores pastas":"Largest folders","Antigos e grandes":"Old & large","Ver detalhes por tipo":"View details by type","Ocultar detalhes por tipo":"Hide details by type","Explorar todas ›":"Explore all ›","Nova verificação":"New scan",
+ "✓ Tudo atualizado":"✓ Up to date","Você já está na versão mais recente do aplicativo.":"You are already on the latest version of the app.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Downloading and building the new version (may ask for your password to install)...",
  "Apagar caches do PC?":"Clear PC caches?","Apagar temporários do PC?":"Clear PC temp files?","Apagar caches de jogos?":"Clear game caches?","Apagar caches de desenvolvimento?":"Clear dev caches?","Apagar downloads incompletos?":"Clear incomplete downloads?","Apagar caches e temporários do PC?":"Clear PC caches and temp files?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these system categories will be cleaned. No personal documents are deleted.",
  "Dados e caches do aplicativo":"App data & caches","Só o Linux Clean Space":"Linux Clean Space only",
@@ -12155,6 +12163,7 @@ Object.assign(I18N_ES,{
  "Dependências":"Dependencias","Limpeza e dados":"Limpieza y datos","Pacotes, Flatpak e apps":"Paquetes, Flatpak y apps","Encontrados até agora:":"Encontrados hasta ahora:",
  "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Limpia solo cachés y archivos temporales recreables del sistema (como /tmp, cachés de paquetes, shaders y herramientas de desarrollo). Siempre pide confirmación y nunca borra documentos personales.",
  "Maiores pastas":"Carpetas más grandes","Antigos e grandes":"Antiguos y grandes","Ver detalhes por tipo":"Ver detalles por tipo","Ocultar detalhes por tipo":"Ocultar detalles por tipo","Explorar todas ›":"Explorar todas ›","Nova verificação":"Nuevo análisis",
+ "✓ Tudo atualizado":"✓ Todo actualizado","Você já está na versão mais recente do aplicativo.":"Ya tienes la versión más reciente de la aplicación.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Descargando y compilando la nueva versión (puede pedir tu contraseña para instalar)...",
  "Minha pasta pessoal tem ":"Mi carpeta personal tiene ",". Dá para recuperar cerca de ":". Se puede recuperar cerca de "," com ":" con ","duplicados, arquivos antigos":"duplicados, archivos antiguos","arquivos antigos":"archivos antiguos","lixo provável, duplicados, arquivos antigos":"basura probable, duplicados, archivos antiguos",
  "Apagar caches do PC?":"¿Borrar cachés del PC?","Apagar temporários do PC?":"¿Borrar temporales del PC?","Apagar caches de jogos?":"¿Borrar cachés de juegos?","Apagar caches de desenvolvimento?":"¿Borrar cachés de desarrollo?","Apagar downloads incompletos?":"¿Borrar descargas incompletas?","Apagar caches e temporários do PC?":"¿Borrar cachés y temporales del PC?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Solo se limpiarán archivos recreables de estas categorías del sistema. No se borra ningún documento personal.",
@@ -15551,7 +15560,7 @@ document.addEventListener("click",async ev=>{
   else if(a==="opengithub"){post("/api/open-github",{})}
   else if(a==="togglebg"){S.cfg.segundo_plano=!S.cfg.segundo_plano;saveCfg();renderSettings()}
   else if(a==="updchecknow"){S.updStatus="Verificando...";renderSettings();await checkUpdates(true,12000);S.updStatus=S.update&&S.update.ok?(S.update.disponivel?`Nova versão v${S.update.ultima} disponível!`:"Você já está na versão mais recente."):"Não foi possível verificar agora.";if(S.view==="settings")renderSettings()}
-  else if(a==="sideupdcheck"){const seq=(S._updSeq=(S._updSeq||0)+1);modal(`<h4>Verificando atualizações…</h4><div class="mut"><span class="spin"></span> Consultando o repositório no GitHub.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button></div>`);await checkUpdates(true,12000);if(S._updSeq!==seq||!document.querySelector(".modalbg"))return;if(S.update&&S.update.ok&&S.update.disponivel){updateModal()}else if(S.update&&S.update.ok){modal(`<h4 class="ok">✓ Tudo atualizado</h4><div class="mut">Você já está na versão mais recente (<b>v${esc(VERSAO)}</b>).</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4>Não foi possível verificar</h4><div class="mut">Não foi possível consultar atualizações agora. Verifique sua conexão e tente novamente.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
+  else if(a==="sideupdcheck"){const seq=(S._updSeq=(S._updSeq||0)+1);modal(`<h4>Verificando atualizações…</h4><div class="mut"><span class="spin"></span> Consultando o repositório no GitHub.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button></div>`);await checkUpdates(true,12000);if(S._updSeq!==seq||!document.querySelector(".modalbg"))return;if(S.update&&S.update.ok&&S.update.disponivel){updateModal()}else if(S.update&&S.update.ok){upToDateModal()}else{modal(`<h4>Não foi possível verificar</h4><div class="mut">Não foi possível consultar atualizações agora. Verifique sua conexão e tente novamente.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
   else if(a==="updmodal"){updateModal()}
   else if(a==="updapply"){const pac=S.update&&S.update.pacman_install;modal(`<h4>Atualizando aplicativo...</h4><div class="mut"><span class="spin"></span> ${pac?"Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Baixando a nova versão do repositório oficial..."}</div>`);let r={};try{r=await post("/api/update/apply",{})}catch(e){r={ok:false,error:String(e)}}if(r.ok&&r.restart_required){S.updateApplied=true;syncSide();modal(`<h4 class="ok">✓ Atualização concluída${r.dry?" (simulação)":""}</h4><div class="mut">A versão <b>v${esc(r.version||"")}</b> foi instalada. <b>Reinicie o Linux Clean Space</b> para aplicar as novidades.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}else if(r.ok&&r.manual){modal(`<h4>Página da release aberta</h4><div class="mut">Como o aplicativo não está rodando a partir de um AppImage gravável, abrimos a página oficial da release no navegador para você atualizar.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4 class="err">Não foi possível atualizar</h4><div class="err">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Fechar</button></div>`)}}
   else if(a==="updrestart"){modal(`<h4 class="ok">Reinicie o aplicativo</h4><div class="mut">A nova versão já foi baixada e aplicada. Feche completamente o Linux Clean Space (inclusive na bandeja, se o segundo plano estiver ativo) e abra novamente para usar a atualização.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}
@@ -15638,7 +15647,15 @@ function updateModal(custom){
   const dateTxt=u.published_at?`<span class="small mut">${esc(u.published_at)}</span>`:"";
   const shaPill=(u.sha256_ok||u.sha256sums_url)?`<span class="upd-sha">✓ SHA-256 verificado</span>`:"";
   const notesHtml=renderUpdateNotes(u.notas||"");
-  modal(`<div class="upd-head"><div class="upd-ic"><img src="/logo.svg" alt=""></div><div><h4 style="margin:0">Atualização disponível</h4><div class="upd-meta"><span class="upd-ver">v${esc(VERSAO)} → v${esc(verNew)}</span>${shaPill}${dateTxt}</div></div></div>${notesHtml?`<div class="upd-notes">${notesHtml}</div>`:`<div class="mut mt10">Uma nova versão está disponível no repositório oficial.</div>`}<div class="btns" style="margin-top:16px"><button class="btn" data-a="closemodal">Depois</button><button class="btn" data-a="opengithub">Ver no GitHub ↗</button><button class="btn pri" data-a="updapply">Atualizar agora</button></div>`);
+  modal(`<div class="upd-head"><div class="upd-ic"><img src="/logo.svg" alt=""></div><div><h4 style="margin:0">Atualização disponível</h4><div class="upd-meta"><span class="upd-ver">v${esc(VERSAO)} → v${esc(verNew)}</span>${shaPill}${dateTxt}</div></div></div>${notesHtml?`<div class="upd-lbl">O que mudou da v${esc(VERSAO)} para a v${esc(verNew)}</div><div class="upd-notes">${notesHtml}</div>`:`<div class="mut mt10">Uma nova versão está disponível no repositório oficial.</div>`}<div class="btns" style="margin-top:16px"><button class="btn" data-a="closemodal">Depois</button><button class="btn" data-a="opengithub">Ver no GitHub ↗</button><button class="btn pri" data-a="updapply">Atualizar agora</button></div>`);
+}
+function upToDateModal(custom){
+  const u=custom||S.update||{};
+  const verCur=u.ultima||VERSAO;
+  const dateTxt=u.published_at?`<span class="small mut">${esc(u.published_at)}</span>`:"";
+  const shaPill=(u.sha256_ok||u.sha256sums_url)?`<span class="upd-sha">✓ SHA-256 verificado</span>`:"";
+  const notesHtml=renderUpdateNotes(u.notas||"");
+  modal(`<div class="upd-head"><div class="upd-ic ok"><img src="/logo.svg" alt=""></div><div><h4 class="ok" style="margin:0">✓ Tudo atualizado</h4><div class="upd-sub">Você já está na versão mais recente do aplicativo.</div><div class="upd-meta"><span class="upd-ver">v${esc(VERSAO)}</span>${shaPill}${dateTxt}</div></div></div>${notesHtml?`<div class="upd-lbl">O que há nesta versão (v${esc(verCur)})</div><div class="upd-notes">${notesHtml}</div>`:""}<div class="btns" style="margin-top:16px"><button class="btn" data-a="opengithub">Ver no GitHub ↗</button><button class="btn pri" data-a="closemodal">Fechar</button></div>`);
 }
 function phoneParseAddr(raw,pref){
   const txt=String(raw||"").trim();

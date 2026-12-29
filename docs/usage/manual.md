@@ -1,6 +1,17 @@
-# Manual do usuário — Linux Clean Space 1.0.0
+# Manual do usuário — Linux Clean Space 1.5.0
 
-Este manual descreve a interface e as operações do **Linux Clean Space**. A interface está em português; os nomes dos botões aparecem entre aspas.
+Este manual descreve a interface e as operações do **Linux Clean Space**. A interface detecta automaticamente o idioma do sistema na primeira abertura e suporta **Português**, **English** e **Español** (com troca instantânea em **Configurações**).
+
+## Novidades desde a 1.0.0 (resumo até a v1.5.0)
+
+Além das telas básicas detalhadas abaixo, o aplicativo passou a contar com:
+
+- **Limpeza rápida do PC na Visão geral** (com tooltip `?`) e explorador **Pastas da Home** (incluindo pastas ocultas como `.minecraft`, `.gemini`, `Jogos`, com opção de fixar).
+- **Aba dedicada `Histórico`** na barra lateral com gráfico de barras, filtro por texto, *Exportar auditoria (.md)* e **Desfazer lote**.
+- **Dependências de jogos** (Proton-GE, runners de Steam/Bottles/Heroic/Lutris e prefixos `compatdata` órfãos) + seleção múltipla em lote em *Aplicativos instalados*.
+- **Verificação profunda ao vivo** com maiores pastas em tempo real, resultado parcial ao cancelar, `Nova verificação` em destaque e `Apagar cache`.
+- **Celular (Android via ADB, sem root)** em *Dispositivos › Celular* (USB ou Wi-Fi com mDNS e pareamento).
+- **Configurações em 5 abas** (*Geral*, *Proteções*, *Dependências* com Órbita 3D interativa, *Limpeza e dados* separando caches do PC e do aplicativo, e *Sobre*), tema Claro/Escuro/Sistema e atualização integrada com **SHA-256**.
 
 ## Antes de começar
 
@@ -8,7 +19,7 @@ O aplicativo precisa de:
 
 - Python 3.10+ e PyWebView 5.0+;
 - PyGObject, GTK 3 e WebKitGTK 4.1;
-- opcionalmente `pacman`/`paccache`, `flatpak`, `smartmontools`, `btrfs-progs`, `snapper`, `polkit` e `xdg-utils`.
+- opcionalmente `pacman`/`paccache`, `flatpak`, `smartmontools`, `btrfs-progs`, `snapper`, `polkit`, `xdg-utils`, `adb` (para a seção *Celular*) e `libayatana-appindicator` (para a bandeja em segundo plano).
 
 Consulte o guia da sua distribuição em [docs/installation](../installation/).
 

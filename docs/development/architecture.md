@@ -1,6 +1,6 @@
 # Arquitetura e segurança
 
-Este documento descreve como o **Linux Clean Space 1.0.0** funciona por dentro.
+Este documento descreve como o **Linux Clean Space (v1.5.0)** funciona por dentro.
 Ele foi escrito a partir do código publicado e não descreve recursos que não
 existem.
 
@@ -39,11 +39,12 @@ essa página numa janela nativa.
 
 | Arquivo | Responsabilidade |
 |---|---|
-| `src/main.py` | Argumentos de linha de comando, instância única, janela PyWebView, escolha do backend GTK, encerramento do servidor. |
-| `src/armazenamento.py` | Tokens, servidor HTTP, todas as rotas, regras de limpeza, verificação profunda, lixeira, SMART, Btrfs, instalação local e HTML/CSS/JS da interface. |
-| `tests/test_backend.py` | Testes unitários de caminhos, limpeza, configuração e permissões. |
-| `tests/test_http.py` | Testes de integração do servidor, autenticação e comandos `--instalar`/`--desinstalar`. |
-| `packaging/common/` | Entrada de menu e metainfo AppStream compartilhados pelos pacotes. |
+| `src/main.py` | Argumentos de linha de comando, instância única, janela PyWebView, ícone Wayland/bandeja, escolha do backend GTK, encerramento do servidor. |
+| `src/armazenamento.py` | Tokens, servidor HTTP (`127.0.0.1`), todas as rotas, regras de limpeza, verificação profunda, lixeira, histórico/auditoria, SMART via UDisks2/sysfs, Btrfs, auto-update (AppImage e `pacman`) com SHA-256, i18n (PT/EN/ES) e HTML/CSS/JS da interface. |
+| `src/celular.py` | Integração opcional com celulares Android via ADB (USB e Wi-Fi/mDNS, sem root): visão geral, apps Usuário/Sistema, verificação profunda com duplicados e lixeira dedicada com `.nomedia`. |
+| `src/helper.py` | Auxiliar privilegiado (Polkit) para operações opcionais que exigem root, como testes de superfície bloco a bloco. |
+| `tests/` | Suíte `unittest` com 179 testes cobrindo backend, HTTP, segurança, celular, dependências, i18n, v1.3–v1.5 e atualização via `pacman`. |
+| `packaging/common/` | Entrada de menu, policy Polkit e metainfo AppStream compartilhados pelos pacotes. |
 
 O backend é deliberadamente um arquivo grande: a interface e o servidor são
 servidos juntos, sem etapa de build. Isso simplifica o AppImage e o pacote

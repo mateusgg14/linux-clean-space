@@ -1,8 +1,8 @@
 # Instalação no Debian e Ubuntu
 
-Guia para instalar o **Linux Clean Space 1.0.0** em Debian 13 (Trixie) ou mais recente e Ubuntu 24.04 LTS ou mais recente.
+Guia para instalar o **Linux Clean Space 1.5.0** em Debian 13 (Trixie) ou mais recente e Ubuntu 24.04 LTS ou mais recente.
 
-> **Status de validação:** o pacote `.deb` desta versão foi gerado e inspecionado (controle, payload, permissões e execução de `--versao`). A instalação com `apt` **não foi executada** no ambiente de preparação. Trate este guia como o procedimento oficial, mas ainda sem validação em uma instalação real de Debian/Ubuntu.
+> **Status de validação:** o pacote `.deb` desta versão foi gerado e inspecionado no CI (Ubuntu 24.04: controle, payload, permissões e `--versao`). A instalação com `apt` em máquina real ainda **não foi testada** — validação prevista para próximas atualizações. Se você testar no Debian ou Ubuntu, conte o resultado abrindo uma issue de compatibilidade!
 
 ## Requisitos
 
@@ -17,21 +17,21 @@ O pacote declara essas dependências e o `apt` deve instalá-las automaticamente
 
 ## Baixar o pacote
 
-Baixe `linux-clean-space_1.0.0_all.deb` na página de releases:
+Baixe `linux-clean-space_1.5.0_all.deb` na página de releases:
 
-<https://github.com/mateusgg14/linux-clean-space/releases/tag/v1.0.0>
+<https://github.com/mateusgg14/linux-clean-space/releases/tag/v1.5.0>
 
 Ou pelo terminal:
 
 ```bash
-wget https://github.com/mateusgg14/linux-clean-space/releases/download/v1.0.0/linux-clean-space_1.0.0_all.deb
+wget https://github.com/mateusgg14/linux-clean-space/releases/download/v1.5.0/linux-clean-space_1.5.0_all.deb
 ```
 
 ## Instalar
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.0.0_all.deb
+sudo apt install ./linux-clean-space_1.5.0_all.deb
 ```
 
 Se o Ubuntu informar que `python3-webview` não foi encontrado, habilite o repositório `universe` e tente novamente:
@@ -39,14 +39,14 @@ Se o Ubuntu informar que `python3-webview` não foi encontrado, habilite o repos
 ```bash
 sudo add-apt-repository universe
 sudo apt update
-sudo apt install ./linux-clean-space_1.0.0_all.deb
+sudo apt install ./linux-clean-space_1.5.0_all.deb
 ```
 
 Para conferir o pacote antes de instalar:
 
 ```bash
-dpkg-deb -I linux-clean-space_1.0.0_all.deb
-dpkg-deb -c linux-clean-space_1.0.0_all.deb
+dpkg-deb -I linux-clean-space_1.5.0_all.deb
+dpkg-deb -c linux-clean-space_1.5.0_all.deb
 ```
 
 ## Executar
@@ -66,7 +66,7 @@ linux-clean-space --versao
 A saída esperada é:
 
 ```text
-Linux Clean Space 1.0.0
+Linux Clean Space 1.5.0
 ```
 
 ## Atualizar

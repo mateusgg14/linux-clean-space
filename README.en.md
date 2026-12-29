@@ -21,9 +21,20 @@
 
 <p align="center"><a href="README.md">🇧🇷 Português</a> &nbsp;|&nbsp; 🇺🇸 <strong>English</strong> &nbsp;|&nbsp; <a href="README.es.md">🇪🇸 Español</a></p>
 
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#safety-by-default">Safety</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#compatibility-and-validation">Compatibility</a> ·
+  <a href="SECURITY.md">Security policy</a>
+</p>
+
 ![Linux Clean Space overview](assets/screenshots/en/home.png)
 
 ## What it is
+
+> **Compatibility notice:** all versions released so far (`1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, and `1.5.0`) have been **tested only on CachyOS (Arch Linux)**. Support and packages for **Debian, Ubuntu, Fedora**, and other distributions have **not yet been tested on real hardware** and are planned for validation in upcoming updates.
 
 **Linux Clean Space** brings together, in one native window, the tools you need to understand and look after your computer's storage:
 
@@ -213,12 +224,16 @@ The full manual is at [docs/usage/manual.md](docs/usage/manual.md).
 
 | Environment | Status |
 |---|---|
-| CachyOS (Arch), source code + native window | **Tested** (174 automated tests) |
+| CachyOS (Arch), source code + native window | **Tested** (179 automated tests) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Tested** (native window, Wayland icon, system tray, and live SMART) |
-| Arch package | Built and validated with `makepkg` |
-| `.deb` package | Built and inspected in CI (Ubuntu 24.04); `apt` install not run on a live machine |
-| Real Ubuntu/Debian | **Not tested** in this preparation |
-| Fedora | **Experimental / not tested** |
+| Arch package (`1.5.0` and earlier) | **Tested on CachyOS** (built and installed with `makepkg` / `pacman`) |
+| `.deb` package (Debian / Ubuntu) | Built and inspected in CI (Ubuntu 24.04); **not tested** on a live machine (planned for upcoming updates) |
+| Real Ubuntu / Debian | **Not tested** — validation planned for upcoming updates |
+| Fedora | **Experimental / not tested** — planned for upcoming updates |
+
+**Testing history by version:** `1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, and `1.5.0` were tested only on **CachyOS (Arch)**; Debian, Ubuntu, and other distros have not been tested on real systems yet.
+
+> **Tested on Ubuntu, Debian, Fedora, or another distro?** [Submit a compatibility report](https://github.com/mateusgg14/linux-clean-space/issues/new?template=distro_compatibility.md) to help validate support!
 
 These limitations are detailed in the installation guides and in the [testing report](docs/development/testing.md).
 

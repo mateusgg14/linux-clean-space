@@ -1,8 +1,23 @@
-# Testes e validação — Linux Clean Space 1.1.0
+# Testes e validação — Linux Clean Space 1.5.0
 
-Este relatório registra o que foi realmente executado na preparação da versão
-1.1.0 (em **26 de dezembro de 2026**) e preserva o histórico da versão 1.0.0
-(em **23 de novembro de 2026**). Nenhum resultado abaixo foi inferido.
+Este relatório registra o que foi realmente executado até a versão **1.5.0**
+(em **28 de dezembro de 2026**) e preserva o histórico das versões anteriores.
+Nenhum resultado abaixo foi inferido.
+
+## Atualização v1.5.0 (2026-12-28)
+
+- **Compilação (`py_compile`):** `src/main.py`, `src/armazenamento.py`, `src/helper.py` e `src/celular.py` — **OK**.
+- **Suíte automatizada (`unittest`):** **179/179 testes passando** (localmente no CachyOS/Python 3.14 e no GitHub Actions em Python 3.10 e 3.12), cobrindo:
+  - caminhos de exclusão, travas de segurança, detector de perfis/logins, lixeira e desfazer por lote;
+  - modo `--dry-run`, pacotes/pastas protegidas, API HTTP e autenticação por token;
+  - gerenciamento de celular Android via ADB (`src/celular.py`), formatação inteligente de IP Wi-Fi e lixeira com `.nomedia`;
+  - detecção de idioma do sistema (`LC_ALL`/`LANG`) e traduções em PT, EN e ES;
+  - aba `Histórico`, explorador `Pastas da Home` (com fixação), caches internos do app (preservando `config.json`), detecção de logo da distro e atualização nativa via AppImage / `pacman` com verificação de SHA-256.
+- **Validação de sintaxe JS (`node --check`):** todos os blocos `<script>` embutidos validados sem erros.
+- **Teste ponta a ponta no CachyOS (Arch Linux / KDE Plasma / Wayland):** validado código-fonte, pacote Arch (`makepkg`/`pacman`) e AppImage `1.5.0`.
+- **Não testado em máquina real ainda:** instalação `.deb` em Ubuntu/Debian reais e execução no Fedora (previstos para validação nas próximas atualizações).
+
+---
 
 ## Atualização v1.1.0 (2026-12-26)
 
