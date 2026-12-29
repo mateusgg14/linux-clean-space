@@ -21,6 +21,15 @@
 
 <p align="center">🇧🇷 <strong>Português</strong> &nbsp;|&nbsp; <a href="README.en.md">🇺🇸 English</a> &nbsp;|&nbsp; <a href="README.es.md">🇪🇸 Español</a></p>
 
+<p align="center">
+  <a href="#recursos">Recursos</a> ·
+  <a href="#segurança-por-padrão">Segurança</a> ·
+  <a href="#instalação">Instalação</a> ·
+  <a href="#uso-rápido">Uso rápido</a> ·
+  <a href="#compatibilidade-e-validação-desta-versão">Compatibilidade</a> ·
+  <a href="SECURITY.md">Política de segurança</a>
+</p>
+
 ![Visão geral do Linux Clean Space](assets/screenshots/home.png)
 
 ## O que é
@@ -223,6 +232,8 @@ O manual completo está em [docs/usage/manual.md](docs/usage/manual.md).
 | Fedora | **Experimental / não testado** — previsto para as próximas atualizações |
 
 **Histórico de testes por versão:** `1.3.0`, `1.4.0`, `1.4.1`, `1.4.2` e `1.5.0` foram testadas apenas no **CachyOS (Arch)**; Debian, Ubuntu e outras distros ainda não foram testadas em uso real.
+
+> **Testou no Ubuntu, Debian, Fedora ou outra distro?** [Abra um relato de compatibilidade](https://github.com/mateusgg14/linux-clean-space/issues/new?template=distro_compatibility.md) para ajudar a validar o suporte!
 
 Essas limitações estão detalhadas nos guias de instalação e no [relatório de testes](docs/development/testing.md).
 
