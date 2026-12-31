@@ -11165,7 +11165,7 @@ html[data-side="mini"] .nav.nav-gh .gh-arrow{display:none}
 .apps-summary.adv-summary .asum .ai{width:30px;height:30px;border-radius:9px}
 .list.adv-list .adv-head{display:grid;grid-template-columns:68px minmax(0,1fr) auto;gap:14px;padding:8px 18px;background:var(--card2);border-bottom:1px solid var(--line);color:var(--mut);font-size:10.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
 .list.adv-list .adv-head span:last-child{text-align:right}
-.list.adv-list .card.app.app-item{grid-template-columns:34px minmax(0,1fr) auto;gap:12px;padding:9px 16px;min-height:58px}
+.list.adv-list .card.app.app-item{grid-template-columns:68px minmax(0,1fr) auto;gap:12px;padding:9px 16px;min-height:58px}
 .list.adv-list .app-item .aic{width:34px;height:34px;border-radius:9px}
 .list.adv-list .app-item .aic img{inset:2px;width:28px;height:28px}
 .list.adv-list .app-item .s{margin-top:3px}
@@ -11185,18 +11185,30 @@ html[data-side="mini"] .nav.nav-gh .gh-arrow{display:none}
 }
 /* Organização avançado 2026-12-26 */
 .apps-tabs-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+/* Abas de Aplicativos grudadas junto da busca ao rolar, compactas */
+.apps-sticky .apps-tabs-row{margin:0 0 8px;gap:8px}
+.apps-sticky .segctl{flex-wrap:nowrap;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.apps-sticky .segctl::-webkit-scrollbar{display:none}
+.apps-sticky .segctl button{padding:5px 11px;font-size:12.5px;white-space:nowrap}
+.apps-sticky .modo-sw{flex:none}
+@media(max-width:760px){.apps-sticky .segctl button{padding:5px 9px;font-size:12px}.apps-sticky .modo-sw button{padding:4px 7px}}
+body:has(.drybar:not([hidden])) .apps-sticky{top:38px}
+.apps-sticky{background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:0 14px 18px -14px rgba(0,0,0,.85)}
 .apps-tabs-row .modo-sw{margin-left:auto}
 .segctl .cnt{opacity:.92;background:rgba(255,255,255,.16);border-radius:999px;padding:0 7px;margin-left:7px;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .segctl button:not(.on) .cnt{background:var(--hover);color:var(--mut)}
 .semreg-chip{flex:none;border:1px solid var(--line2);background:var(--card2);color:var(--mut);border-radius:999px;padding:6px 12px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
 .semreg-chip:hover{color:var(--fg);border-color:var(--accb)}
 .semreg-chip.on{background:var(--accs);color:var(--accsfg);border-color:var(--accb)}
-.fb-hint{font-size:11.5px;color:var(--faint)}
+.fb-hint{font-size:11.5px;color:var(--faint);width:100%}
+.filt-badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:7px;border-radius:999px;background:var(--acc);color:#fff;font-size:11px;font-weight:750;font-variant-numeric:tabular-nums;vertical-align:-3px}
+.apps-filter-summary{width:100%;display:flex;flex-direction:column;gap:8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.apps-filter-summary .apps-stats{flex-wrap:wrap}
 .stickybar{top:0;z-index:6}
 .app-item{cursor:pointer}
 .app-item .aic{width:40px;height:40px;flex:none}
-.list.adv-list .app-item .aic{width:40px;height:40px}
-.list.adv-list .app-item .aic img{inset:3px;width:32px;height:32px}
+.list.adv-list .app-item .aic{width:34px;height:34px}
+.list.adv-list .app-item .aic img{inset:2px;width:28px;height:28px}
 .aic.has-img img{object-fit:contain}
 .meta-cols{display:grid;grid-template-columns:minmax(120px,auto) minmax(0,1fr);gap:4px 12px;align-items:center;width:100%}
 .mc-orig{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
@@ -11206,6 +11218,20 @@ html[data-side="mini"] .nav.nav-gh .gh-arrow{display:none}
 .szbar i{display:block;height:100%;border-radius:999px;background:var(--acc)}
 .app-btnrow{display:flex;align-items:center;gap:7px}
 .app-btnrow .btn:disabled{opacity:.42;cursor:not-allowed}
+/* Cadeado do Proteger: arco aberto, fecha com elasticidade ao proteger */
+.btn-protect{display:inline-flex;align-items:center;gap:6px}
+.btn-protect .lock-ic{width:15px;height:15px;flex:none;overflow:visible}
+.btn-protect .lock-shackle{transform-origin:8px 11px;transform:rotate(-26deg);transition:transform .45s cubic-bezier(.34,1.56,.64,1)}
+.btn-protect .lock-body{fill:transparent;transition:fill .35s ease}
+.btn-protect .lock-hole{fill:currentColor;stroke:none}
+.btn-protect.is-protected,html.lcs-light .btn-protect.is-protected{background:#14b8a6;border-color:#14b8a6;color:#032b28;font-weight:650}
+.btn-protect.is-protected .lock-shackle{transform:rotate(0deg)}
+.btn-protect.is-protected .lock-body{fill:#99f6e4}
+.btn-protect.just-locked{animation:lockPulse .7s ease}
+.btn-protect.animating:disabled{opacity:1;cursor:wait}
+@keyframes lockPulse{0%{box-shadow:0 0 0 0 rgba(20,184,166,.55)}100%{box-shadow:0 0 0 14px rgba(20,184,166,0)}}
+.subrow.is-protected .sn{opacity:.6}
+@media(prefers-reduced-motion:reduce){.btn-protect .lock-shackle,.btn-protect .lock-body{transition:none}.btn-protect.just-locked{animation:none}}
 .apps-empty{display:flex;flex-direction:column;align-items:center;gap:6px}
 .apps-empty b{color:var(--fg);font-size:15px}
 .apps-empty .ae-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--hover);color:var(--mut)}
@@ -11696,6 +11722,10 @@ IC.deepscan='<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><line
 IC.gamepad='<rect x="2" y="6" width="20" height="12" rx="4"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15.5" cy="10.5" r="1" style="fill:currentColor"/><circle cx="17.5" cy="13.5" r="1" style="fill:currentColor"/>';
 IC.code='<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>';
 const svg=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[n]||IC.folder}</svg>`;
+const lockIc=()=>`<svg class="lock-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="lock-shackle" d="M8 11V7.5a4 4 0 0 1 8 0V11"/><rect class="lock-body" x="4.5" y="11" width="15" height="9.5" rx="2.4"/><circle class="lock-hole" cx="12" cy="15.1" r="1.35"/><path d="M12 16.1v1.7"/></svg>`;
+const protectBtn=(prot,attrs,title,cls,label)=>`<button type="button" class="btn btn-protect${cls?" "+cls:""}${prot?" is-protected":""}" ${attrs} aria-pressed="${!!prot}" title="${esc(title||"")}">${lockIc()}<span class="protect-label">${label||(prot?"Protegido":"Proteger")}</span></button>`;
+const protectDelay=()=>(window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches)?0:560;
+function animateProtect(el,prot){if(!el)return;el.classList.toggle("is-protected",prot);el.classList.remove("just-locked","just-unlocked");void el.offsetWidth;el.classList.add(prot?"just-locked":"just-unlocked","animating");el.setAttribute("aria-pressed",String(!!prot));const l=el.querySelector(".protect-label");if(l)l.textContent=prot?"Protegido":"Proteger";el.disabled=true}
 const appIc=y=>{const t=String(y.rotulo||y.nome||"?").trim();return `<span class="aic">${esc((t[0]||"?").toUpperCase())}${y.icon?`<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(y.icon)}">`:""}</span>`};
 function firstOpen(k){const c=S.cats.find(x=>x.key===k);if(!c||!c.sub)return;S.seen=S.seen||new Set();if(!S.seen.has(k)){S.seen.add(k);S.open.add(k)}}
 async function loadDet(k){if(!S.open.has(k)||S.det[k])return;const r=await api("/api/details?key="+encodeURIComponent(k));S.det[k]=r.items||[];if(S.view==="home")renderHome()}
@@ -11757,7 +11787,7 @@ Object.assign(I18N,{
 "Buscar aplicativo ou pacote":"Search app or package","Pesquisar aplicativos":"Search apps","Ordenar por":"Sort by","Nome (A–Z)":"Name (A–Z)","Mais recentes":"Most recent","Mais tempo sem uso":"Longest unused",
 "Reler pacotes e uso":"Re-read packages and usage","Uso":"Usage","Filtrar por uso":"Filter by usage","calculando uso...":"calculating usage...","Calculando uso...":"Calculating usage...",
 "Nenhum aplicativo encontrado com estes filtros.":"No apps found with these filters.","Pacote":"Package","Estado · Tamanho":"State · Size","Componente do sistema operacional":"Operating system component",
-"Nenhum aplicativo instalado usa este pacote.":"No installed app uses this package.","Há uma versão mais nova instalada.":"A newer version is installed.","Versão antiga":"Old version","Usado por:":"Used by:","Em execução":"Running","Dados pessoais:":"Personal data:",
+"Nenhum aplicativo instalado usa este pacote.":"No installed app uses this package.","Há uma versão mais nova instalada.":"A newer version is installed.","Versão antiga":"Old version","Usado por:":"Used by:","Limpar":"Clear","Estado:":"State:","Sistema:":"System:","Protegido por você:":"Protected by you:","está na sua lista de proteção.":"it is on your protection list.","Órfão:":"Orphan:","nenhum pacote exige este item.":"no package requires this item.","Opcional:":"Optional:","recurso extra de":"extra feature of","Versão antiga:":"Old version:","há uma versão mais nova instalada.":"a newer version is installed.","Exigido por:":"Required by:","Uso:":"Usage:","Duplicado:":"Duplicate:","outra pasta com o mesmo nome (maiúsculas/minúsculas).":"another folder with the same name (case only).","Versão mais antiga":"Older version","deste runner na mesma pasta.":"of this runner in the same folder.","de recurso extra que ninguém exige.":"of extra features nobody requires.","Auditoria precisa de revisão:":"Audit needs review:","Varredura cruzada concluída · tudo em ordem.":"Cross-check complete · all good.","Sem dependências órfãs;":"No orphan dependencies;","pacotes essenciais protegidos.":"essential packages protected.","nesta lista":"in this list","Em execução":"Running","Dados pessoais:":"Personal data:",
 "Pesquisar na web":"Search the web","Proteger pacote":"Protect package","Mostrar mais 100":"Show 100 more","item":"item","itens":"items","exibidos":"shown","protegidos/necessários":"protected/required",
 "Espaço livre":"Free space","Disponível":"Available","O que você quer limpar?":"What do you want to clean?","Marque só os apps que quiser limpar:":"Tick only the apps you want to clean:",
 "Toque numa bolha para marcar. Quanto maior a bolha, mais espaço ela ocupa.":"Tap a bubble to select it. The bigger the bubble, the more space it takes.","Só você decide (toque abre a pasta)":"You decide (tap opens the folder)",
@@ -11848,7 +11878,7 @@ const I18N_ES={
 "Buscar aplicativo ou pacote":"Buscar aplicación o paquete","Pesquisar aplicativos":"Buscar aplicaciones","Ordenar por":"Ordenar por","Nome (A–Z)":"Nombre (A–Z)","Mais recentes":"Más recientes","Mais tempo sem uso":"Más tiempo sin uso",
 "Reler pacotes e uso":"Volver a leer paquetes y uso","Uso":"Uso","Filtrar por uso":"Filtrar por uso","calculando uso...":"calculando uso...","Calculando uso...":"Calculando uso...",
 "Nenhum aplicativo encontrado com estes filtros.":"No se encontraron aplicaciones con estos filtros.","Pacote":"Paquete","Estado · Tamanho":"Estado · Tamaño","Componente do sistema operacional":"Componente del sistema operativo",
-"Nenhum aplicativo instalado usa este pacote.":"Ninguna aplicación instalada usa este paquete.","Há uma versão mais nova instalada.":"Hay una versión más nueva instalada.","Versão antiga":"Versión antigua","Usado por:":"Usado por:","Em execução":"En ejecución","Dados pessoais:":"Datos personales:",
+"Nenhum aplicativo instalado usa este pacote.":"Ninguna aplicación instalada usa este paquete.","Há uma versão mais nova instalada.":"Hay una versión más nueva instalada.","Versão antiga":"Versión antigua","Usado por:":"Usado por:","Limpar":"Limpiar","Estado:":"Estado:","Sistema:":"Sistema:","Protegido por você:":"Protegido por ti:","está na sua lista de proteção.":"está en tu lista de protección.","Órfão:":"Huérfano:","nenhum pacote exige este item.":"ningún paquete exige este elemento.","Opcional:":"Opcional:","recurso extra de":"función extra de","Versão antiga:":"Versión antigua:","há uma versão mais nova instalada.":"hay una versión más nueva instalada.","Exigido por:":"Exigido por:","Uso:":"Uso:","Duplicado:":"Duplicado:","outra pasta com o mesmo nome (maiúsculas/minúsculas).":"otra carpeta con el mismo nombre (mayúsculas/minúsculas).","Versão mais antiga":"Versión más antigua","deste runner na mesma pasta.":"de este runner en la misma carpeta.","de recurso extra que ninguém exige.":"de funciones extra que nadie exige.","Auditoria precisa de revisão:":"La auditoría necesita revisión:","Varredura cruzada concluída · tudo em ordem.":"Verificación cruzada completa · todo en orden.","Sem dependências órfãs;":"Sin dependencias huérfanas;","pacotes essenciais protegidos.":"paquetes esenciales protegidos.","nesta lista":"en esta lista","Em execução":"En ejecución","Dados pessoais:":"Datos personales:",
 "Pesquisar na web":"Buscar en la web","Proteger pacote":"Proteger paquete","Mostrar mais 100":"Mostrar 100 más","item":"elemento","itens":"elementos","exibidos":"mostrados","protegidos/necessários":"protegidos/necesarios",
 "Espaço livre":"Espacio libre","Disponível":"Disponible","O que você quer limpar?":"¿Qué quieres limpiar?","Marque só os apps que quiser limpar:":"Marca solo las apps que quieras limpiar:",
 "Toque numa bolha para marcar. Quanto maior a bolha, mais espaço ela ocupa.":"Toca una burbuja para marcarla. Cuanto más grande, más espacio ocupa.","Só você decide (toque abre a pasta)":"Tú decides (tocar abre la carpeta)",
@@ -12873,7 +12903,7 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     }
   }
   const dtl=x=>{const c=x[0],k=x[1],sz=S.sizes[c.key],sel=S.sel.has(c.key),part=sel&&S.subex[c.key]&&S.subex[c.key].size,cl=k==="seguro"?"ok":"warn",op=S.open.has(c.key),dt=S.det[c.key],st=S.status[c.key]||"",stt=st==="run"?`<span class="mut small">limpando…</span>`:st==="ok"?`<span class="ok small">✓ limpo</span>`:st.startsWith("err:")?`<span class="err small">${esc(st.slice(4))}</span>`:"";
-    const rows=op?`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(y=>y.id?`<div class="subrow"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(y.id)}" ${S.sel.has(c.key)&&!(S.subex[c.key]&&S.subex[c.key].has(y.id))?"checked":""} ${S.cleaning?"disabled":""} aria-label="Incluir ${esc(y.rotulo||y.nome)} na limpeza">${appIc(y)}<span class="sn" title="${esc(y.caminho||y.nome)}">${esc(y.rotulo||y.nome)}${y.caminho?`<em>${esc(y.caminho)}</em>`:""}${y.aviso?`<em>${esc(y.aviso)}</em>`:""}</span>${y.impacto?`<span class="imp imp-${esc(y.impacto)}">${esc(y.impacto_rotulo||y.impacto)}</span>`:""}<button type="button" class="btn sm" data-a="protectitem" data-k="${esc(c.key)}" data-v="${esc(y.id)}">${y.protegido?"Desproteger":"Proteger"}</button><span class="ss">${fmt(y.size)}</span></div>`:`<div><span>${esc(y.nome)}</span><span>${fmt(y.size)}</span></div>`).join(""):`<div>(nada para mostrar)</div>`)}</div>`:"";
+    const rows=op?`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(y=>y.id?`<div class="subrow${y.protegido?" is-protected":""}"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(y.id)}" ${S.sel.has(c.key)&&!y.protegido&&!(S.subex[c.key]&&S.subex[c.key].has(y.id))?"checked":""} ${S.cleaning||y.protegido?"disabled":""} aria-label="Incluir ${esc(y.rotulo||y.nome)} na limpeza">${appIc(y)}<span class="sn" title="${esc(y.caminho||y.nome)}">${esc(y.rotulo||y.nome)}${y.caminho?`<em>${esc(y.caminho)}</em>`:""}${y.aviso?`<em>${esc(y.aviso)}</em>`:""}</span>${y.impacto?`<span class="imp imp-${esc(y.impacto)}">${esc(y.impacto_rotulo||y.impacto)}</span>`:""}${protectBtn(y.protegido,`data-a="protectitem" data-k="${esc(c.key)}" data-v="${esc(y.id)}"`,y.protegido?"Desproteger este item":"Proteger este item da limpeza","sm")}<span class="ss">${fmt(y.size)}</span></div>`:`<div><span>${esc(y.nome)}</span><span>${fmt(y.size)}</span></div>`).join(""):`<div>(nada para mostrar)</div>`)}</div>`:"";
     const bt=sel?(part?"✓ Marcado em parte · tocar para tirar":"✓ Marcado · tocar para tirar"):"Marcar para limpar";
     return `<div class="bdet card b-${cl}"><div class="bdh"><span class="bdo">${svg(c.icon)}</span><div class="bdm"><div class="be">${sel?"Marcado para limpar":"Ainda não marcado"}${stt?" · ":""}${stt}</div><div class="bdt">${esc(fn(c))}<span class="bsz">${part?fmt(selSize(c.key))+" de "+fmt(sz):fmt(sz)}</span></div><div class="bdd">${esc(FRD[c.key]||c.desc||"")}</div></div></div>${k==="confira"?`<div class="bdw">Cuidado: isto pode afetar algo que você usa. Confira os itens antes.</div>`:""}${c.root?`<div class="bdw">Vai pedir a sua senha.</div>`:""}${c.lixeira?`<div class="bdw">Vai para a lixeira: dá para restaurar depois na aba Lixeira.</div>`:`<div class="bdw">Apaga de vez, sem volta: não dá para restaurar.</div>`}<div class="bda"><button type="button" class="btn${sel?" pri":""} bdb" data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}>${bt}</button><button type="button" class="bdl" data-a="details" data-v="${esc(c.key)}" aria-expanded="${op}">${op?(c.sub?"Fechar a lista de apps ▴":"Fechar os itens ▴"):(c.sub?"Ver os apps ▾":"Ver os itens ▾")}</button></div>${op&&c.sub?`<div class="bdh2">Marque só os apps que quiser limpar:</div>`:""}${rows}</div>`};
   const sheet=fc?`<div class="sheetbg" data-a="closefocus"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(fn(fc[0]))}"><div class="sgrip"></div><button type="button" class="sx" data-a="closefocus" aria-label="Fechar">✕</button>${dtl(fc)}</div>`:"";
@@ -12915,7 +12945,7 @@ function cardHtml(c,used,temp){
   h+=`<div class="toolbar mt8"><button class="link" data-a="details" data-v="${esc(c.key)}">${S.open.has(c.key)?"Ocultar detalhes":"Ver detalhes"}</button>`;
   if(!temp)h+=`<button class="link" data-a="openfolder" data-v="${esc(c.key)}">Abrir pasta</button>`;
   h+=`</div>`;
-  if(S.open.has(c.key)){const dt=S.det[c.key];h+=`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(x=>x.id?`<div class="subrow"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(x.id)}" ${S.sel.has(c.key)&&!(S.subex[c.key]&&S.subex[c.key].has(x.id))?"checked":""} ${S.cleaning?"disabled":""} aria-label="Incluir ${esc(x.rotulo||x.nome)} na limpeza">${appIc(x)}<span class="sn" title="${esc(x.caminho||x.nome)}">${esc(x.rotulo||x.nome)}${x.caminho?`<em>${esc(x.caminho)}</em>`:""}${x.aviso?`<em>${esc(x.aviso)}</em>`:""}</span>${x.impacto?`<span class="imp imp-${esc(x.impacto)}">${esc(x.impacto_rotulo||x.impacto)}</span>`:""}<button type="button" class="btn sm" data-a="protectitem" data-k="${esc(c.key)}" data-v="${esc(x.id)}">${x.protegido?"Desproteger":"Proteger"}</button><span class="ss">${fmt(x.size)}</span></div>`:`<div><span>${esc(x.nome)}</span><span>${fmt(x.size)}</span></div>`).join(""):`<div>(sem detalhes)</div>`)}</div>`}
+  if(S.open.has(c.key)){const dt=S.det[c.key];h+=`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(x=>x.id?`<div class="subrow${x.protegido?" is-protected":""}"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(x.id)}" ${S.sel.has(c.key)&&!x.protegido&&!(S.subex[c.key]&&S.subex[c.key].has(x.id))?"checked":""} ${S.cleaning||x.protegido?"disabled":""} aria-label="Incluir ${esc(x.rotulo||x.nome)} na limpeza">${appIc(x)}<span class="sn" title="${esc(x.caminho||x.nome)}">${esc(x.rotulo||x.nome)}${x.caminho?`<em>${esc(x.caminho)}</em>`:""}${x.aviso?`<em>${esc(x.aviso)}</em>`:""}</span>${x.impacto?`<span class="imp imp-${esc(x.impacto)}">${esc(x.impacto_rotulo||x.impacto)}</span>`:""}${protectBtn(x.protegido,`data-a="protectitem" data-k="${esc(c.key)}" data-v="${esc(x.id)}"`,x.protegido?"Desproteger este item":"Proteger este item da limpeza","sm")}<span class="ss">${fmt(x.size)}</span></div>`:`<div><span>${esc(x.nome)}</span><span>${fmt(x.size)}</span></div>`).join(""):`<div>(sem detalhes)</div>`)}</div>`}
   return h+`</div></div></div>`;
 }
 
@@ -13069,7 +13099,7 @@ function singleBadge(r,u){
 function renderApps(keepFocus){syncSide();
   let h=`<div class="crumb">Aplicativos instalados</div>`;
   if(!S.apps){$("#app").innerHTML=h+`<div class="card"><div class="empty"><span class="spin"></span> Lendo os aplicativos instalados...</div></div>`;return}
-  const av=S.modo==="avancado";
+  const av=false; /* Aplicativos: tela unica no visual simples; Simples/Avancado so na Verificacao profunda */
   const tabs=[["apps","Aplicativos"],["flatpak","Flatpak"],["gamedeps","Dependências de jogos"],["deps","Dependências"],["all","Pacotes"]];
   const base=buildRows(false),thr=S.usoDias||S.cfg.dias_sem_uso;
   const counts={all:base.length,now:0,old:0,none:0};
@@ -13093,7 +13123,9 @@ function renderApps(keepFocus){syncSide();
   const headLeft=av
     ?`<div><div class="apps-stats"><div class="apps-stat"><b>${num(tabN.apps)}</b><span>aplicativos</span></div><div class="apps-stat"><b>${num(A.flatpak.length)}</b><span>Flatpak</span></div><div class="apps-stat"><b>${fmt(totalAll)}</b><span>no total</span></div>${tabExplain?`<span class="apps-help" title="${esc(tabExplain)}" aria-label="${esc(tabExplain)}">?</span>`:""}</div><div class="apps-bar-wrap"><div class="apps-bar" role="img" aria-label="Apps ${fmt(appsSum)} · Sistema/deps/runtimes ${fmt(restSum)}"><i class="ab-apps" style="width:${pctApps.toFixed(1)}%"></i><i class="ab-rest" style="width:${(100-pctApps).toFixed(1)}%"></i></div><div class="apps-bar-leg"><span><i class="lg-apps"></i>Apps · ${fmt(appsSum)}</span><span><i class="lg-rest"></i>Sistema/deps/runtimes · ${fmt(restSum)}</span></div><div class="apps-deps">${num(A.deps_count||0)} dependências</div></div></div>`
     :`<div><div class="page-sub">${num(S.rows.length)} ${S.rows.length===1?"item":"itens"} · <span class="fw600">${fmt(total)}</span>${tabExplain?` <span class="apps-help" title="${esc(tabExplain)}" aria-label="${esc(tabExplain)}">?</span>`:""}</div></div>`;
-  h+=`<div class="pagehead">${headLeft}</div><div class="apps-tabs-row"><div class="segctl" role="tablist" aria-label="Categorias">${tabs.map(t=>`<button role="tab" aria-selected="${S.tab===t[0]}" class="${S.tab===t[0]?"on":""}" data-a="apptab" data-v="${t[0]}">${t[1]}${av?`<span class="cnt">${num(tabN[t[0]])}</span>`:""}</button>`).join("")}</div>${modoSw()}</div>`;
+  h+=`<div class="pagehead">${headLeft}</div>`;
+  const tabsRow=`<div class="apps-tabs-row"><div class="segctl" role="tablist" aria-label="Categorias">${tabs.map(t=>`<button role="tab" aria-selected="${S.tab===t[0]}" class="${S.tab===t[0]?"on":""}" data-a="apptab" data-v="${t[0]}" title="${t[1]} · ${num(tabN[t[0]])} itens">${t[1]}</button>`).join("")}</div></div>`;
+  const hAntesResumo=h;
   const nO=A.orfaos_count||0,nOp=A.opcionais_count||0;
   const semReg=S.use.state==="done"?base.filter(r=>r.ukey&&!r.isDep&&!((usageOf(r)||{}).ts)&&!((usageOf(r)||{}).now)):[];
   const semRegTotal=semReg.reduce((a,r)=>a+(r.size||0),0);
@@ -13108,8 +13140,12 @@ function renderApps(keepFocus){syncSide();
         if(!au.completa||au.revisao)h+=`<div class="orfb opc card"><div class="orfi">${svg("shield")}</div><div class="orft"><b>Auditoria precisa de revisão</b><span>Não há dependências confirmadas para remoção, mas ${num(au.revisao||0)} divergência(s) entre o grafo e o pacman precisam ser verificadas. Nenhum desses pacotes será recomendado para remoção.</span></div></div>`;
         else h+=`<div class="orfb ok card"><div class="orfi">${svg("shield")}</div><div class="orft"><b>Varredura cruzada concluída · tudo em ordem</b><span>Grafo de dependências e pacman confirmaram que não há dependências órfãs. ${num(A.protegidos_count||0)} pacotes essenciais estão protegidos.</span></div></div>`;
       }
-    }else if(nO){
-      h+=`<div class="apps-slim-bar"><span><b>${num(nO)} ${nO===1?"pacote órfão":"pacotes órfãos"}</b> · ${fmt(A.orfaos_total||0)} sem uso por outros programas.</span><div style="display:flex;gap:8px;flex:none"><button class="btn subtle" data-a="orfview">${S.orfOnly?"Mostrar tudo":"Ver quais"}</button><button class="btn subtle" data-a="orphans">Revisar e remover</button></div></div>`;
+    }else{
+      if(nO)h+=`<div class="apps-slim-bar"><span><b>${num(nO)} ${nO===1?"pacote órfão":"pacotes órfãos"}</b> · ${fmt(A.orfaos_total||0)} sem uso por outros programas.</span><div style="display:flex;gap:8px;flex:none"><button class="btn subtle" data-a="orfview">${S.orfOnly?"Mostrar tudo":"Ver quais"}</button><button class="btn subtle" data-a="orphans">Revisar e remover</button></div></div>`;
+      if(nOp)h+=`<div class="apps-slim-bar"><span><b>${num(nOp)} ${nOp===1?"pacote opcional":"pacotes opcionais"}</b> · ${fmt(A.opcionais_total||0)} de recurso extra que ninguém exige.</span><div style="display:flex;gap:8px;flex:none"><button class="btn subtle" data-a="opcview">${S.opcOnly?"Mostrar tudo":"Ver quais"}</button><button class="btn subtle" data-a="opcionais">Revisar</button></div></div>`;
+      if(S.tab==="deps"){const au=A.auditoria||{};
+        if(!au.completa||au.revisao)h+=`<div class="apps-slim-bar"><span><b>Auditoria precisa de revisão:</b> ${num(au.revisao||0)} divergência(s) entre o grafo e o pacman. Nenhum desses pacotes será recomendado para remoção.</span></div>`;
+        else h+=`<div class="apps-slim-bar"><span><b>Varredura cruzada concluída · tudo em ordem.</b> Sem dependências órfãs; ${num(A.protegidos_count||0)} pacotes essenciais protegidos.</span></div>`;}
     }
   }
   const cntU=t=>t!=="all"&&S.use.state==="done"?`<span class="cnt">${num(counts[t])}</span>`:"";
@@ -13121,11 +13157,12 @@ function renderApps(keepFocus){syncSide();
   const segTipo=S.tab==="flatpak"?`<div class="fgrp"><span class="flab">Tipo</span><div class="segctl" role="group" aria-label="Filtrar por tipo">${[["all","Tudo"],["app","Apps"],["runtime","Runtimes"]].map(t=>`<button class="${S.fk===t[0]?"on":""}" data-a="fk" data-v="${t[0]}" aria-pressed="${S.fk===t[0]}">${t[1]}</button>`).join("")}</div></div>`:"";
   const nFilt=(S.uf!=="all"?1:0)+(S.sf!=="all"?1:0)+(S.fk!=="all"?1:0)+(S.orfOnly?1:0)+(S.opcOnly?1:0);
   const filtrado=S.q||nFilt>0;
-  const mostrarFiltros=S.filtersOpen||nFilt>0;
-  h+=`<div class="stickybar"><div class="card compact fbar">`
-    +`<div class="fb-tools"><div class="search">${svg("search")}<input id="q" placeholder="Buscar aplicativo..." value="${esc(S.q)}" aria-label="Pesquisar aplicativos"></div>${semReg.length&&S.tab!=="flatpak"?`<button type="button" class="semreg-chip${S.uf==="none"?" on":""}" data-a="uf" data-v="${S.uf==="none"?"all":"none"}" title="${num(semReg.length)} apps sem registro de uso. Não prova que sejam inúteis.">${num(semReg.length)} sem uso · ${fmt(semRegTotal)}</button>`:""}<span class="selwrap"><select id="sort" aria-label="Ordenar por">${[["size","Maior tamanho"],["name","Nome (A–Z)"],["date","Mais recentes"],["uso","Mais tempo sem uso"],["origem","Agrupar por origem"]].map(o=>`<option value="${o[0]}"${S.sort===o[0]?" selected":""}>${o[1]}</option>`).join("")}</select></span><button class="btn${mostrarFiltros?" on":""}" data-a="togglefilters" aria-expanded="${mostrarFiltros}">Filtros${nFilt?` (${nFilt})`:""}</button><button class="btn" data-a="appsrefresh" title="Reler pacotes e uso">Atualizar</button></div>`
-    +(mostrarFiltros?`<div class="fb-filters"><div class="fb-hint">Filtros de texto na busca: tamanho:&gt;100mb · origem:sistema · usado-por:nome · estado:orfao</div><div class="fgrp"><span class="flab">Uso</span><div class="segctl" role="group" aria-label="Filtrar por uso">${segUso}</div>${S.use.state!=="done"?`<span class="mut small"><span class="spin"></span> calculando uso...</span>`:""}</div>${segOrigem}${segTipo}<div class="fsum"><span>${num(S.rows.length)} ${S.rows.length===1?"item":"itens"} · <span class="fw600">${fmt(total)}</span>${av?" exibidos":""}${av&&lockedTotal?` · ${fmt(lockedTotal)} protegidos/necessários`:""}</span>${filtrado?`<button class="link" data-a="clearfilters">Limpar filtros</button>`:""}</div></div>`:"")
-    +`</div></div>`;
+  const mostrarFiltros=!!S.filtersOpen;
+  const resumoApps=h.slice(hAntesResumo.length);h=hAntesResumo;
+  h+=`<div class="stickybar apps-sticky">${tabsRow}<div class="card compact fbar">`
+    +`<div class="fb-tools"><div class="search">${svg("search")}<input id="q" placeholder="Buscar aplicativo..." value="${esc(S.q)}" aria-label="Pesquisar aplicativos"></div>${semReg.length&&S.tab!=="flatpak"?`<button type="button" class="semreg-chip${S.uf==="none"?" on":""}" data-a="uf" data-v="${S.uf==="none"?"all":"none"}" title="${num(semReg.length)} apps sem registro de uso. Não prova que sejam inúteis.">${num(semReg.length)} sem uso · ${fmt(semRegTotal)}</button>`:""}<span class="selwrap"><select id="sort" aria-label="Ordenar por">${[["size","Maior tamanho"],["name","Nome (A–Z)"],["date","Mais recentes"],["uso","Mais tempo sem uso"],["origem","Agrupar por origem"]].map(o=>`<option value="${o[0]}"${S.sort===o[0]?" selected":""}>${o[1]}</option>`).join("")}</select></span><button class="btn${mostrarFiltros?" on":""}" data-a="togglefilters" aria-expanded="${mostrarFiltros}">Filtros${nFilt?`<span class="filt-badge" title="${nFilt} filtro(s) ativo(s)">${nFilt}</span>`:""}</button>${nFilt?`<button class="btn subtle" data-a="clearfilters" title="Limpar todos os filtros">Limpar</button>`:""}<button class="btn" data-a="appsrefresh" title="Reler pacotes e uso">Atualizar</button></div>`
+    +(mostrarFiltros?`<div class="fb-filters"><div class="apps-filter-summary"><div class="apps-stats"><div class="apps-stat"><b>${num(tabN.apps)}</b><span>aplicativos</span></div><div class="apps-stat"><b>${num(A.flatpak.length)}</b><span>Flatpak</span></div><div class="apps-stat"><b>${fmt(totalAll)}</b><span>no total</span></div>${tabExplain?`<span class="apps-help" title="${esc(tabExplain)}" aria-label="${esc(tabExplain)}">?</span>`:""}</div><div class="apps-bar-wrap"><div class="apps-bar" role="img" aria-label="Apps ${fmt(appsSum)} · Sistema/deps/runtimes ${fmt(restSum)}"><i class="ab-apps" style="width:${pctApps.toFixed(1)}%"></i><i class="ab-rest" style="width:${(100-pctApps).toFixed(1)}%"></i></div><div class="apps-bar-leg"><span><i class="lg-apps"></i>Apps · ${fmt(appsSum)}</span><span><i class="lg-rest"></i>Sistema/deps/runtimes · ${fmt(restSum)}</span></div><div class="apps-deps">${num(A.deps_count||0)} dependências${lockedTotal?` · ${fmt(lockedTotal)} protegidos/necessários nesta lista`:""}</div></div></div><div class="fb-hint">Filtros de texto na busca: tamanho:&gt;100mb · origem:sistema · usado-por:nome · estado:orfao</div><div class="fgrp"><span class="flab">Uso</span><div class="segctl" role="group" aria-label="Filtrar por uso">${segUso}</div>${S.use.state!=="done"?`<span class="mut small"><span class="spin"></span> calculando uso...</span>`:""}</div>${segOrigem}${segTipo}<div class="fsum"><span>${num(S.rows.length)} ${S.rows.length===1?"item":"itens"} · <span class="fw600">${fmt(total)}</span> exibidos${lockedTotal?` · ${fmt(lockedTotal)} protegidos/necessários`:""}</span>${filtrado?`<button class="link" data-a="clearfilters">Limpar filtros</button>`:""}</div></div>`:"")
+    +`</div></div>`+resumoApps;
   if(S.tab==="flatpak"){const vel=S.rows.filter(r=>r.antigo);if(vel.length)h+=`<div class="tip">${vel.length} runtime(s) em versão antiga (${fmt(vel.reduce((a,r)=>a+r.size,0))}). Se nenhum app usa, dá para remover em <button class="link" data-a="view" data-v="home">Visão geral › Runtimes Flatpak sem uso</button>.</div>`}
   if(S.tab==="gamedeps"){
     const nRun=(A.game_runners||[]).length;
@@ -13189,7 +13226,20 @@ function renderApps(keepFocus){syncSide();
         if(r.date)extra.push(`<b>Instalado/atualizado em:</b> ${esc(r.date)}`);
         extra.push(`<b>Local:</b> <code>${esc(prettyPath(r.path||""))}</code> <button type="button" class="link" style="margin:0 0 0 6px" data-a="appopenfolder" data-v="${i}">Abrir pasta</button>`);
       }
-      if(!av&&r.kind!=="manual"&&r.kind!=="gamerunner")extra.push(`<span class="mut">${esc(r.sub)}</span>`);
+      if(r.kind!=="manual"&&r.kind!=="gamerunner")extra.push(`<span class="mut">${esc(r.sub)}</span>`);
+      if(r.badge)extra.push(`<b>Estado:</b> ${esc(r.badge)}`);
+      if(r.isSystem)extra.push(`<b>Sistema:</b> ${esc(r.systemWhy||"Componente do sistema operacional")}`);
+      if(r.protectWhy==="voce")extra.push(`<b>Protegido por você:</b> está na sua lista de proteção.`);
+      if(r.isOrfao)extra.push(`<b>Órfão:</b> nenhum pacote exige este item.`);
+      if(r.isOpc)extra.push(`<b>Opcional:</b> recurso extra de ${esc((r.optfor||[]).slice(0,8).join(", ")||"outros pacotes")}.`);
+      if(r.antigo)extra.push(`<b>Versão antiga:</b> há uma versão mais nova instalada.`);
+      if(r.appsUsando&&r.appsUsando.length)extra.push(`<b>Usado por:</b> ${esc(r.appsUsando.slice(0,8).join(", "))}${r.appsUsando.length>8?` +${r.appsUsando.length-8}`:""}`);
+      if(r.requiredBy&&r.requiredBy.length)extra.push(`<b>Exigido por:</b> ${esc(r.requiredBy.slice(0,8).join(", "))}${r.requiredBy.length>8?` +${r.requiredBy.length-8}`:""}`);
+      if(r.fusedBy&&r.fusedBy.length)extra.push(`<b>Usado por:</b> ${esc(r.fusedBy.slice(0,8).join(", "))}${r.fusedBy.length>8?` +${r.fusedBy.length-8}`:""}`);
+      if(r.fruntime)extra.push(`<b>Runtime:</b> ${esc(r.fruntime)}${r.farch?" · "+esc(r.farch):""}`);
+      if(r.older)extra.push(`<b>Versão mais antiga</b> deste runner na mesma pasta.`);
+      if(r.duplicate)extra.push(`<b>Duplicado:</b> outra pasta com o mesmo nome (maiúsculas/minúsculas).`);
+      if(u)extra.push(`<b>Uso:</b> ${esc(u.txt)}`);
       if(u){
         if(u.via&&u.via.length)extra.push(`<b>Usado por:</b> ${esc(u.via.slice(0,5).join(", "))}${u.via.length>5?` +${u.via.length-5}`:""}`);
         else if(u.onde)extra.push(`<b>${u.now?"Em execução":"Último sinal"}:</b> ${esc(short(u.onde))}`);
@@ -13205,17 +13255,17 @@ function renderApps(keepFocus){syncSide();
       const lockIcon=r.lock?(r.lock.cls==="warn"?svg("alert"):(r.lock.cls==="okb"?svg("package"):svg("shield"))):"";
       const skey=r.kind+":"+r.id;
       const isChecked=!!(S.appSel&&S.appSel.has(skey));
-      const chkHtml=r.lock?`<span class="app-chk-sp" aria-hidden="true"></span>`:`<input type="checkbox" class="app-chk" data-a="apppick" data-v="${i}" ${isChecked?"checked":""} aria-label="Selecionar ${esc(r.title)}">`;
-      return groupHead+`<article class="card app app-item${r.isOrfao?" orf":""}${r.isOpc?" opcl":""}${inGroup?" in-group":""}${isChecked?" on":""}" data-a="appexpand" data-v="${esc(r.id)}" title="Ver detalhes de ${esc(r.title)}">
+      const chkHtml=(r.lock||r.protectWhy==="voce")?`<span class="app-chk-sp" aria-hidden="true"></span>`:`<input type="checkbox" class="app-chk" data-a="apppick" data-v="${i}" ${isChecked?"checked":""} aria-label="Selecionar ${esc(r.title)}">`;
+      return groupHead+`<article class="card app app-item${r.isOrfao?" orf":""}${r.isOpc?" opcl":""}${inGroup?" in-group":""}${isChecked?" on":""}" data-a="appexpand" data-v="${esc(r.id)}" aria-label="Ver detalhes de ${esc(r.title)}">
         <div class="app-lead">${chkHtml}${icon}</div>
         <div class="mid app-item-main">
-          <div class="app-item-heading"><div class="t" title="${esc(r.title)}">${esc(r.title)}</div><div class="app-item-size-inline">${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div></div>
+          <div class="app-item-heading"><div class="t">${esc(r.title)}</div><div class="app-item-size-inline">${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div></div>
           ${meta?`<div class="s">${meta}</div>`:""}
           ${showDetail?`<div class="app-extra">${extra.join("<br>")}</div>`:""}
         </div>
         <div class="r app-item-actions">
           <div class="szwrap"><div class="sz2"${r.date?` title="Instalado em ${esc(r.date)}"`:""}>${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div><div class="szbar" aria-hidden="true"><i style="width:${Math.max(2,Math.round((r.size||0)/maxSz*100))}%"></i></div></div>
-          <div class="app-btnrow">${r.canOpen?`<button class="btn" data-a="appopen" data-v="${i}" title="Abrir ${esc(r.title)}">Abrir</button>`:""}${r.canProtect?`<button class="btn" data-a="appprotect" data-v="${i}" title="Proteger ${esc(r.title)} de limpezas e desinstalação">${r.protectWhy==="voce"?"Desproteger":"Proteger"}</button>`:""}${r.lock?`<span class="pill ${r.lock.cls||""}" title="${esc(r.lock.t)}">${lockIcon}<span>${esc(r.lock.l)}</span></span><button class="btn dng" data-a="noop" disabled title="${esc(r.lock.t)}">${esc(r.actionLabel)}</button>`:`<button class="btn dng" data-a="uninstall" data-v="${i}" title="${esc(r.actionLabel)} ${esc(r.title)}">${esc(r.actionLabel)}</button>`}</div>
+          <div class="app-btnrow">${r.canOpen?`<button class="btn" data-a="appopen" data-v="${i}" title="Abrir ${esc(r.title)}">Abrir</button>`:""}${r.canProtect?protectBtn(r.protectWhy==="voce",`data-a="appprotect" data-v="${i}"`,r.protectWhy==="voce"?`Desproteger ${r.title}`:`Proteger ${r.title} de limpezas e desinstalação`):""}${r.lock&&r.protectWhy!=="voce"?`<span class="pill ${r.lock.cls||""}" title="${esc(r.lock.t)}">${lockIcon}<span>${esc(r.lock.l)}</span></span><button class="btn dng" data-a="noop" disabled title="${esc(r.lock.t)}">${esc(r.actionLabel)}</button>`:r.protectWhy==="voce"?`<button class="btn dng" data-a="noop" disabled title="Protegido por você. Desproteja para desinstalar.">${esc(r.actionLabel)}</button>`:`<button class="btn dng" data-a="uninstall" data-v="${i}" title="${esc(r.actionLabel)} ${esc(r.title)}">${esc(r.actionLabel)}</button>`}</div>
         </div>
       </article>`}).join("")+`</div>`;
     if(S.rows.length>visibleRows.length)h+=`<div class="card compact" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px"><span class="mut small">Mostrando ${num(visibleRows.length)} de ${num(S.rows.length)} itens. A lista carrega em partes para manter a janela fluida.</span><button class="btn pri" data-a="appsmore">Mostrar mais 100</button></div>`;
@@ -14552,6 +14602,14 @@ function syncAppIcons(root){
 }
 document.addEventListener("load",ev=>{const img=ev.target;if(img&&img.tagName==="IMG"&&img.parentElement&&(img.parentElement.classList.contains("aic")||img.parentElement.classList.contains("un-ic")))img.parentElement.classList.add("has-img")},true);
 document.addEventListener("error",ev=>{const img=ev.target;if(img&&img.tagName==="IMG"&&img.parentElement&&(img.parentElement.classList.contains("aic")||img.parentElement.classList.contains("un-ic"))){img.style.display="none";img.parentElement.classList.remove("has-img")}},true);
+/* Tooltip nativo do WebKit fica preso ao rolar/re-renderizar: esconde no scroll/clique e restaura ao sair */
+let _tipEl=null,_tipTxt="";
+function hideNativeTip(){if(_tipEl&&_tipEl.isConnected&&_tipEl.getAttribute("title")){_tipTxt=_tipEl.getAttribute("title");_tipEl.removeAttribute("title")}}
+document.addEventListener("mouseover",ev=>{const el=ev.target&&typeof ev.target.closest==="function"&&ev.target.closest("[title]");if(el&&el!==_tipEl){if(_tipEl&&_tipEl.isConnected&&!_tipEl.getAttribute("title")&&_tipTxt)_tipEl.setAttribute("title",_tipTxt);_tipEl=el;_tipTxt=el.getAttribute("title")||""}});
+document.addEventListener("mouseout",ev=>{if(_tipEl&&!_tipEl.contains(ev.relatedTarget)){if(_tipEl.isConnected&&!_tipEl.getAttribute("title")&&_tipTxt)_tipEl.setAttribute("title",_tipTxt);_tipEl=null;_tipTxt=""}});
+document.addEventListener("scroll",hideNativeTip,{capture:true,passive:true});
+document.addEventListener("wheel",hideNativeTip,{capture:true,passive:true});
+document.addEventListener("pointerdown",hideNativeTip,true);
 function syncDryBar(){const b=document.getElementById("drybar");if(!b)return;if(S.dry){b.hidden=false;b.innerHTML=`${svg("alert")}<span><b>Modo simulação (--dry-run)</b> · Nada será apagado ou alterado de verdade.</span>`}else{b.hidden=true;b.innerHTML=""}}
 /* ---------- celular (Android via ADB) ---------- */
 let phoneScanTimer=null;
@@ -14981,13 +15039,13 @@ function protectedModal(){
     body=`<div class="empty" style="padding:20px 10px">Nenhum item protegido ainda.<br><span class="small mut">Quando você clicar em <b>Proteger</b> em um cache ou aplicativo, ele aparece aqui.</span></div>`;
   }else{
     if(excl.length){
-      body+=`<div class="mt12"><div class="fw600 small mut mb8">Caches e pastas protegidas (${excl.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${excl.map(p=>`<div class="hl-row"><span class="hn" title="${esc(p)}"><span class="hn-txt">${esc(prettyPath(p))}</span></span><button type="button" class="btn sm" data-a="unprotexcl" data-v="${esc(p)}">Desproteger</button></div>`).join("")}</div></div>`;
+      body+=`<div class="mt12"><div class="fw600 small mut mb8">Caches e pastas protegidas (${excl.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${excl.map(p=>`<div class="hl-row"><span class="hn" title="${esc(p)}"><span class="hn-txt">${esc(prettyPath(p))}</span></span>${protectBtn(true,`data-a="unprotexcl" data-v="${esc(p)}"`,"Desproteger","sm","Desproteger")}</div>`).join("")}</div></div>`;
     }
     if(apps.length){
-      body+=`<div class="mt12"><div class="fw600 small mut mb8">Aplicativos protegidos (${apps.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${apps.map(e=>{const i=e.indexOf(":");const k=i>0?e.slice(0,i):"app",id=i>0?e.slice(i+1):e;return `<div class="hl-row"><span class="hn" title="${esc(e)}"><span class="hn-txt">${esc(id)}</span><span class="badge">${esc(k)}</span></span><button type="button" class="btn sm" data-a="unprotapp" data-v="${esc(e)}">Desproteger</button></div>`}).join("")}</div></div>`;
+      body+=`<div class="mt12"><div class="fw600 small mut mb8">Aplicativos protegidos (${apps.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${apps.map(e=>{const i=e.indexOf(":");const k=i>0?e.slice(0,i):"app",id=i>0?e.slice(i+1):e;return `<div class="hl-row"><span class="hn" title="${esc(e)}"><span class="hn-txt">${esc(id)}</span><span class="badge">${esc(k)}</span></span>${protectBtn(true,`data-a="unprotapp" data-v="${esc(e)}"`,"Desproteger","sm","Desproteger")}</div>`}).join("")}</div></div>`;
     }
     if(pkgs.length){
-      body+=`<div class="mt12"><div class="fw600 small mut mb8">Pacotes protegidos (${pkgs.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${pkgs.map(p=>`<div class="hl-row"><span class="hn" title="${esc(p)}"><span class="hn-txt">${esc(p)}</span><span class="badge">pacman</span></span><button type="button" class="btn sm" data-a="unprotpkg" data-v="${esc(p)}">Desproteger</button></div>`).join("")}</div></div>`;
+      body+=`<div class="mt12"><div class="fw600 small mut mb8">Pacotes protegidos (${pkgs.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${pkgs.map(p=>`<div class="hl-row"><span class="hn" title="${esc(p)}"><span class="hn-txt">${esc(p)}</span><span class="badge">pacman</span></span>${protectBtn(true,`data-a="unprotpkg" data-v="${esc(p)}"`,"Desproteger","sm","Desproteger")}</div>`).join("")}</div></div>`;
     }
   }
   modal(`<h4>Itens protegidos (${total})</h4><div class="mut">Estes caches, pastas e aplicativos são ignorados nas limpezas e protegidos contra remoção acidental.</div>${body}<div class="btns" style="margin-top:16px"><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
@@ -15345,7 +15403,7 @@ document.addEventListener("click",async ev=>{
   const el=ev.target.closest("[data-a]");if(!el){if(_outHdMenu){S.hd.moreOpen=false;if(S.view==="hd")renderHd()}return}if(_outHdMenu&&el.dataset.a!=="hdmore")S.hd.moreOpen=false;if(el.classList.contains("modalbg")&&ev.target!==el)return;
   const a=el.dataset.a,v=el.dataset.v;
   if(el.tagName==="BUTTON"&&el.disabled)return;
-  if(a==="view"){S.focus=null;S.view=v;render();if(v==="home"){loadHist();loadTrash()}if(v==="apps"){if(!S.apps)loadApps();loadUse()}if(v==="scan")scanPoll();if(v==="hd")hdInit();if(v==="trash")loadTrash();if(v==="history")loadHist();if(v==="settings")loadAppCache();if(v==="phone")phoneInit()}
+  if(a==="view"){S.focus=null;S.view=v;if(v==="apps")S.filtersOpen=false;render();if(v==="home"){loadHist();loadTrash()}if(v==="apps"){if(!S.apps)loadApps();loadUse()}if(v==="scan")scanPoll();if(v==="hd")hdInit();if(v==="trash")loadTrash();if(v==="history")loadHist();if(v==="settings")loadAppCache();if(v==="phone")phoneInit()}
   else if(a==="openhomefolders"){openHomeFoldersModal()}
   else if(a==="hfopen"){post("/api/home-folders/open",{path:v})}
   else if(a==="hfpin"){const r=await post("/api/home-folders/pin",{path:v});if(r&&r.ok){S.cfg.pastas_fixadas=r.pastas_fixadas||[];openHomeFoldersModal()}}
@@ -15477,13 +15535,13 @@ document.addEventListener("click",async ev=>{
   else if(a==="tall"){const L=trashFiltered(),on=L.length>0&&L.every(it=>S.trashSel.has(it.id));L.forEach(it=>{if(on)S.trashSel.delete(it.id);else S.trashSel.add(it.id)});renderTrash()}
   else if(a==="tclear"){S.trashSel.clear();renderTrash()}
   else if(a==="seginfo"){S.segOpen=S.segOpen===v?"":v;renderHome()}
-  else if(a==="segflatpak"){S.view="apps";S.tab="flatpak";render();if(!S.apps)loadApps();loadUse()}
+  else if(a==="segflatpak"){S.view="apps";S.tab="flatpak";S.filtersOpen=false;render();if(!S.apps)loadApps();loadUse()}
   else if(a==="senhacontinue"){senhaResponde(true)}
   else if(a==="senhacancel"){senhaResponde(false)}
   else if(a==="closemodal"){if(_senhaResolve){senhaResponde(false);return}if((S.un&&S.un.state==="running")||(S.tr&&S.tr.state==="running")||(S.bk&&S.bk.state==="running")||isoBusy())return;S.un=null;S.tr=null;S.bk=null;S.iso=null;S.cmKeys=null;S.cmSim=null;modal("")}
   else if(a==="modalbottom"){const cur=document.querySelector("#modal .modal");if(cur)cur.scrollTo({top:cur.scrollHeight,behavior:"smooth"})}
   else if(a==="apptab"){S.tab=v;S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
-  else if(a==="setmodo"){S.modo=v==="avancado"?"avancado":"simples";if(S.view==="scan")renderScan();else if(S.view==="apps")renderApps()}
+  else if(a==="setmodo"){S.modo=v==="avancado"?"avancado":"simples";if(S.view==="scan")renderScan()}
   else if(a==="togglefilters"){S.filtersOpen=!S.filtersOpen;renderApps()}
   else if(a==="appexpand"){S.appOpen=S.appOpen||new Set();S.appOpen.has(v)?S.appOpen.delete(v):S.appOpen.add(v);renderApps()}
   else if(a==="toggletipos"){S.showTipos=!S.showTipos;renderScan()}
@@ -15505,11 +15563,11 @@ document.addEventListener("click",async ev=>{
   else if(a==="unprotexcl"){const excl=(S.cfg.exclusoes||[]).filter(x=>x!==v);const r=await post("/api/config",{exclusoes:excl});if(r&&!r.error){S.cfg=r;S.cats.forEach(c=>{S.sizes[c.key]=undefined;S.det[c.key]=undefined});protectedModal();if(S.view==="home"){renderHome();loadSizes(S.cats.map(x=>x.key))}else if(S.view==="settings")renderSettings()}}
   else if(a==="unprotapp"){const i=v.indexOf(":");const kind=i>0?v.slice(0,i):"pacman",id=i>0?v.slice(i+1):v;const r=await post("/api/app-protect",{kind,id,protect:false});if(r&&r.ok){S.cfg.apps_protegidos=r.apps_protegidos||[];S.cfg.protegidos_extra=r.protegidos_extra||[];S.cats.forEach(c=>{S.sizes[c.key]=undefined;S.det[c.key]=undefined});protectedModal();if(S.view==="home"){renderHome();loadSizes(S.cats.map(x=>x.key))}else if(S.view==="settings")renderSettings();else if(S.view==="apps")loadApps(true)}}
   else if(a==="unprotpkg"){const pkgs=(S.cfg.protegidos_extra||[]).filter(x=>x!==v);const apps=(S.cfg.apps_protegidos||[]).filter(x=>x!=="pacman:"+v);const r=await post("/api/config",{protegidos_extra:pkgs,apps_protegidos:apps});if(r&&!r.error){S.cfg=r;protectedModal();if(S.view==="home")renderHome();else if(S.view==="settings")renderSettings();else if(S.view==="apps")loadApps(true)}}
-  else if(a==="appprotect"){const r=S.rows[+v];if(!r)return;const res=await post("/api/app-protect",{kind:r.kind,id:r.id,protect:r.protectWhy!=="voce"});if(res&&res.ok){S.cfg.apps_protegidos=res.apps_protegidos||S.cfg.apps_protegidos;S.cfg.protegidos_extra=res.protegidos_extra||S.cfg.protegidos_extra;announce(r.protectWhy==="voce"?"Proteção removida":"Aplicativo protegido");await loadApps(true)}else alert((res&&res.error)||"Não foi possível proteger")}
-  else if(a==="protectitem"){const k=el.dataset.k,item=(S.det[k]||[]).find(x=>x.id===v);const kind=k==="flatpakcache"?"flatpak":"cache";const res=await post("/api/app-protect",{kind,id:v,protect:!(item&&item.protegido)});if(res&&res.ok){if(res.exclusoes)S.cfg.exclusoes=res.exclusoes;if(res.apps_protegidos)S.cfg.apps_protegidos=res.apps_protegidos;if(res.protegidos_extra)S.cfg.protegidos_extra=res.protegidos_extra;announce(item&&item.protegido?"Proteção removida":"Item protegido");S.det[k]=undefined;S.sizes[k]=undefined;loadSizes([k]);await loadDet(k);renderHome()}else alert((res&&res.error)||"Não foi possível proteger")}
+  else if(a==="appprotect"){const r=S.rows[+v];if(!r)return;const prot=r.protectWhy!=="voce";const res=await post("/api/app-protect",{kind:r.kind,id:r.id,protect:prot});if(res&&res.ok){S.cfg.apps_protegidos=res.apps_protegidos||S.cfg.apps_protegidos;S.cfg.protegidos_extra=res.protegidos_extra||S.cfg.protegidos_extra;announce(prot?"Aplicativo protegido":"Proteção removida");animateProtect(el,prot);const row=el.closest(".app-item"),un=row&&row.querySelector(".btn.dng");if(un){un.disabled=prot;un.dataset.a=prot?"noop":"uninstall"}setTimeout(()=>loadApps(true),protectDelay())}else alert((res&&res.error)||"Não foi possível proteger")}
+  else if(a==="protectitem"){const k=el.dataset.k,item=(S.det[k]||[]).find(x=>x.id===v);const kind=k==="flatpakcache"?"flatpak":"cache";const prot=!(item&&item.protegido);const res=await post("/api/app-protect",{kind,id:v,protect:prot});if(res&&res.ok){if(res.exclusoes)S.cfg.exclusoes=res.exclusoes;if(res.apps_protegidos)S.cfg.apps_protegidos=res.apps_protegidos;if(res.protegidos_extra)S.cfg.protegidos_extra=res.protegidos_extra;announce(prot?"Item protegido":"Proteção removida");animateProtect(el,prot);const sub=el.closest(".subrow");if(sub){sub.classList.toggle("is-protected",prot);const chk=sub.querySelector("input[type=checkbox]");if(chk){chk.disabled=prot;if(prot)chk.checked=false}}setTimeout(async()=>{S.det[k]=undefined;S.sizes[k]=undefined;loadSizes([k]);await loadDet(k);if(S.view==="home")renderHome()},protectDelay())}else alert((res&&res.error)||"Não foi possível proteger")}
   else if(a==="fk"){S.fk=v;S.appsLimit=100;renderApps()}
   else if(a==="appsmore"){S.appsLimit=(S.appsLimit||100)+100;renderApps()}
-  else if(a==="clearfilters"){S.q="";S.uf="all";S.sf="all";S.fk="all";S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
+  else if(a==="clearfilters"){S.q="";S.uf="all";S.sf="all";S.fk="all";S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;S.filtersOpen=false;renderApps()}
   else if(a==="appsrefresh"){S.apps=null;S.appsLimit=100;S.use={state:"loading",data:{}};renderApps();announce("Atualizando aplicativos e uso...");await loadApps(true);loadUse(true)}
   else if(a==="uninstall"){const r=S.rows[+v];if(!r||r.lock)return;startUninstall(r)}
   else if(a==="unfora"){if(S.un&&S.un.state==="ready"){S.un.confirmouFora=!S.un.confirmouFora;unModal()}}

@@ -12,7 +12,9 @@ class TestAppsOrganizacao(unittest.TestCase):
     def test_desinstalar_desabilitado_e_linha_clicavel(self):
         self.assertIn('data-a="noop" disabled', self.s)
         self.assertIn('<article class="card app app-item', self.s)
-        self.assertIn('data-a="appexpand" data-v="${esc(r.id)}" title="Ver detalhes', self.s)
+        # linha clicavel sem title nativo (tooltip preso no WebKit): aria-label
+        self.assertIn('data-a="appexpand" data-v="${esc(r.id)}" aria-label="Ver detalhes', self.s)
+        self.assertNotIn('title="Ver detalhes de', self.s)
     def test_i18n_depois_das_listas(self):
         self.assertGreater(self.s.index('"Buscar aplicativo...":"Search app..."'), self.s.index("Object.assign(I18N,{"))
 if __name__ == "__main__": unittest.main()
