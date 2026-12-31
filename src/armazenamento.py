@@ -5759,7 +5759,8 @@ def scan_iniciar(key, dup):
 
 def scan_status():
     st = SCAN.get("state", "idle")
-    out = {"state": st, "scope": SCAN.get("key"), "erro": SCAN.get("erro", ""), "partial": bool(SCAN.get("partial"))}
+    out = {"state": st, "scope": SCAN.get("key"), "erro": SCAN.get("erro", ""), "partial": bool(SCAN.get("partial")),
+           "rust_engine": bool(_rust_scan_bin())}
     if st != "running":
         out["hist"] = ler_hist()
         out["escopos"] = escopos_info()
@@ -5798,11 +5799,89 @@ def scan_status():
     return out
 
 
+def _rust_scan_bin():
+    """Localiza o binário auxiliar opcional em Rust (lcs-scan), se compilado/embutido."""
+    base = Path(__file__).resolve().parent
+    cands = [
+        base / "bin" / "lcs-scan",
+        base.parent / "rust" / "lcs-scan" / "target" / "release" / "lcs-scan",
+    ]
+    for c in cands:
+        try:
+            if c.is_file() and os.access(c, os.X_OK):
+                return str(c)
+        except OSError:
+            continue
+    return shutil.which("lcs-scan")
+
+
+def _rust_du_batch(paths, timeout=15):
+    """Mede tamanhos de múltiplos diretórios em paralelo via lcs-scan (Rust), com fallback None."""
+    exe = _rust_scan_bin()
+    if not exe or not paths:
+        return None
+    try:
+        r = subprocess.run(
+            [exe, "du-batch"] + [str(p) for p in paths],
+            capture_output=True, text=True, timeout=timeout, check=False,
+        )
+        if r.returncode == 0 and r.stdout:
+            d = json.loads(r.stdout)
+            if isinstance(d, dict) and d.get("ok") and isinstance(d.get("sizes"), dict):
+                return d["sizes"]
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _rust_hash_files(paths, partial=False, timeout=120):
+    """Calcula SHA-256 em paralelo via lcs-scan (Rust), com fallback None."""
+    exe = _rust_scan_bin()
+    if not exe or not paths:
+        return None
+    try:
+        r = subprocess.run(
+            [exe, "hash-partial" if partial else "hash-full"],
+            input="\n".join(str(p) for p in paths) + "\n",
+            capture_output=True, text=True, timeout=timeout, check=False,
+        )
+        if r.returncode == 0 and r.stdout:
+            d = json.loads(r.stdout)
+            if isinstance(d, dict) and d.get("ok") and isinstance(d.get("hashes"), dict):
+                return d["hashes"]
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def listar_pastas_home(limite=20):
     """Lista as maiores pastas de 1º nível na pasta pessoal (incluindo ocultas como .gemini, .minecraft, Jogos)."""
     home_r = HOME.resolve()
     cfg = ler_config()
     fixadas = set(cfg.get("pastas_fixadas") or [])
+    exe = _rust_scan_bin()
+    if exe:
+        try:
+            r = subprocess.run(
+                [exe, "home-folders", str(home_r), str(limite)],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+            if r.returncode == 0 and r.stdout:
+                d = json.loads(r.stdout)
+                if isinstance(d, dict) and d.get("ok") and isinstance(d.get("items"), list):
+                    its = []
+                    for it in d["items"]:
+                        rp = os.path.realpath(it.get("path", ""))
+                        its.append({
+                            "name": it.get("name", ""),
+                            "path": rp,
+                            "size": int(it.get("size") or 0),
+                            "hidden": bool(it.get("hidden")),
+                            "pinned": rp in fixadas,
+                        })
+                    return {"ok": True, "engine": "rust", "items": its, "total_dirs": len(its)}
+        except Exception:  # noqa: BLE001
+            pass
     itens = []
     try:
         entries = list(os.scandir(home_r))
@@ -5841,7 +5920,194 @@ def listar_pastas_home(limite=20):
             "pinned": rp in fixadas,
         })
     itens.sort(key=lambda x: (-x["size"], x["name"].lower()))
-    return {"ok": True, "items": itens[:limite], "total_dirs": len(itens)}
+    return {"ok": True, "engine": "python", "items": itens[:limite], "total_dirs": len(itens)}
+
+
+PROJ_BUILD_NAMES = (
+    "node_modules", "target", ".venv", "venv", "build", "dist",
+    "__pycache__", ".next", ".nuxt", ".gradle", ".pytest_cache",
+)
+
+
+def _raizes_projetos():
+    """Pastas onde projetos do Antigravity e de programação costumam ficar."""
+    return [
+        (HOME / ".gemini" / "antigravity" / "scratch", "Antigravity"),
+        (HOME / "Projetos", "Projetos"),
+        (HOME / "Projects", "Projects"),
+        (HOME / "dev", "dev"),
+        (HOME / "workspace", "workspace"),
+    ]
+
+
+def _caminho_projeto_valido(caminho):
+    if not isinstance(caminho, str) or not caminho.strip():
+        return None
+    rp = os.path.realpath(os.path.expanduser(caminho.strip()))
+    home_s = str(HOME.resolve())
+    if not rp.startswith(home_s + "/") or not os.path.isdir(rp):
+        return None
+    for raiz, _ in _raizes_projetos():
+        rr = os.path.realpath(str(raiz))
+        if rp.startswith(rr + "/") and os.path.dirname(rp) == rr:
+            return rp
+    return None
+
+
+def _git_status_projeto(path):
+    is_git = os.path.isdir(os.path.join(path, ".git"))
+    if not is_git or not tem("git"):
+        return {"is_git": is_git, "git_dirty": False, "git_unpushed": False}
+    dirty = False
+    unpushed = False
+    try:
+        r = subprocess.run(
+            ["git", "-C", path, "status", "--porcelain"],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+        if r.returncode == 0 and (r.stdout or "").strip():
+            dirty = True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        r2 = subprocess.run(
+            ["git", "-C", path, "rev-list", "--count", "@{u}..HEAD"],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+        if r2.returncode == 0 and (r2.stdout or "").strip().isdigit() and int(r2.stdout.strip()) > 0:
+            unpushed = True
+    except Exception:  # noqa: BLE001
+        pass
+    return {"is_git": True, "git_dirty": dirty, "git_unpushed": unpushed}
+
+
+def listar_projetos():
+    """Lista projetos do Antigravity e de pastas de desenvolvimento com tamanho, caches de build e status Git."""
+    candidatos = []
+    build_paths = []
+    for raiz, origem in _raizes_projetos():
+        if not raiz.is_dir():
+            continue
+        try:
+            for e in os.scandir(raiz):
+                try:
+                    if not e.is_dir() or e.is_symlink() or e.name.startswith("."):
+                        continue
+                    rp = os.path.realpath(e.path)
+                    bdirs = []
+                    for bn in PROJ_BUILD_NAMES:
+                        bp = os.path.join(rp, bn)
+                        if os.path.isdir(bp) and not os.path.islink(bp):
+                            bdirs.append((bn, bp))
+                            build_paths.append(bp)
+                    # também detecta rust/*/target
+                    rust_sub = os.path.join(rp, "rust")
+                    if os.path.isdir(rust_sub):
+                        try:
+                            for re_sub in os.scandir(rust_sub):
+                                tp = os.path.join(re_sub.path, "target")
+                                if re_sub.is_dir() and os.path.isdir(tp) and not os.path.islink(tp):
+                                    bdirs.append((f"rust/{re_sub.name}/target", tp))
+                                    build_paths.append(tp)
+                        except OSError:
+                            pass
+                    try:
+                        mt = int(e.stat().st_mtime)
+                    except OSError:
+                        mt = 0
+                    candidatos.append((e.name, rp, origem, bdirs, mt))
+                except OSError:
+                    continue
+        except OSError:
+            continue
+
+    all_paths = [c[1] for c in candidatos] + build_paths
+    rust_sizes = _rust_du_batch(all_paths)
+    engine = "rust" if rust_sizes is not None else "python"
+
+    def _sz(p):
+        if rust_sizes is not None and p in rust_sizes:
+            return int(rust_sizes[p])
+        return tamanho_dir(p)
+
+    itens = []
+    for nome, rp, origem, bdirs, mt in candidatos:
+        tot = _sz(rp)
+        b_list = []
+        b_tot = 0
+        for bn, bp in bdirs:
+            bs = _sz(bp)
+            if bs > 0:
+                b_tot += bs
+                b_list.append({"name": bn, "path": bp, "size": bs})
+        gst = _git_status_projeto(rp)
+        itens.append({
+            "name": nome,
+            "path": rp,
+            "source": origem,
+            "size": tot,
+            "build_size": b_tot,
+            "build_dirs": b_list,
+            "mtime": mt,
+            "is_git": gst["is_git"],
+            "git_dirty": gst["git_dirty"],
+            "git_unpushed": gst["git_unpushed"],
+        })
+    itens.sort(key=lambda x: (-x["size"], x["name"].lower()))
+    return {"ok": True, "engine": engine, "items": itens, "total": sum(x["size"] for x in itens)}
+
+
+def limpar_build_projeto(caminho):
+    """Move apenas caches de build (node_modules, target, .venv, build, dist...) de um projeto para a Lixeira."""
+    rp = _caminho_projeto_valido(caminho)
+    if not rp:
+        return {"ok": False, "error": "Projeto inválido ou fora das pastas permitidas."}
+    alvos = []
+    for bn in PROJ_BUILD_NAMES:
+        bp = os.path.join(rp, bn)
+        if os.path.isdir(bp) and not os.path.islink(bp):
+            alvos.append(bp)
+    rust_sub = os.path.join(rp, "rust")
+    if os.path.isdir(rust_sub):
+        try:
+            for re_sub in os.scandir(rust_sub):
+                tp = os.path.join(re_sub.path, "target")
+                if re_sub.is_dir() and os.path.isdir(tp) and not os.path.islink(tp):
+                    alvos.append(tp)
+        except OSError:
+            pass
+    if not alvos:
+        return {"ok": True, "dry": DRY, "freed": 0, "removed": 0}
+    freed = 0
+    removed = 0
+    erros = []
+    for bp in alvos:
+        sz = tamanho_dir(bp)
+        if DRY:
+            freed += sz
+            removed += 1
+        else:
+            r = mover_para_lixeira(bp)
+            if r.get("ok"):
+                freed += sz
+                removed += 1
+            else:
+                erros.append(r.get("error") or os.path.basename(bp))
+    return {"ok": not erros or removed > 0, "dry": DRY, "freed": freed, "removed": removed, "errors": erros}
+
+
+def mover_projeto_lixeira(caminho):
+    """Move um projeto inteiro para a Lixeira restaurável (respeitando --dry-run)."""
+    rp = _caminho_projeto_valido(caminho)
+    if not rp:
+        return {"ok": False, "error": "Projeto inválido ou fora das pastas permitidas."}
+    sz = tamanho_dir(rp)
+    if DRY:
+        return {"ok": True, "dry": True, "freed": sz, "path": rp}
+    r = mover_para_lixeira(rp)
+    if not r.get("ok"):
+        return {"ok": False, "error": r.get("error") or "Não foi possível mover para a Lixeira."}
+    return {"ok": True, "dry": False, "freed": sz, "path": rp}
 
 
 def alternar_pasta_fixada(caminho):
@@ -8423,6 +8689,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, opcoes_prontas_config())
             if u.path == "/api/home-folders":
                 return self._send(200, listar_pastas_home())
+            if u.path == "/api/projects":
+                return self._send(200, listar_projetos())
             if u.path == "/api/app-cache":
                 return self._send(200, app_cache_resumo())
             if u.path == "/api/history":
@@ -8719,7 +8987,11 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/scan/clear-cache":
             return self._send(200, limpar_app_cache("scan"))
         if u.path == "/api/app-cache/clear":
-            return self._send(200, limpar_app_cache(str(corpo.get("target", "all"))))
+            return self._send(200, limpar_app_cache(str(corpo.get("alvo") or corpo.get("target") or "all")))
+        if u.path == "/api/projects/clean-build":
+            return self._send(200, limpar_build_projeto(str(corpo.get("path", ""))))
+        if u.path == "/api/projects/trash":
+            return self._send(200, mover_projeto_lixeira(str(corpo.get("path", ""))))
         if u.path == "/api/home-folders/pin":
             return self._send(200, alternar_pasta_fixada(str(corpo.get("path", ""))))
         if u.path == "/api/home-folders/open":
@@ -12100,6 +12372,7 @@ Object.assign(I18N,{
  "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Cleans only regenerable system caches and temporary files (such as /tmp, package caches, shaders, and dev tools). Always asks for confirmation and never deletes personal documents.",
  "Maiores pastas":"Largest folders","Antigos e grandes":"Old & large","Ver detalhes por tipo":"View details by type","Ocultar detalhes por tipo":"Hide details by type","Explorar todas ›":"Explore all ›","Nova verificação":"New scan",
  "Suas pastas (somente leitura)":"Your folders (read-only)",
+ "Projetos":"Projects","Projetos (Antigravity & Dev)":"Projects (Antigravity & Dev)","Ver Projetos (Antigravity & Dev)":"View Projects (Antigravity & Dev)","⚡ Motor Rust":"⚡ Rust Engine","Git não salvo":"Unsaved Git","Commits pendentes":"Unpushed commits","Voltar aos projetos":"Back to projects","Mover build para Lixeira":"Move build to Trash","Mover para a Lixeira":"Move to Trash",
  "✓ Tudo atualizado":"✓ Up to date","Você já está na versão mais recente do aplicativo.":"You are already on the latest version of the app.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Downloading and building the new version (may ask for your password to install)...",
  "Apagar caches do PC?":"Clear PC caches?","Apagar temporários do PC?":"Clear PC temp files?","Apagar caches de jogos?":"Clear game caches?","Apagar caches de desenvolvimento?":"Clear dev caches?","Apagar downloads incompletos?":"Clear incomplete downloads?","Apagar caches e temporários do PC?":"Clear PC caches and temp files?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these system categories will be cleaned. No personal documents are deleted.",
@@ -12173,6 +12446,7 @@ Object.assign(I18N_ES,{
  "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Limpia solo cachés y archivos temporales recreables del sistema (como /tmp, cachés de paquetes, shaders y herramientas de desarrollo). Siempre pide confirmación y nunca borra documentos personales.",
  "Maiores pastas":"Carpetas más grandes","Antigos e grandes":"Antiguos y grandes","Ver detalhes por tipo":"Ver detalles por tipo","Ocultar detalhes por tipo":"Ocultar detalles por tipo","Explorar todas ›":"Explorar todas ›","Nova verificação":"Nuevo análisis",
  "Suas pastas (somente leitura)":"Tus carpetas (solo lectura)",
+ "Projetos":"Proyectos","Projetos (Antigravity & Dev)":"Proyectos (Antigravity y Dev)","Ver Projetos (Antigravity & Dev)":"Ver Proyectos (Antigravity y Dev)","⚡ Motor Rust":"⚡ Motor Rust","Git não salvo":"Git sin guardar","Commits pendentes":"Commits pendientes","Voltar aos projetos":"Volver a proyectos","Mover build para Lixeira":"Mover build a Papelera","Mover para a Lixeira":"Mover a la Papelera",
  "✓ Tudo atualizado":"✓ Todo actualizado","Você já está na versão mais recente do aplicativo.":"Ya tienes la versión más reciente de la aplicación.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Descargando y compilando la nueva versión (puede pedir tu contraseña para instalar)...",
  "Minha pasta pessoal tem ":"Mi carpeta personal tiene ",". Dá para recuperar cerca de ":". Se puede recuperar cerca de "," com ":" con ","duplicados, arquivos antigos":"duplicados, archivos antiguos","arquivos antigos":"archivos antiguos","lixo provável, duplicados, arquivos antigos":"basura probable, duplicados, archivos antiguos",
  "Apagar caches do PC?":"¿Borrar cachés del PC?","Apagar temporários do PC?":"¿Borrar temporales del PC?","Apagar caches de jogos?":"¿Borrar cachés de juegos?","Apagar caches de desenvolvimento?":"¿Borrar cachés de desarrollo?","Apagar downloads incompletos?":"¿Borrar descargas incompletas?","Apagar caches e temporários do PC?":"¿Borrar cachés y temporales del PC?",
@@ -12805,9 +13079,10 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   if(d){
     const seg=segments(d), pct=d.total?Math.round(d.used/d.total*100):0;
     const hfTopBtn=`<button type="button" class="btn sm btn-ic" data-a="openhomefolders" title="Ver maiores pastas da sua pasta pessoal (incluindo ocultas como .minecraft, .gemini, Jogos)">${svg("folder")}<span>Pastas da Home</span></button>`;
+    const projTopBtn=`<button type="button" class="btn sm btn-ic" data-a="openprojects" title="Ver e gerenciar seus projetos do Antigravity e pastas de programação">${svg("code")}<span>Projetos</span></button>`;
     const topCta=topSelKeys.length
       ?`<div class="home-cta"><span class="home-cta-txt"><b>${fmt(topSelSz)}</b> selecionados para limpeza</span><button type="button" class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div>`
-      :`<div class="home-cta" style="gap:10px">${safeSz>0?`<span class="home-cta-txt">Dá para liberar <b>${fmt(safeSz)}</b> com segurança</span>`:""}${d.mount==="/"?hfTopBtn:""}</div>`;
+      :`<div class="home-cta" style="gap:8px;flex-wrap:wrap">${safeSz>0?`<span class="home-cta-txt">Dá para liberar <b>${fmt(safeSz)}</b> com segurança</span>`:""}${d.mount==="/"?projTopBtn+hfTopBtn:""}</div>`;
     const activeSeg=seg&&S.segOpen?seg.find(s=>s.k===S.segOpen):null;
     const segAct=activeSeg?(activeSeg.k==="apps"?`<button type="button" class="btn sm" data-a="view" data-v="apps">Abrir Aplicativos</button>`:activeSeg.k==="flatpak"?`<button type="button" class="btn sm" data-a="segflatpak">Abrir Flatpak</button>`:activeSeg.k==="other"||activeSeg.k==="folders"?`<div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm btn-ic" data-a="openhomefolders">${svg("folder")}<span>Pastas da Home</span></button><button type="button" class="btn sm" data-a="view" data-v="scan">Abrir Verificação profunda</button></div>`:""):"";
     h+=`<div class="card disk">
@@ -13458,7 +13733,8 @@ function scanIdle(sc){
   const exclN=(S.cfg&&S.cfg.exclusoes||[]).length;
   const cacheB=sc.cache_bytes||0;
   const clearBtn=(hist||cacheB>0)?`<button type="button" class="btn danger-soft sm btn-ic" data-a="scanclearcache" title="Apagar resultados e caches salvos da Verificação profunda">${svg("trash")}<span>Apagar cache${cacheB>0?" ("+fmt(cacheB)+")":""}</span></button>`:"";
-  let h=`<div class="card"><div class="card-head sm"><div><div class="page-title">Verificação profunda</div><div class="page-sub">Escolha um local para mapear o que mais ocupa espaço. <b>Nada é apagado automaticamente</b> — você revisa tudo antes.</div></div><div class="row" style="gap:8px;flex-wrap:wrap">${hist?`<button class="btn" data-a="scanshow">Ver último resultado ›</button>`:""}${clearBtn}</div></div>`;
+  const rustBadge=sc.rust_engine?`<span class="badge okb" title="Motor auxiliar em Rust (lcs-scan) ativo para acelerar medições paralelas">⚡ Motor Rust</span>`:"";
+  let h=`<div class="card"><div class="card-head sm"><div><div class="page-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Verificação profunda${rustBadge}</div><div class="page-sub">Escolha um local para mapear o que mais ocupa espaço. <b>Nada é apagado automaticamente</b> — você revisa tudo antes.</div></div><div class="row" style="gap:8px;flex-wrap:wrap">${hist?`<button class="btn" data-a="scanshow">Ver último resultado ›</button>`:""}${clearBtn}</div></div>`;
   if(sc.state==="cancelled")h+=`<div class="banner ${sc.partial?"warn":"bad"} mt12" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>${sc.partial?"Verificação cancelada — um resultado parcial foi salvo com o que já foi lido.":"Verificação cancelada."}</span>${sc.partial?`<button type="button" class="btn sm pri" data-a="scanshow">Ver resultado parcial ›</button>`:""}</div>`;
   if(sc.state==="error")h+=`<div class="banner bad mt12">A verificação falhou: ${esc(sc.erro)}</div>`;
   if(S.scanErr)h+=`<div class="banner bad mt12">${esc(S.scanErr)}</div>`;
@@ -15244,8 +15520,23 @@ async function openHomeFoldersModal(){
   let r;try{r=await api("/api/home-folders")}catch(e){r={items:[],error:String(e)}}
   if(r.error){modal(`<h4>Pastas grandes da sua Home</h4><div class="err">${esc(r.error)}</div><div class="btns mt12"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);return}
   const its=r.items||[];
+  const eng=r.engine==="rust"?`<span class="badge okb" style="margin-left:6px">⚡ Rust</span>`:"";
   const rows=its.length?its.map(x=>`<div class="hf-row"><div class="hf-l"><div class="hf-n"><span>${esc(x.name)}</span>${x.hidden?`<span class="badge">Oculta</span>`:""}${x.pinned?`<span class="badge okb">Fixada</span>`:""}</div><div class="hf-p" title="${esc(x.path)}">${esc(x.path)}</div></div><div class="hf-r"><b class="small">${fmt(x.size)}</b><button type="button" class="btn sm" data-a="hfpin" data-v="${esc(x.path)}">${x.pinned?"Desafixar":"Fixar"}</button><button type="button" class="btn sm pri" data-a="hfopen" data-v="${esc(x.path)}">Abrir ›</button></div></div>`).join(""):`<div class="mut small">Nenhuma pasta encontrada.</div>`;
-  modal(`<h4>Pastas grandes da sua Home</h4><div class="mut small mb10">Inclui pastas ocultas e personalizadas fora das pastas padrão do sistema. Somente visualização — nada é apagado aqui.</div><div style="max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card2)">${rows}</div><div class="btns mt14"><button type="button" class="btn" data-a="view" data-v="scan" onclick="modal('')">Abrir Verificação profunda</button><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
+  modal(`<h4 style="display:flex;align-items:center;gap:6px">Pastas grandes da sua Home${eng}</h4><div class="mut small mb10">Inclui pastas ocultas e personalizadas fora das pastas padrão do sistema. Somente visualização — nada é apagado aqui.</div><div style="max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card2)">${rows}</div><div class="btns mt14"><button type="button" class="btn btn-ic" data-a="openprojects">${svg("code")}<span>Ver Projetos (Antigravity & Dev)</span></button><button type="button" class="btn" data-a="view" data-v="scan" onclick="modal('')">Abrir Verificação profunda</button><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
+}
+async function openProjectsModal(){
+  modal(`<h4>Projetos (Antigravity & Dev)</h4><div class="mut"><span class="spin"></span> Analisando seus projetos, caches de build e status Git…</div>`);
+  let r;try{r=await api("/api/projects")}catch(e){r={items:[],error:String(e)}}
+  if(r.error){modal(`<h4>Projetos (Antigravity & Dev)</h4><div class="err">${esc(r.error)}</div><div class="btns mt12"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);return}
+  S._projList=r.items||[];
+  const its=S._projList;
+  const eng=r.engine==="rust"?`<span class="badge okb" style="margin-left:6px">⚡ Rust</span>`:"";
+  const rows=its.length?its.map((x,idx)=>{
+    const gitWarn=(x.git_dirty||x.git_unpushed)?`<span class="badge warnb" title="${x.git_dirty?"Há alterações não commitadas":""}${x.git_dirty&&x.git_unpushed?" · ":""}${x.git_unpushed?"Há commits não enviados":""}">${x.git_dirty?"Git não salvo":"Commits pendentes"}</span>`:"";
+    const bBtn=x.build_size>0?`<button type="button" class="btn sm" data-a="projcleanbuild" data-v="${idx}" title="Move apenas node_modules, target, .venv, build, dist para a Lixeira (mantém o código)">Limpar build (${fmt(x.build_size)})</button>`:"";
+    return `<div class="hf-row"><div class="hf-l"><div class="hf-n"><span>${esc(x.name)}</span><span class="badge">${esc(x.source)}</span>${gitWarn}</div><div class="hf-p" title="${esc(x.path)}">${esc(x.path)}</div></div><div class="hf-r"><b class="small">${fmt(x.size)}</b>${bBtn}<button type="button" class="btn sm" data-a="hfopen" data-v="${esc(x.path)}">Abrir ›</button><button type="button" class="btn sm danger-soft" data-a="projtrash" data-v="${idx}" title="Mover projeto inteiro para a Lixeira restaurável">Lixeira</button></div></div>`;
+  }).join(""):`<div class="mut small" style="padding:14px">Nenhum projeto encontrado em <code>~/.gemini/antigravity/scratch</code>, <code>~/Projetos</code> ou <code>~/dev</code>.</div>`;
+  modal(`<h4 style="display:flex;align-items:center;gap:6px">Projetos (Antigravity & Dev)${eng}</h4><div class="mut small mb10">Total: <b>${fmt(r.total||0)}</b> em ${num(its.length)} projeto(s). Limpar build mantém seu código; mover para a Lixeira pode ser restaurado na aba Lixeira.</div><div style="max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card2)">${rows}</div><div class="btns mt14"><button type="button" class="btn btn-ic" data-a="openhomefolders">${svg("folder")}<span>Pastas da Home</span></button><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
 }
 
 const waitMs=ms=>new Promise(r=>setTimeout(r,ms));
@@ -15369,6 +15660,11 @@ document.addEventListener("click",async ev=>{
   if(el.tagName==="BUTTON"&&el.disabled)return;
   if(a==="view"){S.focus=null;S.view=v;render();if(v==="home"){loadHist();loadTrash()}if(v==="apps"){if(!S.apps)loadApps();loadUse()}if(v==="scan")scanPoll();if(v==="hd")hdInit();if(v==="trash")loadTrash();if(v==="history")loadHist();if(v==="settings")loadAppCache();if(v==="phone")phoneInit()}
   else if(a==="openhomefolders"){openHomeFoldersModal()}
+  else if(a==="openprojects"){openProjectsModal()}
+  else if(a==="projcleanbuild"){const p=(S._projList||[])[+v];if(!p)return;const dirs=(p.build_dirs||[]).map(d=>`<li><span>${esc(d.name)}</span><em>${fmt(d.size)}</em></li>`).join("");modal(`<h4>Limpar caches de build de ${esc(p.name)}?</h4><div class="mut">Apenas pastas de build/dependências recriáveis serão movidas para a Lixeira. <b>Seu código-fonte fica intacto.</b></div><ul class="un-list mt10">${dirs}</ul><div class="btns mt14"><button class="btn" data-a="openprojects">Voltar</button><button class="btn pri" data-a="confirmprojcleanbuild" data-v="${+v}">Mover build para Lixeira</button></div>`)}
+  else if(a==="confirmprojcleanbuild"){const p=(S._projList||[])[+v];if(!p)return;modal(`<h4>Limpando build…</h4><div class="mut"><span class="spin"></span> Movendo caches de build para a Lixeira.</div>`);const r=await post("/api/projects/clean-build",{path:p.path});await loadTrash();await refreshDisks();modal(r.ok?`<h4 class="ok">✓ ${r.dry?"Simulação concluída":"Build movido para a Lixeira"}</h4><div class="mut">${r.dry?"Seriam liberados ":"Espaço movido para a Lixeira: "}<b>${fmt(r.freed||0)}</b> (${num(r.removed||0)} pasta(s)).</div><div class="btns mt14"><button class="btn pri" data-a="openprojects">Voltar aos projetos</button></div>`:`<h4 class="err">Erro ao limpar build</h4><div class="mut">${esc(r.error||"erro")}</div><div class="btns mt14"><button class="btn pri" data-a="openprojects">Voltar</button></div>`)}
+  else if(a==="projtrash"){const p=(S._projList||[])[+v];if(!p)return;const gw=(p.git_dirty||p.git_unpushed)?`<div class="banner warn mt10">⚠ Atenção: este repositório Git possui ${p.git_dirty?"<b>alterações não commitadas</b>":""}${p.git_dirty&&p.git_unpushed?" e ":""}${p.git_unpushed?"<b>commits não enviados</b>":""}.</div>`:"";modal(`<h4>Mover projeto ${esc(p.name)} para a Lixeira?</h4><div class="mut">A pasta <code>${esc(p.path)}</code> (${fmt(p.size)}) será movida para a Lixeira restaurável.${S.dry?" Modo simulação: nada será movido.":""}</div>${gw}<div class="btns mt14"><button class="btn" data-a="openprojects">Voltar</button><button class="btn danger" data-a="confirmprojtrash" data-v="${+v}">Mover para a Lixeira</button></div>`)}
+  else if(a==="confirmprojtrash"){const p=(S._projList||[])[+v];if(!p)return;modal(`<h4>Movendo projeto para a Lixeira…</h4><div class="mut"><span class="spin"></span> Aguarde.</div>`);const r=await post("/api/projects/trash",{path:p.path});await loadTrash();await refreshDisks();modal(r.ok?`<h4 class="ok">✓ ${r.dry?"Simulação concluída":"Projeto movido para a Lixeira"}</h4><div class="mut">${esc(p.name)} (${fmt(r.freed||0)}) ${r.dry?"seria movido":"foi movido"} para a Lixeira. Você pode restaurar na aba Lixeira.</div><div class="btns mt14"><button class="btn pri" data-a="openprojects">Voltar aos projetos</button></div>`:`<h4 class="err">Não foi possível mover</h4><div class="mut">${esc(r.error||"erro")}</div><div class="btns mt14"><button class="btn pri" data-a="openprojects">Voltar</button></div>`)}
   else if(a==="hfopen"){post("/api/home-folders/open",{path:v})}
   else if(a==="hfpin"){const r=await post("/api/home-folders/pin",{path:v});if(r&&r.ok){S.cfg.pastas_fixadas=r.pastas_fixadas||[];openHomeFoldersModal()}}
   else if(a==="scanclearcache"){appCacheClearModal("scan")}

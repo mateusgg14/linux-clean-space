@@ -39,6 +39,10 @@ mkdir -p "$APPDIR/usr/bin" \
 install -m755 "$REPO/src/main.py" "$APPDIR/usr/share/linux-clean-space/main.py"
 install -m755 "$REPO/src/armazenamento.py" "$APPDIR/usr/share/linux-clean-space/armazenamento.py"
 install -m644 "$REPO/src/celular.py" "$APPDIR/usr/share/linux-clean-space/celular.py"
+if [ -x "$REPO/src/bin/lcs-scan" ]; then
+    mkdir -p "$APPDIR/usr/share/linux-clean-space/bin"
+    install -m755 "$REPO/src/bin/lcs-scan" "$APPDIR/usr/share/linux-clean-space/bin/lcs-scan"
+fi
 
 # Bundle pywebview and its pure-Python dependencies.
 python3 -m venv "$BUILD/venv"

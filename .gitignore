@@ -35,3 +35,6 @@ smart-history.json
 dist/
 build/
 *.spec
+
+# Rust helper build artifacts
+rust/lcs-scan/target/
