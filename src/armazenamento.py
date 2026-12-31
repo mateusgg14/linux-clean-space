@@ -10757,6 +10757,12 @@ html[data-side="mini"] .nav-qk .qk-txt,html[data-side="mini"] .nav-qk kbd{displa
 .hqtip-pop{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%) translateY(4px);width:290px;padding:9px 11px;border-radius:10px;border:1px solid var(--line2);background:var(--card);color:var(--fg);font-size:12px;font-weight:400;line-height:1.45;box-shadow:0 12px 28px rgba(0,0,0,.45);opacity:0;pointer-events:none;z-index:40;transition:opacity .15s,transform .15s}
 .hqtip:hover .hqtip-pop,.hqtip:focus-visible .hqtip-pop{opacity:1;transform:translateX(-50%) translateY(0)}
 .home-quick{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:14px}
+.vsw-sep{width:1px;height:20px;background:var(--line2);margin:0 2px;flex:none}
+.btn-prot.has-items{border-color:var(--okb);background:color-mix(in srgb,var(--ok) 8%,var(--card2));color:var(--okfg)}
+.btn-prot.has-items:hover{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,var(--card2))}
+.btn-icon-only{padding:0!important;width:32px;height:32px;justify-content:center}
+.btn-mark-safe{border-color:var(--okb);background:color-mix(in srgb,var(--ok) 10%,var(--card2));color:var(--okfg);font-weight:600}
+.btn-mark-safe:hover:not(:disabled){border-color:var(--ok);background:color-mix(in srgb,var(--ok) 18%,var(--card2))}
 .btn.danger-soft:hover:not(:disabled){background:color-mix(in srgb,var(--err) 18%,var(--card2));border-color:var(--err);color:#fff}
 html.lcs-light .btn.danger-soft{background:rgba(220,38,38,.08);color:#b91c1c;border-color:rgba(220,38,38,.28)}
 html.lcs-light .btn.danger-soft:hover:not(:disabled){background:#dc2626;color:#fff;border-color:#dc2626}
@@ -11982,6 +11988,7 @@ I18N_RE.push(
  [/^Limpar caches \+ temporários · (.+)$/,(m,a)=>"Clean caches + temp · "+a],
  [/^O que mudou da v(.+) para a v(.+)$/,(m,a,b)=>"What changed from v"+a+" to v"+b],
  [/^O que há nesta versão \(v(.+)\)$/,(m,a)=>"What's in this version (v"+a+")"],
+ [/^Pastas \((\d+)\)$/,(m,a)=>"Folders ("+a+")"],
  [/^Caches de jogos · (.+)$/,(m,a)=>"Game caches · "+a],
  [/^Caches de dev · (.+)$/,(m,a)=>"Dev caches · "+a],
  [/^Downloads incompletos · (.+)$/,(m,a)=>"Incomplete downloads · "+a],
@@ -12012,6 +12019,7 @@ I18N_RE_ES.push(
  [/^Limpar caches \+ temporários · (.+)$/,(m,a)=>"Limpiar cachés + temporales · "+a],
  [/^O que mudou da v(.+) para a v(.+)$/,(m,a,b)=>"Qué cambió de v"+a+" a v"+b],
  [/^O que há nesta versão \(v(.+)\)$/,(m,a)=>"Qué hay en esta versión (v"+a+")"],
+ [/^Pastas \((\d+)\)$/,(m,a)=>"Carpetas ("+a+")"],
  [/^(\d+) grupos de cópias$/,(m,a)=>a+" grupos de copias"],
  [/^(\d+) parados há (\d+)\+ meses$/,(m,a,b)=>a+" sin uso hace "+b+"+ meses"],
  [/^Caches de jogos · (.+)$/,(m,a)=>"Cachés de juegos · "+a],
@@ -12091,6 +12099,7 @@ Object.assign(I18N,{
  "Dependências":"Dependencies","Limpeza e dados":"Cleanup & data","Pacotes, Flatpak e apps":"Packages, Flatpak & apps","Encontrados até agora:":"Found so far:",
  "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Cleans only regenerable system caches and temporary files (such as /tmp, package caches, shaders, and dev tools). Always asks for confirmation and never deletes personal documents.",
  "Maiores pastas":"Largest folders","Antigos e grandes":"Old & large","Ver detalhes por tipo":"View details by type","Ocultar detalhes por tipo":"Hide details by type","Explorar todas ›":"Explore all ›","Nova verificação":"New scan",
+ "Suas pastas (somente leitura)":"Your folders (read-only)",
  "✓ Tudo atualizado":"✓ Up to date","Você já está na versão mais recente do aplicativo.":"You are already on the latest version of the app.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Downloading and building the new version (may ask for your password to install)...",
  "Apagar caches do PC?":"Clear PC caches?","Apagar temporários do PC?":"Clear PC temp files?","Apagar caches de jogos?":"Clear game caches?","Apagar caches de desenvolvimento?":"Clear dev caches?","Apagar downloads incompletos?":"Clear incomplete downloads?","Apagar caches e temporários do PC?":"Clear PC caches and temp files?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these system categories will be cleaned. No personal documents are deleted.",
@@ -12163,6 +12172,7 @@ Object.assign(I18N_ES,{
  "Dependências":"Dependencias","Limpeza e dados":"Limpieza y datos","Pacotes, Flatpak e apps":"Paquetes, Flatpak y apps","Encontrados até agora:":"Encontrados hasta ahora:",
  "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Limpia solo cachés y archivos temporales recreables del sistema (como /tmp, cachés de paquetes, shaders y herramientas de desarrollo). Siempre pide confirmación y nunca borra documentos personales.",
  "Maiores pastas":"Carpetas más grandes","Antigos e grandes":"Antiguos y grandes","Ver detalhes por tipo":"Ver detalles por tipo","Ocultar detalhes por tipo":"Ocultar detalles por tipo","Explorar todas ›":"Explorar todas ›","Nova verificação":"Nuevo análisis",
+ "Suas pastas (somente leitura)":"Tus carpetas (solo lectura)",
  "✓ Tudo atualizado":"✓ Todo actualizado","Você já está na versão mais recente do aplicativo.":"Ya tienes la versión más reciente de la aplicación.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Descargando y compilando la nueva versión (puede pedir tu contraseña para instalar)...",
  "Minha pasta pessoal tem ":"Mi carpeta personal tiene ",". Dá para recuperar cerca de ":". Se puede recuperar cerca de "," com ":" con ","duplicados, arquivos antigos":"duplicados, archivos antiguos","arquivos antigos":"archivos antiguos","lixo provável, duplicados, arquivos antigos":"basura probable, duplicados, archivos antiguos",
  "Apagar caches do PC?":"¿Borrar cachés del PC?","Apagar temporários do PC?":"¿Borrar temporales del PC?","Apagar caches de jogos?":"¿Borrar cachés de juegos?","Apagar caches de desenvolvimento?":"¿Borrar cachés de desarrollo?","Apagar downloads incompletos?":"¿Borrar descargas incompletas?","Apagar caches e temporários do PC?":"¿Borrar cachés y temporales del PC?",
@@ -12794,9 +12804,10 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   const topSelKeys=[...S.sel],topSelSz=topSelKeys.reduce((a,k)=>a+selSize(k),0);
   if(d){
     const seg=segments(d), pct=d.total?Math.round(d.used/d.total*100):0;
+    const hfTopBtn=`<button type="button" class="btn sm btn-ic" data-a="openhomefolders" title="Ver maiores pastas da sua pasta pessoal (incluindo ocultas como .minecraft, .gemini, Jogos)">${svg("folder")}<span>Pastas da Home</span></button>`;
     const topCta=topSelKeys.length
       ?`<div class="home-cta"><span class="home-cta-txt"><b>${fmt(topSelSz)}</b> selecionados para limpeza</span><button type="button" class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div>`
-      :(safeSz>0?`<div class="home-cta"><span class="home-cta-txt">Dá para liberar <b>${fmt(safeSz)}</b> com segurança</span></div>`:"");
+      :`<div class="home-cta" style="gap:10px">${safeSz>0?`<span class="home-cta-txt">Dá para liberar <b>${fmt(safeSz)}</b> com segurança</span>`:""}${d.mount==="/"?hfTopBtn:""}</div>`;
     const activeSeg=seg&&S.segOpen?seg.find(s=>s.k===S.segOpen):null;
     const segAct=activeSeg?(activeSeg.k==="apps"?`<button type="button" class="btn sm" data-a="view" data-v="apps">Abrir Aplicativos</button>`:activeSeg.k==="flatpak"?`<button type="button" class="btn sm" data-a="segflatpak">Abrir Flatpak</button>`:activeSeg.k==="other"||activeSeg.k==="folders"?`<div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm btn-ic" data-a="openhomefolders">${svg("folder")}<span>Pastas da Home</span></button><button type="button" class="btn sm" data-a="view" data-v="scan">Abrir Verificação profunda</button></div>`:""):"";
     h+=`<div class="card disk">
@@ -12842,13 +12853,16 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     const footAction=man?`<span class="bv">Abrir pasta ›</span>`:`<span class="bv" role="button" tabindex="0" data-a="focus" data-v="${esc(c.key)}" aria-label="Ver o que tem dentro de ${esc(fn(c))}">Ver dentro ›</span>`;
     return `<button type="button" class="mtile m-${cl}${isLight?" light":""}${sel?" on":""}${foc?" foc":""}" ${at} aria-label="${esc(fn(c))}, ${fmt(sz)}"><div class="mtop"><span class="mic">${svg(c.icon)}</span><em>${esc(fn(c))}</em>${man?"":`<span class="mchk" aria-hidden="true">✓</span>`}</div><div class="msz">${fmt(sz)}</div><div class="mfoot"><small>${metaTxt}</small>${footAction}</div></button>`};
   const HEAVY_MIN=100*1024*1024;
-  const heavyBubs=bubs.filter(x=>S.sizes[x[0].key]>=HEAVY_MIN);
-  const lightBubs=bubs.filter(x=>S.sizes[x[0].key]<HEAVY_MIN);
+  const cleanBubs=bubs.filter(x=>x[1]!=="man");
+  const folderBubs=bubs.filter(x=>x[1]==="man");
+  const heavyBubs=cleanBubs.filter(x=>S.sizes[x[0].key]>=HEAVY_MIN);
+  const lightBubs=cleanBubs.filter(x=>S.sizes[x[0].key]<HEAVY_MIN);
   const heavySum=heavyBubs.reduce((a,x)=>a+S.sizes[x[0].key],0);
   const lightSum=lightBubs.reduce((a,x)=>a+S.sizes[x[0].key],0);
-  const hasSplit=heavyBubs.length>0&&lightBubs.length>0;
+  const folderSum=folderBubs.reduce((a,x)=>a+S.sizes[x[0].key],0);
+  const hasSplit=(heavyBubs.length>0&&lightBubs.length>0)||folderBubs.length>0;
   const st=hasSplit?(S.sizeTab||"all"):"all";
-  const szTabs=hasSplit&&!S.vlist?`<div class="sz-tabs" role="tablist" aria-label="Filtrar por peso dos arquivos"><button type="button" role="tab" class="${st==="all"?"on":""}" aria-selected="${st==="all"}" data-a="sizetab" data-v="all">Todos (${bubs.length})</button><button type="button" role="tab" class="${st==="heavy"?"on":""}" aria-selected="${st==="heavy"}" data-a="sizetab" data-v="heavy">Pesados (${heavyBubs.length})</button><button type="button" role="tab" class="${st==="light"?"on":""}" aria-selected="${st==="light"}" data-a="sizetab" data-v="light">Mais leves (${lightBubs.length})</button></div>`:"";
+  const szTabs=hasSplit&&!S.vlist?`<div class="sz-tabs" role="tablist" aria-label="Filtrar categorias"><button type="button" role="tab" class="${st==="all"?"on":""}" aria-selected="${st==="all"}" data-a="sizetab" data-v="all">Todos (${bubs.length})</button>${heavyBubs.length?`<button type="button" role="tab" class="${st==="heavy"?"on":""}" aria-selected="${st==="heavy"}" data-a="sizetab" data-v="heavy">Pesados (${heavyBubs.length})</button>`:""}${lightBubs.length?`<button type="button" role="tab" class="${st==="light"?"on":""}" aria-selected="${st==="light"}" data-a="sizetab" data-v="light">Mais leves (${lightBubs.length})</button>`:""}${folderBubs.length?`<button type="button" role="tab" class="${st==="folders"?"on":""}" aria-selected="${st==="folders"}" data-a="sizetab" data-v="folders">Pastas (${folderBubs.length})</button>`:""}</div>`:"";
   const fc=S.focus?bubs.find(x=>x[1]!=="man"&&x[0].key===S.focus):null;
   const mk=bubs.filter(x=>x[1]!=="man"&&S.sel.has(x[0].key)),sk=[...S.sel],sEst=sk.reduce((a,q)=>a+selSize(q),0),grpOf=q=>bubs.filter(x=>x[1]===q);
   const fotos=b=>nf(b)>=2?`espaço para cerca de ${nf(b).toLocaleString("pt-BR")} fotos novas`:"";
@@ -12861,17 +12875,20 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   else{
     head=sk.length?`<div class="hx"><div class="hl">Você vai liberar</div><div class="hn" id="cnt">${fmt(S.shownEst||0)}</div><div class="tank" role="img" aria-label="${pcT}% do que dá para limpar está marcado"><i style="width:${pcT}%"></i></div><div class="bs">${sk.length===1?"1 item marcado":sk.length+" itens marcados"} de ${fmt(totB)} liberáveis${fotos(sEst)?" · "+fotos(sEst):""} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</div></div>`:`<div class="bt">O que você quer limpar?</div><div class="bs">Clique num cartão para marcar para limpeza ou em <b>Ver dentro ›</b> para conferir os itens antes.</div>`;
     if(sk.length)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="bundo" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar tudo</button>${szTabs}</div>${S.vlist?"":leg}</div>`+mkc;
-    else if(safeSz)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="bsafe btn-ic" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>${svg("shield")}<span>Marcar o que é seguro · ${fmt(safeSz)}</span></button>${szTabs}</div>${S.vlist?"":leg}</div>`;
+    else if(safeSz)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="btn btn-ic btn-mark-safe" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>${svg("shield")}<span>Marcar o que é seguro · ${fmt(safeSz)}</span></button>${szTabs}</div>${S.vlist?"":leg}</div>`;
     else if(!S.vlist)cta=`<div class="clean-bar">${szTabs}${leg}</div>`;
   }
   let mosaicHtml="";
   if(!S.vlist&&bubs.length){
     if(hasSplit){
-      if(st==="all"||st==="heavy"){
+      if((st==="all"||st==="heavy")&&heavyBubs.length){
         mosaicHtml+=`<div class="mgroup"><div class="mgroup-head"><h4>Arquivos pesados</h4><span>${heavyBubs.length} ${heavyBubs.length===1?"item":"itens"} · ${fmt(heavySum)}</span></div><div class="mosaic">${heavyBubs.map((x,i)=>bub(x,i,false)).join("")}</div></div>`;
       }
-      if(st==="all"||st==="light"){
+      if((st==="all"||st==="light")&&lightBubs.length){
         mosaicHtml+=`<div class="mgroup"><div class="mgroup-head"><h4>Arquivos mais leves</h4><span>${lightBubs.length} ${lightBubs.length===1?"item":"itens"} · ${fmt(lightSum)}</span></div><div class="mosaic mosaic-light">${lightBubs.map((x,i)=>bub(x,i,true)).join("")}</div></div>`;
+      }
+      if((st==="all"||st==="folders")&&folderBubs.length){
+        mosaicHtml+=`<div class="mgroup"><div class="mgroup-head"><h4>Suas pastas (somente leitura)</h4><span>${folderBubs.length} ${folderBubs.length===1?"pasta":"pastas"} · ${fmt(folderSum)}</span></div><div class="mosaic mosaic-light">${folderBubs.map((x,i)=>bub(x,i,true)).join("")}</div></div>`;
       }
     }else{
       const allLight=heavyBubs.length===0;
@@ -12884,10 +12901,9 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     return `<div class="bdet card b-${cl}"><div class="bdh"><span class="bdo">${svg(c.icon)}</span><div class="bdm"><div class="be">${sel?"Marcado para limpar":"Ainda não marcado"}${stt?" · ":""}${stt}</div><div class="bdt">${esc(fn(c))}<span class="bsz">${part?fmt(selSize(c.key))+" de "+fmt(sz):fmt(sz)}</span></div><div class="bdd">${esc(FRD[c.key]||c.desc||"")}</div></div></div>${k==="confira"?`<div class="bdw">Cuidado: isto pode afetar algo que você usa. Confira os itens antes.</div>`:""}${c.root?`<div class="bdw">Vai pedir a sua senha.</div>`:""}${c.lixeira?`<div class="bdw">Vai para a lixeira: dá para restaurar depois na aba Lixeira.</div>`:`<div class="bdw">Apaga de vez, sem volta: não dá para restaurar.</div>`}<div class="bda"><button type="button" class="btn${sel?" pri":""} bdb" data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}>${bt}</button><button type="button" class="bdl" data-a="details" data-v="${esc(c.key)}" aria-expanded="${op}">${op?(c.sub?"Fechar a lista de apps ▴":"Fechar os itens ▴"):(c.sub?"Ver os apps ▾":"Ver os itens ▾")}</button></div>${op&&c.sub?`<div class="bdh2">Marque só os apps que quiser limpar:</div>`:""}${rows}</div>`};
   const sheet=fc?`<div class="sheetbg" data-a="closefocus"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(fn(fc[0]))}"><div class="sgrip"></div><button type="button" class="sx" data-a="closefocus" aria-label="Fechar">✕</button>${dtl(fc)}</div>`:"";
   const protN=protectedCount();
-  const protBtn=`<button type="button" class="btn sm btn-ic" data-a="openprot" title="Ver e remover pastas, caches e aplicativos protegidos">${svg("shield")}<span>Protegidos${protN?` (${protN})`:""}</span></button>`;
-  const hfBtn=`<button type="button" class="btn sm btn-ic" data-a="openhomefolders" title="Ver maiores pastas da sua pasta pessoal (incluindo ocultas como .minecraft, .gemini, Jogos)">${svg("folder")}<span>Pastas da Home</span></button>`;
-  const refBtn=`<button type="button" class="btn sm btn-ic" data-a="refreshhome" ${S.cleaning?"disabled":""} title="Recalcular discos, caches e pastas agora">${svg("refresh")}<span>Atualizar</span></button>`;
-  const sw=lst?`<div class="vsw-wrap">${protBtn}${hfBtn}${refBtn}<span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:`<div class="vsw-wrap">${protBtn}${hfBtn}${refBtn}</div>`;
+  const protBtn=`<button type="button" class="btn sm btn-ic btn-prot${protN?" has-items":""}" data-a="openprot" title="Ver e remover pastas, caches e aplicativos protegidos">${svg("shield")}<span>Protegidos${protN?` (${protN})`:""}</span></button>`;
+  const refBtn=`<button type="button" class="btn sm btn-ic btn-icon-only" data-a="refreshhome" ${S.cleaning?"disabled":""} title="Recalcular discos, caches e pastas agora" aria-label="Atualizar">${svg("refresh")}</button>`;
+  const sw=lst?`<div class="vsw-wrap">${protBtn}${refBtn}<span class="vsw-sep" aria-hidden="true"></span><div class="vsw" role="tablist" aria-label="Ver categorias como:"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:`<div class="vsw-wrap">${protBtn}${refBtn}</div>`;
   const bubH=(CD.length||bubs.length)?`<div class="bub card"><div class="clean-head"><div class="bh">${head}</div>${sw}</div>${cta}${S.vlist?"":(bubs.length?mosaicHtml:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
   const lstH="";
   const _hqSz=(sysQuickCats("both")||[]).reduce((a,c)=>a+(S.sizes[c.key]||0),0);
