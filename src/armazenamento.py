@@ -11656,6 +11656,57 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 .deps-wrap .setic svg{width:17px;height:17px;color:var(--acc)}
 @media(max-width:760px){.deps-scene{grid-template-columns:1fr}.deps-stage{min-height:430px}.deps-panel{min-height:0}.deps-node{width:50px;min-width:50px;max-width:50px;height:50px;min-height:50px;border-radius:50%}.deps-node svg{width:24px;height:24px}.deps-node small{display:none}}
 @media (prefers-reduced-motion:reduce){.deps-wrap,.deps-node,.deps-link,.deps-sweep,.deps-core:after,.deps-node.miss i,.deps-state,.deps-ring,.deps-node-spin{animation:none}.deps-sweep{display:none}}
+
+/* Selecionar maior, detalhe com selos e pilula de selecionados (2026-12-31) */
+.app-item input.app-chk[type=checkbox]{appearance:none;-webkit-appearance:none;width:28px;height:28px;border-radius:8px;margin:0;border:2px solid var(--line2);background:var(--card2);display:grid;place-content:center;cursor:pointer;flex:none}
+.app-item input.app-chk[type=checkbox]:hover{border-color:var(--acc)}
+.app-item input.app-chk[type=checkbox]:checked{background:var(--acc);border-color:var(--acc)}
+.app-item input.app-chk[type=checkbox]:checked::before{content:"\2713";color:#fff;font-size:17px;font-weight:900;line-height:1}
+.app-item input.app-chk[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.frow input[type=checkbox],.trrow input[type=checkbox],.subrow input[type=checkbox],.dup-copy input[type=checkbox],.ph-app-row input[type=checkbox],label.chk input[type=checkbox]{appearance:none;-webkit-appearance:none;border:2px solid var(--line2);background:var(--card2);display:inline-grid;place-content:center;cursor:pointer;flex:none}
+.frow input[type=checkbox]:checked,.trrow input[type=checkbox]:checked,.subrow input[type=checkbox]:checked,.dup-copy input[type=checkbox]:checked,.ph-app-row input[type=checkbox]:checked,label.chk input[type=checkbox]:checked{background:var(--acc);border-color:var(--acc)}
+.frow input[type=checkbox]:checked::before,.trrow input[type=checkbox]:checked::before,.subrow input[type=checkbox]:checked::before,.dup-copy input[type=checkbox]:checked::before,.ph-app-row input[type=checkbox]:checked::before,label.chk input[type=checkbox]:checked::before{content:"\2713";color:#fff;font-size:14px;font-weight:900;line-height:1}
+input[type=checkbox]:disabled{opacity:.45;cursor:default}
+.app-chk-sp{width:28px;height:28px}
+.app-lead{gap:12px}
+.list .card.app.app-item{grid-template-columns:82px minmax(0,1fr) auto}
+.list.adv-list .adv-head,.list.adv-list .card.app.app-item{grid-template-columns:82px minmax(0,1fr) auto}
+.list .card.app.app-item.on{background:color-mix(in srgb,var(--acc) 10%,var(--card));box-shadow:inset 3px 0 0 var(--acc)}
+.list .card.app.app-item.on:hover{background:color-mix(in srgb,var(--acc) 15%,var(--card))}
+.frow input[type=checkbox],.trrow input[type=checkbox],.subrow input[type=checkbox],.dup-copy input[type=checkbox],.ph-app-row input[type=checkbox]{width:24px;height:24px;margin-top:2px;border-radius:7px}
+label.chk input[type=checkbox]{width:20px;height:20px}
+.frow:has(>input[type=checkbox]:checked),.trrow:has(>input[type=checkbox]:checked),.subrow:has(>input[type=checkbox]:checked),.ph-app-row:has(input[type=checkbox]:checked){background:color-mix(in srgb,var(--acc) 9%,transparent);box-shadow:inset 3px 0 0 var(--acc)}
+@media(max-width:620px){.list .card.app.app-item{grid-template-columns:74px minmax(0,1fr)}.list.adv-list .card.app.app-item{grid-template-columns:74px minmax(0,1fr)}}
+.app-extra{margin-top:12px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--card2) 72%,transparent);font-size:13px;line-height:1.55;animation:dynRise .22s ease both}
+.det-chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
+.det-chip{font-size:12px;font-weight:650;border-radius:999px;padding:5px 11px;border:1px solid var(--line2);color:var(--mut)}
+.det-chip.ok{color:var(--okfg);border-color:var(--okb);background:var(--oks)}
+.det-chip.warn{color:color-mix(in srgb,var(--warn) 82%,var(--fg));border-color:var(--warnb);background:var(--warns)}
+.det-desc{color:var(--mut);margin:0 0 12px}
+.det-path{display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:11px;padding:9px 12px;flex-wrap:wrap}
+.det-path code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--mut);word-break:break-all;flex:1;min-width:160px}
+.det-meta{display:flex;gap:16px;flex-wrap:wrap;color:var(--faint);font-size:12.5px;margin-top:11px}
+.det-meta b{color:var(--fg);font-weight:600}
+.det-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px 18px;margin-top:12px}
+.det-fact{color:var(--mut)}
+.det-fact b{color:var(--fg)}
+.actionbar.selpill{left:calc(var(--sw) + 16px);right:16px;bottom:16px;max-width:640px;margin:0 auto;border:1px solid var(--line2);border-radius:999px;padding:8px 8px 8px 22px;background:color-mix(in srgb,var(--card) 94%,transparent);box-shadow:0 16px 38px rgba(0,0,0,.5)}
+.actionbar.selpill .in{gap:14px;flex-wrap:wrap;justify-content:center}
+.selpill-info{font-size:13.5px;color:var(--mut)}
+.selpill-info b{color:var(--fg);font-size:15px}
+.selpill-sub{display:block;color:var(--okfg);font-size:12px}
+.selpill-sub.warn{color:color-mix(in srgb,var(--warn) 82%,var(--fg))}
+.actionbar.selpill .btn.danger{border-radius:999px;padding:11px 18px}
+@media(max-width:700px){.actionbar.selpill{left:10px;right:10px;bottom:10px;border-radius:24px;padding:10px 12px}}
+/* Animacao opcao 2: icone do item voa pra pilula (2026-12-31) */
+.sel-fly{position:fixed;width:14px;height:14px;border-radius:50%;background:var(--acc);box-shadow:0 0 14px var(--acc);pointer-events:none;z-index:60}
+.sel-fly-ic{position:fixed;pointer-events:none;z-index:60;margin:0;filter:drop-shadow(0 0 10px color-mix(in srgb,var(--acc) 65%,transparent))}
+.selpill-count{display:inline-block}
+.selpill-count.bump{animation:selBump .4s ease}
+@keyframes selBump{40%{transform:scale(1.35);color:var(--acc)}}
+.actionbar.selpill.glow{animation:selGlow .6s ease}
+@keyframes selGlow{40%{box-shadow:0 0 0 6px color-mix(in srgb,var(--acc) 35%,transparent),0 16px 38px rgba(0,0,0,.5)}}
+@media (prefers-reduced-motion:reduce){.sel-fly,.sel-fly-ic{display:none}.selpill-count.bump,.actionbar.selpill.glow{animation:none}}
 </style></head><body>
 <div id="splash" aria-hidden="true">
   <div class="splash-inner">
@@ -11726,6 +11777,25 @@ const lockIc=()=>`<svg class="lock-ic" viewBox="0 0 24 24" fill="none" stroke="c
 const protectBtn=(prot,attrs,title,cls,label)=>`<button type="button" class="btn btn-protect${cls?" "+cls:""}${prot?" is-protected":""}" ${attrs} aria-pressed="${!!prot}" title="${esc(title||"")}">${lockIc()}<span class="protect-label">${label||(prot?"Protegido":"Proteger")}</span></button>`;
 const protectDelay=()=>(window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches)?0:560;
 function animateProtect(el,prot){if(!el)return;el.classList.toggle("is-protected",prot);el.classList.remove("just-locked","just-unlocked");void el.offsetWidth;el.classList.add(prot?"just-locked":"just-unlocked","animating");el.setAttribute("aria-pressed",String(!!prot));const l=el.querySelector(".protect-label");if(l)l.textContent=prot?"Protegido":"Proteger";el.disabled=true}
+let _selFlyN=0;
+function selPillGlow(){const pill=document.querySelector(".actionbar.selpill");if(!pill)return;pill.classList.remove("glow");void pill.offsetWidth;pill.classList.add("glow");const c=pill.querySelector(".selpill-count");if(c){c.classList.remove("bump");void c.offsetWidth;c.classList.add("bump")}}
+function selFlyIcon(el){try{const row=el&&el.closest?el.closest(".app-item"):null;const ic=row?row.querySelector(".aic"):null;if(!ic)return null;const node=ic.cloneNode(true);const img=node.querySelector("img");if(img){const orig=ic.querySelector("img");if(orig&&orig.complete&&!orig.naturalWidth)img.remove();else img.onerror=()=>img.remove()}if(!node.querySelector("img,svg")&&!node.textContent.trim())return null;return{rect:ic.getBoundingClientRect(),node}}catch(e){return null}}
+function selPillFly(from,fly){try{
+  if(window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches)return;
+  const pill=document.querySelector(".actionbar.selpill");if(!pill||!from)return;
+  if(_selFlyN>=3){selPillGlow();return}
+  const b=pill.getBoundingClientRect();
+  let d;
+  if(fly&&fly.node){d=fly.node;d.classList.add("sel-fly-ic");d.setAttribute("aria-hidden","true");
+    d.style.left=from.left+"px";d.style.top=from.top+"px";d.style.width=from.width+"px";d.style.height=from.height+"px"}
+  else{d=document.createElement("div");d.className="sel-fly";d.setAttribute("aria-hidden","true");
+    d.style.left=(from.left+from.width/2-7)+"px";d.style.top=(from.top+from.height/2-7)+"px"}
+  document.body.appendChild(d);_selFlyN++;
+  const dx=(b.left+b.width/2)-(from.left+from.width/2),dy=(b.top+b.height/2)-(from.top+from.height/2);
+  const done=()=>{if(d.parentNode)d.remove();_selFlyN=Math.max(0,_selFlyN-1);selPillGlow()};
+  if(d.animate){const an=d.animate([{transform:"translate(0,0) scale(1)",opacity:1},{transform:`translate(${dx}px,${dy}px) scale(.35)`,opacity:.9}],{duration:550,easing:"cubic-bezier(.3,.7,.4,1)"});an.onfinish=done;an.oncancel=done;setTimeout(()=>{if(d.parentNode)done()},900)}
+  else done();
+}catch(e){}}
 const appIc=y=>{const t=String(y.rotulo||y.nome||"?").trim();return `<span class="aic">${esc((t[0]||"?").toUpperCase())}${y.icon?`<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(y.icon)}">`:""}</span>`};
 function firstOpen(k){const c=S.cats.find(x=>x.key===k);if(!c||!c.sub)return;S.seen=S.seen||new Set();if(!S.seen.has(k)){S.seen.add(k);S.open.add(k)}}
 async function loadDet(k){if(!S.open.has(k)||S.det[k])return;const r=await api("/api/details?key="+encodeURIComponent(k));S.det[k]=r.items||[];if(S.view==="home")renderHome()}
@@ -12278,10 +12348,14 @@ I18N_RE_ES.push([/^Imagens paradas \((.+)\)$/,(m,a)=>"Imágenes sin uso ("+a+")"
 Object.assign(I18N,{"Desfazer esta limpeza":"Undo this cleanup","Desfazer":"Undo","Esta limpeza já foi desfeita":"This cleanup was already undone","Restaurar os itens desta limpeza?":"Restore the items from this cleanup?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"They return from the trash to their original place. If something is already there, that item stays in the trash.","Itens restaurados":"Items restored","Segure para esvaziar tudo":"Hold to empty everything","Digite ESVAZIAR para liberar o botão":"Type ESVAZIAR to enable the button","Maiores itens":"Largest items","Mais recentes":"Most recent","Parecem perfil de app":"Look like app profiles","Confira: pode ter login, extensões ou dados do app.":"Check: may contain logins, extensions or app data.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"I backed up what matters on this partition (or there is nothing important on it)","Prévia da partição":"Partition preview","Rótulo":"Label","Sem rótulo":"No label","Montagem":"Mount point","Não montada":"Not mounted","Pastas principais":"Main folders","Nenhuma pasta visível (ou partição não montada)":"No visible folders (or partition not mounted)","Espaço livre":"Free space","Tamanho":"Size","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"I understand: there is an app profile in this cleanup and only real cache will be cleaned; the profile stays.","Aguardando a prévia para conferir perfil...":"Waiting for the preview to check for profiles...","Cópia que fica":"Copy that stays","Vai para a lixeira":"Goes to the trash","Apagar esta cópia":"Delete this copy","Pasta":"Folder","Caminho completo":"Full path","Comparar cópias lado a lado":"Compare copies side by side","modificado":"modified","Dependências de jogos":"Gaming deps","Protegidos":"Protected","Ver protegidos":"View protected","Itens protegidos":"Protected items","Caches e pastas protegidas":"Protected caches & folders","Aplicativos protegidos":"Protected apps","Pacotes protegidos":"Protected packages","Downloads incompletos":"Incomplete downloads","Download incompleto":"Incomplete download","Protons e runners":"Protons & runners","Bibliotecas e sistema":"Libraries & system","Incluir dados, caches e runners do aplicativo":"Include app data, caches & runners","Verificar atualizações":"Check for updates","Ver histórico ▾":"View history ▾","Recolher ▴":"Collapse ▴","Ver lista ▾":"Show list ▾","Ocultar lista ▴":"Hide list ▴","Exportar auditoria (.md)":"Export audit log (.md)","Desfazer lote":"Undo batch","Versão mais antiga":"Older version","Duplicado":"Duplicate","Nenhuma garrafa criada":"No bottles created","Nenhuma garrafa usa":"No bottle uses it","Nenhum jogo configurado":"No games configured","Nenhum jogo usa":"No game uses it","Padrão da Steam":"Steam default","Histórico e auditoria local":"Local history & audit","Atualizar":"Refresh","Simular":"Simulate","Selecionar sem uso":"Select unused","Remover selecionados":"Remove selected","Vão para a Lixeira (restauráveis)":"Moving to Trash (restorable)","Desinstalar pelo sistema":"System uninstall","Recolher cópias ▴":"Collapse copies ▴","Normal":"Normal","Morno":"Warm","Quente":"Hot","Uso leve":"Light use","Uso moderado":"Moderate use","Uso prolongado":"Extended use","Sem falhas":"No failures","Passe o mouse para pausar a órbita e toque em um planeta para ver o detalhe.":"Hover to pause the orbit and click a planet to view details.","Buscar nas configurações…":"Search settings…","Buscar nas configurações":"Search settings","Tema":"Theme","Tema da interface":"Interface theme","Escuro":"Dark","Claro":"Light","Busca rápida":"Quick search","Buscar tela, aplicativo, Proton, categoria de limpeza...":"Search screen, app, Proton, cleanup category...","Nada encontrado.":"Nothing found.","Abrir Celular ›":"Open Phone ›","Abrir Integridade do disco ›":"Open Disk Health ›","Abrir Aplicativos ›":"Open Apps ›","Abrir Visão geral ›":"Open Overview ›","Ir para o final":"Scroll to bottom","Movendo para a lixeira…":"Moving to trash…","Restaurando itens…":"Restoring items…","Esvaziando selecionados…":"Emptying selected…","Esvaziando toda a lixeira…":"Emptying entire trash…","Jogo desinstalado":"Uninstalled game","Steam · Prefixo órfão":"Steam · Orphan prefix","Incluir dados, caches e runners dos aplicativos":"Include app data, caches & runners","Protons e runners removidos vão para a Lixeira.":"Removed Protons and runners go to Trash.","Buscar":"Search","Tela":"Screen","Ação":"Action","Limpeza":"Cleanup","Aplicativo":"App","Discos":"Disks","funcionando":"working","com defeito":"faulty","Falta instalar":"Not installed","usado":"used","livre":"free","Interno":"Internal","Sistema/Outros":"System/Other"});
 Object.assign(I18N_ES,{"Desfazer esta limpeza":"Deshacer esta limpieza","Desfazer":"Deshacer","Esta limpeza já foi desfeita":"Esta limpieza ya fue deshecha","Restaurar os itens desta limpeza?":"¿Restaurar los elementos de esta limpieza?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"Vuelven de la papelera a su lugar original. Si ya hay algo allí, ese elemento se queda en la papelera.","Itens restaurados":"Elementos restaurados","Segure para esvaziar tudo":"Mantén presionado para vaciar todo","Digite ESVAZIAR para liberar o botão":"Escribe ESVAZIAR para habilitar el botón","Maiores itens":"Elementos más grandes","Mais recentes":"Más recientes","Parecem perfil de app":"Parecen perfiles de app","Confira: pode ter login, extensões ou dados do app.":"Revisa: puede tener inicios de sesión, extensiones o datos de la app.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"Ya hice copia de lo importante en esta partición (o no hay nada importante en ella)","Prévia da partição":"Vista previa de la partición","Rótulo":"Etiqueta","Sem rótulo":"Sin etiqueta","Montagem":"Punto de montaje","Não montada":"No montada","Pastas principais":"Carpetas principales","Nenhuma pasta visível (ou partição não montada)":"Ninguna carpeta visible (o partición no montada)","Espaço livre":"Espacio libre","Tamanho":"Tamaño","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"Entendido: hay un perfil de app en esta limpieza y solo se limpiará la caché real; el perfil se queda.","Aguardando a prévia para conferir perfil...":"Esperando la vista previa para revisar perfiles...","Cópia que fica":"Copia que se queda","Vai para a lixeira":"Va a la papelera","Apagar esta cópia":"Borrar esta copia","Pasta":"Carpeta","Caminho completo":"Ruta completa","Comparar cópias lado a lado":"Comparar copias lado a lado","modificado":"modificado","Dependências de jogos":"Deps. de juegos","Protegidos":"Protegidos","Ver protegidos":"Ver protegidos","Itens protegidos":"Elementos protegidos","Caches e pastas protegidas":"Cachés y carpetas protegidas","Aplicativos protegidos":"Aplicaciones protegidas","Pacotes protegidos":"Paquetes protegidos","Downloads incompletos":"Descargas incompletas","Download incompleto":"Descarga incompleta","Protons e runners":"Protons y runners","Bibliotecas e sistema":"Bibliotecas y sistema","Incluir dados, caches e runners do aplicativo":"Incluir datos, cachés y runners de la app","Verificar atualizações":"Buscar actualizaciones","Ver histórico ▾":"Ver historial ▾","Recolher ▴":"Contraer ▴","Ver lista ▾":"Ver lista ▾","Ocultar lista ▴":"Ocultar lista ▴","Exportar auditoria (.md)":"Exportar auditoría (.md)","Desfazer lote":"Deshacer lote","Versão mais antiga":"Versión más antigua","Duplicado":"Duplicado","Nenhuma garrafa criada":"Sin botellas creadas","Nenhuma garrafa usa":"Ninguna botella lo usa","Nenhum jogo configurado":"Sin juegos configurados","Nenhum jogo usa":"Ningún juego lo usa","Padrão da Steam":"Predeterminado de Steam","Histórico e auditoria local":"Historial y auditoría local","Atualizar":"Actualizar","Simular":"Simular","Selecionar sem uso":"Seleccionar sin uso","Remover selecionados":"Eliminar seleccionados","Vão para a Lixeira (restauráveis)":"Van a la Papelera (restaurables)","Desinstalar pelo sistema":"Desinstalar por el sistema","Recolher cópias ▴":"Contraer copias ▴","Normal":"Normal","Morno":"Tibio","Quente":"Caliente","Uso leve":"Uso ligero","Uso moderado":"Uso moderado","Uso prolongado":"Uso prolongado","Sem falhas":"Sin fallos","Passe o mouse para pausar a órbita e toque em um planeta para ver o detalhe.":"Pasa el ratón para pausar la órbita y toca un planeta para ver el detalle.","Buscar nas configurações…":"Buscar en la configuración…","Buscar nas configurações":"Buscar en la configuración","Tema":"Tema","Tema da interface":"Tema de la interfaz","Escuro":"Oscuro","Claro":"Claro","Busca rápida":"Búsqueda rápida","Buscar tela, aplicativo, Proton, categoria de limpeza...":"Buscar pantalla, app, Proton, categoría de limpieza...","Nada encontrado.":"No se encontró nada.","Abrir Celular ›":"Abrir Teléfono ›","Abrir Integridade do disco ›":"Abrir Salud del disco ›","Abrir Aplicativos ›":"Abrir Aplicaciones ›","Abrir Visão geral ›":"Abrir Vista general ›","Ir para o final":"Ir al final","Movendo para a lixeira…":"Moviendo a la papelera…","Restaurando itens…":"Restaurando elementos…","Esvaziando selecionados…":"Vaciando seleccionados…","Esvaziando toda a lixeira…":"Vaciando toda la papelera…","Jogo desinstalado":"Juego desinstalado","Steam · Prefixo órfão":"Steam · Prefijo huérfano","Incluir dados, caches e runners dos aplicativos":"Incluir datos, cachés y runners de las apps","Protons e runners removidos vão para a Lixeira.":"Los Protons y runners eliminados van a la Papelera.","Buscar":"Buscar","Tela":"Pantalla","Ação":"Acción","Limpeza":"Limpieza","Aplicativo":"Aplicación","Discos":"Discos","funcionando":"funcionando","com defeito":"con fallo","Falta instalar":"Falta instalar","usado":"usado","livre":"libre","Interno":"Interno","Sistema/Outros":"Sistema/Otros"});
 I18N_RE.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" item(s) still in the trash"]);
+I18N_RE.push([/^há (\d+) meses$/,(m,a)=>a+(a==="1"?" month ago":" months ago")],[/^há (\d+) anos$/,(m,a)=>a+(a==="1"?" year ago":" years ago")]);
 I18N_RE_ES.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" elemento(s) aún en la papelera"]);
+I18N_RE_ES.push([/^há (\d+) meses$/,(m,a)=>"hace "+a+(a==="1"?" mes":" meses")],[/^há (\d+) anos$/,(m,a)=>"hace "+a+(a==="1"?" año":" años")]);
 
 
+Object.assign(I18N,{"Vai pra Lixeira · dá pra restaurar":"Goes to Trash · can be restored","Pode guardar save do jogo":"May hold the game save","Camada de compatibilidade de um jogo que não tá mais instalado. Sem o jogo, ela só ocupa espaço.":"Compatibility layer for a game that is no longer installed. Without the game, it just takes up space.","Instalado/atualizado":"Installed/updated","vai pra Lixeira, dá pra restaurar":"goes to Trash, can be restored","desinstala pelo sistema":"uninstalls through the system","parte vai pra Lixeira, parte desinstala pelo sistema":"part goes to Trash, part uninstalls through the system","ontem":"yesterday","Download incompleto":"Incomplete download"});
 Object.assign(I18N,{"Deixar tudo funcionando":"Make everything work","Instalar o que falta":"Install what's missing","Agora não":"Not now","Reverificar":"Re-check","Tudo funcionando":"Everything working","Falta instalar":"Needs installing","Opcional":"Optional","Instalando...":"Installing...","Feche e continue usando o app; dá para instalar depois nas Configurações.":"Close and keep using the app; you can install later in Settings.","Algumas funções precisam de peças do sistema. Veja o que já está pronto e o que falta:":"Some features need system pieces. See what is ready and what is missing:","O pacote vem só da release oficial e o SHA-256 é conferido antes de instalar.":"The package comes only from the official release and its SHA-256 is checked before installing.","Teste de superfície e isolamento de blocos":"Surface test and bad-block isolation","Auxiliar privilegiado do pacote nativo (/usr/lib/linux-clean-space)":"Privileged helper from the native package (/usr/lib/linux-clean-space)","Senha do sistema (polkit)":"System password (polkit)","Saúde do disco (SMART)":"Disk health (SMART)","Aplicativos Flatpak":"Flatpak apps","Celular Android":"Android phone","Lista de discos":"Disk list","Saúde via UDisks2":"Health via UDisks2","Logs do sistema":"System logs","Cache do pacman com segurança":"Safe pacman cache","Snapshots do sistema":"System snapshots","Isolamento de blocos ruins":"Bad-block isolation"});
+Object.assign(I18N_ES,{"Vai pra Lixeira · dá pra restaurar":"Va a la Papelera · se puede restaurar","Pode guardar save do jogo":"Puede guardar la partida del juego","Camada de compatibilidade de um jogo que não tá mais instalado. Sem o jogo, ela só ocupa espaço.":"Capa de compatibilidad de un juego que ya no está instalado. Sin el juego, solo ocupa espacio.","Instalado/atualizado":"Instalado/actualizado","vai pra Lixeira, dá pra restaurar":"va a la Papelera, se puede restaurar","desinstala pelo sistema":"se desinstala por el sistema","parte vai pra Lixeira, parte desinstala pelo sistema":"parte va a la Papelera, parte se desinstala por el sistema","ontem":"ayer","Download incompleto":"Descarga incompleta"});
 Object.assign(I18N_ES,{"Deixar tudo funcionando":"Dejar todo funcionando","Instalar o que falta":"Instalar lo que falta","Agora não":"Ahora no","Reverificar":"Volver a comprobar","Tudo funcionando":"Todo funcionando","Falta instalar":"Falta instalar","Opcional":"Opcional","Instalando...":"Instalando...","Feche e continue usando o app; dá para instalar depois nas Configurações.":"Cierra y sigue usando la app; puedes instalarlo después en Configuración.","Algumas funções precisam de peças do sistema. Veja o que já está pronto e o que falta:":"Algunas funciones necesitan piezas del sistema. Mira lo que ya está listo y lo que falta:","O pacote vem só da release oficial e o SHA-256 é conferido antes de instalar.":"El paquete viene solo de la release oficial y se comprueba el SHA-256 antes de instalar.","Teste de superfície e isolamento de blocos":"Prueba de superficie y aislamiento de bloques","Auxiliar privilegiado do pacote nativo (/usr/lib/linux-clean-space)":"Auxiliar privilegiado del paquete nativo (/usr/lib/linux-clean-space)","Senha do sistema (polkit)":"Contraseña del sistema (polkit)","Saúde do disco (SMART)":"Salud del disco (SMART)","Aplicativos Flatpak":"Aplicaciones Flatpak","Celular Android":"Móvil Android","Lista de discos":"Lista de discos","Saúde via UDisks2":"Salud vía UDisks2","Logs do sistema":"Registros del sistema","Cache do pacman com segurança":"Caché de pacman con seguridad","Snapshots do sistema":"Instantáneas del sistema","Isolamento de blocos ruins":"Aislamiento de bloques defectuosos"});
 I18N_RE.push([/^Falta(m)? (\d+) item\(ns\) para ficar tudo funcionando\.$/,(m,a,n)=>`${n} item(s) still needed for everything to work.`]);
 I18N_RE_ES.push([/^Falta(m)? (\d+) item\(ns\) para ficar tudo funcionando\.$/,(m,a,n)=>`Falta(n) ${n} elemento(s) para que todo funcione.`]);
@@ -12990,10 +13064,6 @@ function origemPills(r){
   else if(r.kind==="pacman")P.push(["op-pacman","pacman","Instalado pelo pacman (gerenciador de pacotes)"]);
   return P.map(p=>`<span class="opill ${p[0]}" title="${esc(p[2])}">${esc(p[1])}</span>`).join("");
 }
-function caminhoChip(r,i){
-  if(r.kind!=="manual"||!r.path)return "";
-  return `<span class="pathchip"><span class="pth" title="${esc(r.path)}">${esc(prettyPath(r.path))}</span><button type="button" class="pbtn" data-a="appcopypath" data-v="${i}" title="Copiar caminho" aria-label="Copiar caminho">${svg("copy")}</button><button type="button" class="pbtn" data-a="appopenfolder" data-v="${i}" title="Abrir pasta do programa" aria-label="Abrir pasta do programa">${svg("folder")}</button></span>`;
-}
 function buildRows(applyUsage){
   const A=S.apps;if(!A)return[];let rows=[];
   const pk=p=>{
@@ -13195,8 +13265,7 @@ function renderApps(keepFocus){syncSide();
       const sb=singleBadge(r,u);
       const metaParts=[origemPills(r)];
       if(av){
-        if(r.kind==="manual")metaParts.push(caminhoChip(r,i));
-        else metaParts.push(`<span class="meta-txt">${esc((r.isDep?r.sub.split(" · ").slice(1).join(" · ")||r.sub:r.sub).replace(/ · /g," • "))}</span>`);
+        if(r.kind!=="manual")metaParts.push(`<span class="meta-txt">${esc((r.isDep?r.sub.split(" · ").slice(1).join(" · ")||r.sub:r.sub).replace(/ · /g," • "))}</span>`);
         if(r.isSystem)metaParts.push(`<span class="u sys" title="${esc(r.systemWhy||"Componente do sistema operacional")}">Sistema</span>`);
         else if(r.badge&&(r.kind==="pacman"||r.fkind==="runtime")&&!(r.isDep&&r.nvia))metaParts.push(`<span class="meta-txt">${esc(r.badge)}</span>`);
         if(r.kind==="gamerunner"){
@@ -13209,7 +13278,6 @@ function renderApps(keepFocus){syncSide();
         if(r.isOpc)metaParts.push(`<span class="u opc" title="Ninguém exige este pacote; ele só é um recurso opcional de: ${esc(r.optfor.slice(0,8).join(", ")||"outros pacotes")}.">Opcional</span>`);
         if(r.antigo)metaParts.push(`<span class="u velho" title="Há uma versão mais nova instalada.">Versão antiga</span>`);
       }else{
-        if(r.kind==="manual")metaParts.push(caminhoChip(r,i));
         if(r.kind==="gamerunner"){
           if(r.usedLabel)metaParts.push(`<span class="u ${r.usedCls||"nada"}" title="${esc(r.usedBy&&r.usedBy.length?"Usado em: "+r.usedBy.join(", "):r.usedLabel)}">${esc(r.usedLabel)}</span>`);
           if(r.older)metaParts.push(`<span class="u velho" title="Há uma versão mais nova deste runner na mesma pasta.">Versão mais antiga</span>`);
@@ -13219,38 +13287,54 @@ function renderApps(keepFocus){syncSide();
       }
       const meta=av?`<span class="meta-cols"><span class="mc mc-orig">${origemPills(r)}</span><span class="mc mc-info">${metaParts.slice(1).filter(Boolean).join("")}</span></span>`:metaParts.filter(Boolean).join("");
       const exp=S.appOpen&&S.appOpen.has(r.id);
-      let extra=[];
-      if(r.desc)extra.push(esc(r.desc));
+      const detChips=[],detFacts=[],detMeta=[];
+      const ehPrefixo=r.kind==="gamerunner"&&/prefixo/i.test((r.source||"")+" "+(r.title||""));
+      if(r.kind==="gamerunner"||r.kind==="manual")detChips.push(`<span class="det-chip ok">Vai pra Lixeira · dá pra restaurar</span>`);
+      else detChips.push(`<span class="det-chip">Desinstalar pelo sistema</span>`);
+      if(ehPrefixo)detChips.push(`<span class="det-chip warn">Pode guardar save do jogo</span>`);
+      if(r.incomplete)detChips.push(`<span class="det-chip warn">Download incompleto</span>`);
+      if(r.protectWhy==="voce")detChips.push(`<span class="det-chip ok">Protegido por você</span>`);
+      if(r.isSystem)detChips.push(`<span class="det-chip warn">Componente do sistema</span>`);
+      if(r.lock&&r.protectWhy!=="voce"&&r.lock.l)detChips.push(`<span class="det-chip warn">${esc(r.lock.l)}</span>`);
+      let detDesc=r.desc||"";
+      if(ehPrefixo)detDesc="Camada de compatibilidade de um jogo que não tá mais instalado. Sem o jogo, ela só ocupa espaço.";
+      else if(r.kind==="gamerunner")detDesc=detDesc.replace(/\s*Vai para a Lixeira ao remover\.?$/,"");
       if(r.kind==="gamerunner"){
-        if(r.usedBy&&r.usedBy.length)extra.push(`<b>Usado em:</b> ${esc(r.usedBy.slice(0,8).join(", "))}${r.usedBy.length>8?` +${r.usedBy.length-8}`:""}`);
-        if(r.date)extra.push(`<b>Instalado/atualizado em:</b> ${esc(r.date)}`);
-        extra.push(`<b>Local:</b> <code>${esc(prettyPath(r.path||""))}</code> <button type="button" class="link" style="margin:0 0 0 6px" data-a="appopenfolder" data-v="${i}">Abrir pasta</button>`);
+        if(r.usedBy&&r.usedBy.length)detFacts.push(`<b>Usado em:</b> ${esc(r.usedBy.slice(0,8).join(", "))}${r.usedBy.length>8?` +${r.usedBy.length-8}`:""}`);
       }
-      if(r.kind!=="manual"&&r.kind!=="gamerunner")extra.push(`<span class="mut">${esc(r.sub)}</span>`);
-      if(r.badge)extra.push(`<b>Estado:</b> ${esc(r.badge)}`);
-      if(r.isSystem)extra.push(`<b>Sistema:</b> ${esc(r.systemWhy||"Componente do sistema operacional")}`);
-      if(r.protectWhy==="voce")extra.push(`<b>Protegido por você:</b> está na sua lista de proteção.`);
-      if(r.isOrfao)extra.push(`<b>Órfão:</b> nenhum pacote exige este item.`);
-      if(r.isOpc)extra.push(`<b>Opcional:</b> recurso extra de ${esc((r.optfor||[]).slice(0,8).join(", ")||"outros pacotes")}.`);
-      if(r.antigo)extra.push(`<b>Versão antiga:</b> há uma versão mais nova instalada.`);
-      if(r.appsUsando&&r.appsUsando.length)extra.push(`<b>Usado por:</b> ${esc(r.appsUsando.slice(0,8).join(", "))}${r.appsUsando.length>8?` +${r.appsUsando.length-8}`:""}`);
-      if(r.requiredBy&&r.requiredBy.length)extra.push(`<b>Exigido por:</b> ${esc(r.requiredBy.slice(0,8).join(", "))}${r.requiredBy.length>8?` +${r.requiredBy.length-8}`:""}`);
-      if(r.fusedBy&&r.fusedBy.length)extra.push(`<b>Usado por:</b> ${esc(r.fusedBy.slice(0,8).join(", "))}${r.fusedBy.length>8?` +${r.fusedBy.length-8}`:""}`);
-      if(r.fruntime)extra.push(`<b>Runtime:</b> ${esc(r.fruntime)}${r.farch?" · "+esc(r.farch):""}`);
-      if(r.older)extra.push(`<b>Versão mais antiga</b> deste runner na mesma pasta.`);
-      if(r.duplicate)extra.push(`<b>Duplicado:</b> outra pasta com o mesmo nome (maiúsculas/minúsculas).`);
-      if(u)extra.push(`<b>Uso:</b> ${esc(u.txt)}`);
+      if(r.kind!=="manual"&&r.kind!=="gamerunner"&&r.sub)detFacts.push(`<span class="mut">${esc(r.sub)}</span>`);
+      if(r.badge&&r.kind!=="gamerunner")detFacts.push(`<b>Estado:</b> ${esc(r.badge)}`);
+      if(r.isSystem)detFacts.push(`<b>Sistema:</b> ${esc(r.systemWhy||"Componente do sistema operacional")}`);
+      if(r.protectWhy==="voce")detFacts.push(`<b>Protegido por você:</b> está na sua lista de proteção.`);
+      if(r.isOrfao)detFacts.push(`<b>Órfão:</b> nenhum pacote exige este item.`);
+      if(r.isOpc)detFacts.push(`<b>Opcional:</b> recurso extra de ${esc((r.optfor||[]).slice(0,8).join(", ")||"outros pacotes")}.`);
+      if(r.antigo)detFacts.push(`<b>Versão antiga:</b> há uma versão mais nova instalada.`);
+      if(r.appsUsando&&r.appsUsando.length)detFacts.push(`<b>Usado por:</b> ${esc(r.appsUsando.slice(0,8).join(", "))}${r.appsUsando.length>8?` +${r.appsUsando.length-8}`:""}`);
+      if(r.requiredBy&&r.requiredBy.length)detFacts.push(`<b>Exigido por:</b> ${esc(r.requiredBy.slice(0,8).join(", "))}${r.requiredBy.length>8?` +${r.requiredBy.length-8}`:""}`);
+      if(r.fusedBy&&r.fusedBy.length)detFacts.push(`<b>Usado por:</b> ${esc(r.fusedBy.slice(0,8).join(", "))}${r.fusedBy.length>8?` +${r.fusedBy.length-8}`:""}`);
+      if(r.fruntime)detFacts.push(`<b>Runtime:</b> ${esc(r.fruntime)}${r.farch?" · "+esc(r.farch):""}`);
+      if(r.older)detFacts.push(`<b>Versão mais antiga</b> deste runner na mesma pasta.`);
+      if(r.duplicate)detFacts.push(`<b>Duplicado:</b> outra pasta com o mesmo nome (maiúsculas/minúsculas).`);
+      if(u)detFacts.push(`<b>Uso:</b> ${esc(u.txt)}`);
       if(u){
-        if(u.via&&u.via.length)extra.push(`<b>Usado por:</b> ${esc(u.via.slice(0,5).join(", "))}${u.via.length>5?` +${u.via.length-5}`:""}`);
-        else if(u.onde)extra.push(`<b>${u.now?"Em execução":"Último sinal"}:</b> ${esc(short(u.onde))}`);
+        if(u.via&&u.via.length)detFacts.push(`<b>Usado por:</b> ${esc(u.via.slice(0,5).join(", "))}${u.via.length>5?` +${u.via.length-5}`:""}`);
+        else if(u.onde)detFacts.push(`<b>${u.now?"Em execução":"Último sinal"}:</b> ${esc(short(u.onde))}`);
       }else if(S.use.state==="done"&&r.isDep&&r.nvia===0){
-        extra.push(r.requiredBy&&r.requiredBy.length?`Exigido por: ${esc(r.requiredBy.slice(0,5).join(", "))}${r.requiredBy.length>5?` +${r.requiredBy.length-5}`:""}`:(r.isOpc&&r.optfor.length?`Opcional de ${esc(r.optfor.slice(0,4).join(", "))}`:`Sem app gráfico associado`));
+        detFacts.push(r.requiredBy&&r.requiredBy.length?`Exigido por: ${esc(r.requiredBy.slice(0,5).join(", "))}${r.requiredBy.length>5?` +${r.requiredBy.length-5}`:""}`:(r.isOpc&&r.optfor.length?`Opcional de ${esc(r.optfor.slice(0,4).join(", "))}`:`Sem app gráfico associado`));
       }
-      if(r.dataSize>0)extra.push(`<b>Dados pessoais:</b> ${fmt(r.dataSize)} (mantidos ao desinstalar)`);
+      if(r.dataSize>0)detFacts.push(`<b>Dados pessoais:</b> ${fmt(r.dataSize)} (mantidos ao desinstalar)`);
+      if(r.date){
+        const dm=String(r.date).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if(dm){const ts=Date.UTC(+dm[1],+dm[2]-1,+dm[3])/1000;detMeta.push(`<span>Instalado/atualizado <b>${ago(ts)} · ${dm[3]}/${dm[2]}/${dm[1]}</b></span>`)}
+        else detMeta.push(`<span>Instalado/atualizado <b>${esc(r.date)}</b></span>`);
+      }
+      detMeta.push(`<span>Origem <b>${esc(r.source||r.badge||r.kind)}</b></span>`);
+      const detPath=(r.kind==="gamerunner"||r.kind==="manual")&&r.path?`<div class="det-path"><code>${esc(prettyPath(r.path))}</code><button type="button" class="link" data-a="appcopypath" data-v="${i}">Copiar caminho</button><button type="button" class="link" data-a="appopenfolder" data-v="${i}">Abrir pasta</button></div>`:"";
+      const detailHtml=`<div class="det-chips">${detChips.join("")}</div>${detDesc?`<p class="det-desc">${esc(detDesc)}</p>`:""}${detPath}<div class="det-meta">${detMeta.join("")}</div>${detFacts.length?`<div class="det-facts">${detFacts.map(f=>`<div class="det-fact">${f}</div>`).join("")}</div>`:""}`;
       const icon=(r.isDep||r.fkind==="runtime")
         ?`<div class="aic aic-pkg" aria-hidden="true">${svg("package")}</div>`
         :`<div class="aic">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(r.icon)}"></div>`;
-      const showDetail=exp&&extra.length>0;
+      const showDetail=exp;
       const groupHead=(ogroup?`<div class="app-group ogroup"><div><b>${esc(ogroup.label)}</b> <span>${ogroup.n} ${ogroup.n===1?"item":"itens"}</span></div><strong>${fmt(ogroup.total)}</strong></div>`:"")+(group?`<div class="app-group"><div><b>${esc(group.group)}</b> <span>usa ${group.items.length} dependências abaixo</span></div><strong>${fmt(group.total)}</strong></div>`:"");
       const lockIcon=r.lock?(r.lock.cls==="warn"?svg("alert"):(r.lock.cls==="okb"?svg("package"):svg("shield"))):"";
       const skey=r.kind+":"+r.id;
@@ -13261,7 +13345,7 @@ function renderApps(keepFocus){syncSide();
         <div class="mid app-item-main">
           <div class="app-item-heading"><div class="t">${esc(r.title)}</div><div class="app-item-size-inline">${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div></div>
           ${meta?`<div class="s">${meta}</div>`:""}
-          ${showDetail?`<div class="app-extra">${extra.join("<br>")}</div>`:""}
+          ${showDetail?`<div class="app-extra">${detailHtml}</div>`:""}
         </div>
         <div class="r app-item-actions">
           <div class="szwrap"><div class="sz2"${r.date?` title="Instalado em ${esc(r.date)}"`:""}>${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div><div class="szbar" aria-hidden="true"><i style="width:${Math.max(2,Math.round((r.size||0)/maxSz*100))}%"></i></div></div>
@@ -13274,7 +13358,10 @@ function renderApps(keepFocus){syncSide();
   if(S.appSel&&S.appSel.size){
     const selArr=[...S.appSel.values()];
     const selTot=selArr.reduce((a,x)=>a+(x.size||0),0);
-    h+=`<div class="actionbar"><div class="in"><span class="grow mut small"><b>${num(selArr.length)}</b> ${selArr.length===1?"item selecionado":"itens selecionados"} · <b>${fmt(selTot)}</b>${S.dry?` <span class="badge warn">modo simulação</span>`:""}</span><button type="button" class="btn" data-a="appclear">Desmarcar tudo</button><button type="button" class="btn danger" data-a="appbulk">Remover selecionados</button></div></div>`;
+    const selTrash=selArr.filter(x=>x.kind==="gamerunner"||x.kind==="manual").length;
+    const selSys=selArr.length-selTrash;
+    const selSub=selSys===0?`<span class="selpill-sub">vai pra Lixeira, dá pra restaurar</span>`:selTrash===0?`<span class="selpill-sub warn">desinstala pelo sistema</span>`:`<span class="selpill-sub warn">parte vai pra Lixeira, parte desinstala pelo sistema</span>`;
+    h+=`<div class="actionbar selpill"><div class="in"><span class="selpill-info"><b class="selpill-count">${num(selArr.length)}</b> ${selArr.length===1?"item selecionado":"itens selecionados"} · <b>${fmt(selTot)}</b>${S.dry?` <span class="badge warn">modo simulação</span>`:""}${selSub}</span><button type="button" class="btn" data-a="appclear">Desmarcar tudo</button><button type="button" class="btn danger" data-a="appbulk">Remover selecionados</button></div></div>`;
   }
   $("#app").innerHTML=h;syncAppIcons($("#app"));
   if(keepFocus){const q=$("#q");q.focus();q.setSelectionRange(q.value.length,q.value.length)}
@@ -15540,10 +15627,10 @@ document.addEventListener("click",async ev=>{
   else if(a==="senhacancel"){senhaResponde(false)}
   else if(a==="closemodal"){if(_senhaResolve){senhaResponde(false);return}if((S.un&&S.un.state==="running")||(S.tr&&S.tr.state==="running")||(S.bk&&S.bk.state==="running")||isoBusy())return;S.un=null;S.tr=null;S.bk=null;S.iso=null;S.cmKeys=null;S.cmSim=null;modal("")}
   else if(a==="modalbottom"){const cur=document.querySelector("#modal .modal");if(cur)cur.scrollTo({top:cur.scrollHeight,behavior:"smooth"})}
-  else if(a==="apptab"){S.tab=v;S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
+  else if(a==="apptab"){S.tab=v;S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;if(S.appOpen)S.appOpen.clear();renderApps()}
   else if(a==="setmodo"){S.modo=v==="avancado"?"avancado":"simples";if(S.view==="scan")renderScan()}
   else if(a==="togglefilters"){S.filtersOpen=!S.filtersOpen;renderApps()}
-  else if(a==="appexpand"){S.appOpen=S.appOpen||new Set();S.appOpen.has(v)?S.appOpen.delete(v):S.appOpen.add(v);renderApps()}
+  else if(a==="appexpand"){S.appOpen=S.appOpen||new Set();const jaAberto=S.appOpen.has(v);S.appOpen.clear();if(!jaAberto)S.appOpen.add(v);renderApps()}
   else if(a==="toggletipos"){S.showTipos=!S.showTipos;renderScan()}
   else if(a==="topfolder"){S.rtab="tree";S.tpath=[v];renderScan()}
   else if(a==="uf"){S.uf=v;S.appsLimit=100;renderApps()}
@@ -15551,8 +15638,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="appcopypath"){const r=S.rows[+v];if(r&&r.path){await copy(r.path);announce("Caminho copiado")}}
   else if(a==="appopen"){const r=S.rows[+v];if(!r)return;const res=await post("/api/app-open",{kind:r.kind,id:r.id,inst:r.inst||""});if(res&&res.ok)announce(res.dry?"Modo simulação: nada foi aberto.":`Abrindo ${r.title}…`);else alert("Não foi possível abrir o programa: "+((res&&res.error)||"erro"))}
   else if(a==="gdf"){S.gdf=v;S.appsLimit=100;renderApps()}
-  else if(a==="gdfselunused"){S.appSel=S.appSel||new Map();const unused=(S.apps&&S.apps.game_runners||[]).filter(g=>!g.protected&&(!(g.used_by&&g.used_by.length)||g.incomplete));const allOn=unused.length>0&&unused.every(g=>S.appSel.has("gamerunner:"+g.id));unused.forEach(g=>{const k="gamerunner:"+g.id;if(allOn)S.appSel.delete(k);else S.appSel.set(k,{kind:"gamerunner",id:g.id,title:g.name,size:g.size,source:g.source})});renderApps()}
-  else if(a==="apppick"){const r=S.rows[+v];if(!r||r.lock)return;S.appSel=S.appSel||new Map();const k=r.kind+":"+r.id;if(S.appSel.has(k))S.appSel.delete(k);else S.appSel.set(k,{kind:r.kind,id:r.id,title:r.title,size:r.size,inst:r.inst||"",source:r.source||r.badge||r.kind});renderApps()}
+  else if(a==="gdfselunused"){S.appSel=S.appSel||new Map();const unused=(S.apps&&S.apps.game_runners||[]).filter(g=>!g.protected&&(!(g.used_by&&g.used_by.length)||g.incomplete));const allOn=unused.length>0&&unused.every(g=>S.appSel.has("gamerunner:"+g.id));unused.forEach(g=>{const k="gamerunner:"+g.id;if(allOn)S.appSel.delete(k);else S.appSel.set(k,{kind:"gamerunner",id:g.id,title:g.name,size:g.size,source:g.source})});let fly=null,flyFrom=null;if(!allOn&&unused.length){const idx=(S.rows||[]).findIndex(r=>r.kind==="gamerunner"&&r.id===unused[0].id);const chk=idx>=0?document.querySelector(`[data-a="apppick"][data-v="${idx}"]`):null;fly=chk?selFlyIcon(chk):null;flyFrom=fly?fly.rect:el.getBoundingClientRect()}renderApps();if(flyFrom)selPillFly(flyFrom,fly)}
+  else if(a==="apppick"){const r=S.rows[+v];if(!r||r.lock)return;S.appSel=S.appSel||new Map();const k=r.kind+":"+r.id;let flyFrom=null,fly=null;if(S.appSel.has(k))S.appSel.delete(k);else{fly=selFlyIcon(el);flyFrom=fly?fly.rect:el.getBoundingClientRect();S.appSel.set(k,{kind:r.kind,id:r.id,title:r.title,size:r.size,inst:r.inst||"",source:r.source||r.badge||r.kind})}renderApps();if(flyFrom)selPillFly(flyFrom,fly)}
   else if(a==="appclear"){if(S.appSel)S.appSel.clear();renderApps()}
   else if(a==="appbulk"){S.bulkRemData=false;bulkUninstallModal()}
   else if(a==="appbulkdata"){S.bulkRemData=!S.bulkRemData;bulkUninstallModal()}
