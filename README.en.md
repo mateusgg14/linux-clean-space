@@ -98,7 +98,9 @@ Under **Settings › Dependencies**, an interactive 3D orbit shows the live stat
 - **Light, Dark & System theme** across the whole interface, with a compact global quick search pill (`Search Ctrl+K`), a collapsible sidebar (`Ctrl+B`) with the Tux logo, subtle group dividers, and a dedicated icon for *Deep scan*, plus smooth animations that respect the system's reduced-motion preference.
 - **Redesigned Settings:** compact top summary with expanded distro logo detection and clickable status pills (`System OK`, `App OK`, `Disks OK`, `Up to date`), **5 balanced tabs** (*General*, *Protections*, *Dependencies*, *Cleanup & data*, *About*), and an interactive 3D spherical orbit to check and install optional system components.
 - **Dedicated `History` tab:** promoted to the sidebar with cleanup counter, bar chart, text filter, *Export audit (.md)*, *Clear history*, and *Undo batch*.
-- **Quick PC cleanup & `Home folders` on Overview:** one-row **Quick PC cleanup** bar with a `?` help tooltip, plus a **Home folders** explorer listing the 20 largest folders (including hidden ones like `.minecraft`, `.gemini`, `Games`) with open and pin actions.
+- **Quick PC cleanup, `Projects` & `Home folders` on Overview:** one-row **Quick PC cleanup** bar with a `?` tooltip, **Home folders** explorer (including hidden ones like `.minecraft`, `.gemini`, `Games`), **Projects (Antigravity & Dev)** manager with Git warnings and build-cache cleanup (`node_modules`, `target/`, `.venv`, `build/`, `dist/`), new **AI tool caches** category, and read-only personal folders separated from cleanable caches in Mosaic view.
+- **Optional Rust helper (`lcs-scan`):** lightweight zero-dependency binary bundled in the AppImage that accelerates *Home folders*, *Projects*, *Overview* folder sizing, and parallel SHA-256 duplicate hashing — with automatic Python fallback.
+- **Refined Installed apps:** unified single-layout screen, larger `28px` checkboxes, flying-icon selection animation, and single-open accordion details.
 - **Languages:** Portuguese, English, and Spanish — automatically detects your system language on first launch (`LC_ALL`/`LANG`) and can be switched anytime in Settings.
 - **Disk selector** in cards (SSD/HDD/NVMe, model, free and total space), standardized binary units (`KiB/MiB/GiB/TiB`) with nominal capacity in parentheses, and a clickable disk-usage legend.
 - **Above-the-fold cleanup:** main action visible without scrolling, split into **Heavy files** (`≥ 100 MiB`) and **Lighter files** (`< 100 MiB`), **Mosaic / List** toggle, and a permanent banner whenever simulation mode (`--dry-run`) is active.
@@ -120,20 +122,20 @@ Under **Settings › Dependencies**, an interactive 3D orbit shows the live stat
 - **Simulation mode alongside clean.** The **Simulate** button sits right next to **Clean now** (and inside the confirmation modal), and launching with `--dry-run` shows a permanent yellow banner on every screen without deleting anything.
 - **Risky categories separated & essential packages protected.** Orphan packages and unused runtimes require explicit review; kernel, systemd, pacman, NVIDIA drivers, Plasma, and GRUB are blocked.
 - **Local audit log & verified updates.** Inspectable/exportable local history of what was cleaned and **SHA-256** verification before applying AppImage updates.
-- **Automatically tested.** **174 automated tests** (`unittest`) cover deletion paths, profile detection, trash, batch undo, `--dry-run`, protected packages/folders, app cache cleanup, Home folders, HTTP API, locale/translations, and UI navigation — always in an isolated `HOME`.
+- **Automatically tested.** **192 automated tests** (`unittest`) cover deletion paths, profile detection, trash, batch undo, `--dry-run`, protected packages/folders, Rust helper (`lcs-scan`), projects, app cache cleanup, Home folders, HTTP API, locale/translations, and UI navigation — always in an isolated `HOME`.
 - **Local-only, zero telemetry.** HTTP server listens only on `127.0.0.1` with a per-session token, `Host`/`Origin` checks, and private permissions (`0700`/`0600`). The only external network requests are official GitHub API calls when checking for updates or downloading user-requested components (zero tracking).
 
 ![Simulation mode (--dry-run) in Linux Clean Space](assets/screenshots/en/dry-run.png)
 
 ## Installation
 
-Choose the format that fits your distribution. The files below are the exact names published in the `v1.5.0` release.
+Choose the format that fits your distribution. The files below are the exact names published in the `v1.6.0` release.
 
 | System | File | Guide |
 |---|---|---|
 | Arch Linux / CachyOS | `PKGBUILD` | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.5.0_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
-| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.5.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.6.0_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
+| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.6.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage or source code (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
@@ -151,7 +153,7 @@ linux-clean-space
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.5.0_all.deb
+sudo apt install ./linux-clean-space_1.6.0_all.deb
 linux-clean-space
 ```
 
@@ -160,8 +162,8 @@ The package uses the distribution's `python3-webview` (Ubuntu 24.04 and Debian 1
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.5.0-x86_64.AppImage
-./Linux-Clean-Space-1.5.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.6.0-x86_64.AppImage
+./Linux-Clean-Space-1.6.0-x86_64.AppImage
 ```
 
 The AppImage includes the application code and pywebview, but uses the system's Python, PyGObject, GTK 3, and WebKitGTK 4.1. See the required packages in the [AppImage guide](docs/installation/appimage.md).
@@ -224,7 +226,7 @@ The full manual is at [docs/usage/manual.md](docs/usage/manual.md).
 
 | Environment | Status |
 |---|---|
-| CachyOS (Arch), source code + native window | **Tested** (179 automated tests) |
+| CachyOS (Arch), source code + native window | **Tested** (192 automated tests) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Tested** (native window, Wayland icon, system tray, and live SMART) |
 | Arch package (`1.5.0` and earlier) | **Tested on CachyOS** (built and installed with `makepkg` / `pacman`) |
 | `.deb` package (Debian / Ubuntu) | Built and inspected in CI (Ubuntu 24.04); **not tested** on a live machine (planned for upcoming updates) |
@@ -249,6 +251,7 @@ The suite covers cleanup paths, safety blocks, the HTTP API, authentication, set
 - [Architecture and security](docs/development/architecture.md)
 - [Tests and limitations](docs/development/testing.md)
 - [Packaging](packaging/README.md)
+- [Version 1.6.0 release notes](docs/release-notes/v1.6.0.md)
 - [Version 1.5.0 release notes](docs/release-notes/v1.5.0.md)
 - [Version 1.4.2 release notes](docs/release-notes/v1.4.2.md)
 - [Version 1.4.1 release notes](docs/release-notes/v1.4.1.md)

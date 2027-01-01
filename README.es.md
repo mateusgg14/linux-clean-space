@@ -98,7 +98,9 @@ En **Configuración › Dependencias**, una órbita 3D interactiva muestra de un
 - **Tema Claro, Oscuro y Sistema** en toda la interfaz, con búsqueda global rápida compacta (`Buscar Ctrl+K`), barra lateral plegable (`Ctrl+B`) con logo de Tux, divisores entre grupos e icono propio para *Análisis profundo*, además de animaciones suaves que respetan la preferencia de movimiento reducido del sistema.
 - **Configuración rediseñada:** encabezado compacto con detección mejorada del logo de la distro y píldoras clicables de estado (`Sistema OK`, `Aplicación OK`, `Discos OK`, `Actualizado`), **5 pestañas equilibradas** (*General*, *Protecciones*, *Dependencias*, *Limpieza y datos*, *Acerca de*) y órbita 3D interactiva para verificar e instalar componentes opcionales del sistema.
 - **Pestaña dedicada `Historial`:** promovida a la barra lateral con contador de limpiezas, gráfico de barras, filtro por texto, *Exportar auditoría (.md)*, *Limpiar historial* y *Deshacer lote*.
-- **Limpieza rápida y `Carpetas de Home` en Resumen:** franja directa **Limpieza rápida del PC** con tooltip `?` explicativo y explorador **Carpetas de Home** con las 20 carpetas más grandes (incluyendo ocultas como `.minecraft`, `.gemini`, `Juegos`) con opciones de abrir y fijar.
+- **Limpieza rápida, `Proyectos` y `Carpetas de Home` en Resumen:** franja directa **Limpieza rápida del PC** con tooltip `?`, explorador **Carpetas de Home** (incluyendo ocultas como `.minecraft`, `.gemini`, `Juegos`), gestor **Proyectos (Antigravity y Dev)** con alertas de Git y limpieza de build (`node_modules`, `target/`, `.venv`, `build/`, `dist/`), nueva categoría **Cachés de herramientas de IA** y carpetas personales separadas de las cachés limpiables en Mosaico.
+- **Motor auxiliar en Rust (`lcs-scan`):** binario ligero opcional (cero dependencias externas, incluido en el AppImage) que acelera en paralelo *Carpetas de Home*, *Proyectos*, el precálculo de *Resumen* y el hash SHA-256 de duplicados — con respaldo automático en Python.
+- **Aplicaciones instaladas renovadas:** pantalla única limpia, casillas más grandes (`28px`), animación de selección hacia la píldora inferior y detalles en acordeón (de uno en uno).
 - **Idiomas:** portugués, inglés y español — detecta automáticamente el idioma del sistema al abrir por primera vez (`LC_ALL`/`LANG`) y puede cambiarse al instante en Configuración.
 - **Selector de discos** en tarjetas (SSD/HDD/NVMe, modelo, espacio libre y total), unidades binarias estandarizadas (`KiB/MiB/GiB/TiB`) con capacidad nominal entre paréntesis y leyenda interactiva en el gráfico de disco.
 - **Limpieza visible sin desplazarse:** acción principal arriba del pliegue, división en **Archivos pesados** (`≥ 100 MiB`) y **Archivos más ligeros** (`< 100 MiB`), selector **Mosaico / Lista** y aviso permanente cuando el modo simulación (`--dry-run`) está activo.
@@ -120,20 +122,20 @@ En **Configuración › Dependencias**, una órbita 3D interactiva muestra de un
 - **Modo simulación al mismo nivel que limpiar.** El botón **Simular** aparece junto a **Limpiar ahora** (y en la confirmación), y abrir con `--dry-run` muestra un aviso amarillo permanente en todas las pantallas sin borrar nada.
 - **Categorías de riesgo separadas y paquetes esenciales protegidos.** Los paquetes huérfanos y runtimes sin uso exigen revisión; kernel, systemd, pacman, controladores NVIDIA, Plasma y GRUB están bloqueados.
 - **Auditoría local y actualizaciones verificadas.** Registro local consultable/exportable y verificación **SHA-256** antes de aplicar actualizaciones del AppImage.
-- **Probado automáticamente.** **174 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, cachés de la app, carpetas de Home, API HTTP, idioma/traducciones y navegación de la interfaz — siempre en un `HOME` aislado.
+- **Probado automáticamente.** **192 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, motor Rust (`lcs-scan`), proyectos, cachés de la app, carpetas de Home, API HTTP, idioma/traducciones y navegación de la interfaz — siempre en un `HOME` aislado.
 - **Local y sin telemetría.** Servidor HTTP solo en `127.0.0.1` con token por sesión, validación de `Host`/`Origin` y permisos privados (`0700`/`0600`). Las únicas peticiones externas son consultas oficiales a GitHub para buscar actualizaciones o descargar componentes solicitados por el usuario (sin rastreo).
 
 ![Modo simulación (--dry-run) en Linux Clean Space](assets/screenshots/es/dry-run.png)
 
 ## Instalación
 
-Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.5.0`.
+Elige el formato adecuado para tu distribución. Los archivos siguientes son los nombres exactos publicados en la versión `v1.6.0`.
 
 | Sistema | Archivo | Guía |
 |---|---|---|
 | Arch Linux / CachyOS | `PKGBUILD` | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.5.0_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
-| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.5.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.6.0_all.deb` | [Debian y Ubuntu](docs/installation/debian_ubuntu.md) |
+| Cualquier Linux con GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.6.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage o código fuente (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
@@ -151,7 +153,7 @@ linux-clean-space
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.5.0_all.deb
+sudo apt install ./linux-clean-space_1.6.0_all.deb
 linux-clean-space
 ```
 
@@ -160,8 +162,8 @@ El paquete usa `python3-webview` de la distribución (Ubuntu 24.04 y Debian 13 y
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.5.0-x86_64.AppImage
-./Linux-Clean-Space-1.5.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.6.0-x86_64.AppImage
+./Linux-Clean-Space-1.6.0-x86_64.AppImage
 ```
 
 El AppImage incluye el código de la aplicación y pywebview, pero usa el Python, PyGObject, GTK 3 y WebKitGTK 4.1 del sistema. Consulta los paquetes necesarios en la [guía del AppImage](docs/installation/appimage.md).
@@ -224,7 +226,7 @@ El manual completo está en [docs/usage/manual.md](docs/usage/manual.md).
 
 | Entorno | Estado |
 |---|---|
-| CachyOS (Arch), código fuente + ventana nativa | **Probado** (179 pruebas automatizadas) |
+| CachyOS (Arch), código fuente + ventana nativa | **Probado** (192 pruebas automatizadas) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Probado** (ventana nativa, icono Wayland, bandeja del sistema y SMART en vivo) |
 | Paquete Arch (`1.5.0` y anteriores) | **Probado en CachyOS** (generado e instalado con `makepkg` / `pacman`) |
 | Paquete `.deb` (Debian / Ubuntu) | Generado e inspeccionado en CI (Ubuntu 24.04); **no probado** en equipo real (previsto para próximas actualizaciones) |
@@ -249,6 +251,7 @@ La suite cubre rutas de limpieza, bloqueos de seguridad, API HTTP, autenticació
 - [Arquitectura y seguridad](docs/development/architecture.md)
 - [Pruebas y limitaciones](docs/development/testing.md)
 - [Empaquetado](packaging/README.md)
+- [Notas de la versión 1.6.0](docs/release-notes/v1.6.0.md)
 - [Notas de la versión 1.5.0](docs/release-notes/v1.5.0.md)
 - [Notas de la versión 1.4.2](docs/release-notes/v1.4.2.md)
 - [Notas de la versión 1.4.1](docs/release-notes/v1.4.1.md)

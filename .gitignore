@@ -38,3 +38,5 @@ build/
 
 # Rust helper build artifacts
 rust/lcs-scan/target/
+rust/lcs-scan/Cargo.lock
+src/bin/
