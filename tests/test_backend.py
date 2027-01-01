@@ -982,7 +982,7 @@ class SecurityHardeningTests(unittest.TestCase):
                                return_value=mock.Mock(returncode=0, stdout="lib-orfa\nmeu-pacote-critico\n", stderr="")) as mrun:
             res = backend.pre_remover_orfaos("orfao")
         self.assertFalse(res["ok"])
-        self.assertIn("-Rnsp", mrun.call_args[0][0])
+        self.assertIn("-Rsp", mrun.call_args[0][0])
         self.assertIn("meu-pacote-critico", res["error"])
 
     def test_orfaos_cat_limpar_saves_backup_list_0600(self):

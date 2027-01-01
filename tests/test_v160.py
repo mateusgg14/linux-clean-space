@@ -108,6 +108,10 @@ class TestV160RustAndProjects(unittest.TestCase):
                 self.assertEqual(cats["aicaches"].risco, "confira")
                 self.assertTrue(cats["aicaches"].restauravel)
 
+    def test_pacman_preview_never_combines_nosave_with_print(self):
+        src = (Path(__file__).resolve().parents[1] / "src" / "armazenamento.py").read_text(encoding="utf-8")
+        self.assertNotIn('"-Rnsp"', src)
+
     def test_frontend_v160_markers(self):
         html = A.HTML
         self.assertIn("openProjectsModal", html)

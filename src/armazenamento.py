@@ -3231,7 +3231,7 @@ def pre_remover_orfaos(campo="orfao"):
     if not sel:
         return {"ok": False, "error": "Não há dependências sem uso agora."}
     nomes = [p["name"] for p in sel]
-    r = subprocess.run(["pacman", "-Rnsp", "--print-format", "%n"] + nomes, capture_output=True, text=True, env=ENV)
+    r = subprocess.run(["pacman", "-Rsp", "--print-format", "%n"] + nomes, capture_output=True, text=True, env=ENV)
     if r.returncode != 0:
         msg, deps = explicar_erro_pacman(r.stderr or r.stdout)
         return {"ok": False, "error": msg, "deps": deps}
@@ -12470,6 +12470,10 @@ I18N_RE.push(
  [/^O que mudou da v(.+) para a v(.+)$/,(m,a,b)=>"What changed from v"+a+" to v"+b],
  [/^O que há nesta versão \(v(.+)\)$/,(m,a)=>"What's in this version (v"+a+")"],
  [/^Pastas \((\d+)\)$/,(m,a)=>"Folders ("+a+")"],
+ [/^Limpar build \((.+)\)$/,(m,a)=>"Clean build ("+a+")"],
+ [/^Limpar caches de build de (.+)\?$/,(m,a)=>"Clean build caches of "+a+"?"],
+ [/^Mover projeto (.+) para a Lixeira\?$/,(m,a)=>"Move project "+a+" to Trash?"],
+ [/^(\d+) divergência\(s\) entre o grafo e o pacman\. Nenhum desses pacotes será recomendado para remoção\.$/,(m,a)=>a+" divergence(s) between graph and pacman. None of these packages will be recommended for removal."],
  [/^Caches de jogos · (.+)$/,(m,a)=>"Game caches · "+a],
  [/^Caches de dev · (.+)$/,(m,a)=>"Dev caches · "+a],
  [/^Downloads incompletos · (.+)$/,(m,a)=>"Incomplete downloads · "+a],
@@ -12501,6 +12505,10 @@ I18N_RE_ES.push(
  [/^O que mudou da v(.+) para a v(.+)$/,(m,a,b)=>"Qué cambió de v"+a+" a v"+b],
  [/^O que há nesta versão \(v(.+)\)$/,(m,a)=>"Qué hay en esta versión (v"+a+")"],
  [/^Pastas \((\d+)\)$/,(m,a)=>"Carpetas ("+a+")"],
+ [/^Limpar build \((.+)\)$/,(m,a)=>"Limpiar build ("+a+")"],
+ [/^Limpar caches de build de (.+)\?$/,(m,a)=>"¿Limpiar cachés de build de "+a+"?"],
+ [/^Mover projeto (.+) para a Lixeira\?$/,(m,a)=>"¿Mover proyecto "+a+" a la Papelera?"],
+ [/^(\d+) divergência\(s\) entre o grafo e o pacman\. Nenhum desses pacotes será recomendado para remoção\.$/,(m,a)=>a+" divergencia(s) entre el grafo y pacman. Ninguno de estos paquetes será recomendado para eliminar."],
  [/^(\d+) grupos de cópias$/,(m,a)=>a+" grupos de copias"],
  [/^(\d+) parados há (\d+)\+ meses$/,(m,a,b)=>a+" sin uso hace "+b+"+ meses"],
  [/^Caches de jogos · (.+)$/,(m,a)=>"Cachés de juegos · "+a],
@@ -12583,6 +12591,7 @@ Object.assign(I18N,{
  "Suas pastas (somente leitura)":"Your folders (read-only)",
  "Projetos":"Projects","Projetos (Antigravity & Dev)":"Projects (Antigravity & Dev)","Ver Projetos (Antigravity & Dev)":"View Projects (Antigravity & Dev)","⚡ Motor Rust":"⚡ Rust Engine","Git não salvo":"Unsaved Git","Commits pendentes":"Unpushed commits","Voltar aos projetos":"Back to projects","Mover build para Lixeira":"Move build to Trash","Mover para a Lixeira":"Move to Trash",
  "Adicionar pasta":"Add folder","Adicionar pasta de projetos (ex: ~/MeusCodigos)":"Add projects folder (e.g. ~/MyCode)","Caches de ferramentas de IA":"AI tool caches","Modelos em cache e arquivos recriáveis de ferramentas de IA (~/.cache/huggingface, torch, whisper, etc.)":"Cached models and recreatable AI tool files (~/.cache/huggingface, torch, whisper, etc.)",
+ "Protegido por você":"Protected by you","Apenas pastas de build/dependências recriáveis serão movidas para a Lixeira. ":"Only recreatable build/dependency folders will be moved to Trash. ","Seu código-fonte fica intacto.":"Your source code stays intact.","Limpar build":"Clean build","Limpando build…":"Cleaning build…","Movendo caches de build para a Lixeira.":"Moving build caches to Trash.","Build movido para a Lixeira":"Build moved to Trash","Projeto movido para a Lixeira":"Project moved to Trash","Movendo projeto para a Lixeira…":"Moving project to Trash…","Voltar":"Back",
  "✓ Tudo atualizado":"✓ Up to date","Você já está na versão mais recente do aplicativo.":"You are already on the latest version of the app.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Downloading and building the new version (may ask for your password to install)...",
  "Apagar caches do PC?":"Clear PC caches?","Apagar temporários do PC?":"Clear PC temp files?","Apagar caches de jogos?":"Clear game caches?","Apagar caches de desenvolvimento?":"Clear dev caches?","Apagar downloads incompletos?":"Clear incomplete downloads?","Apagar caches e temporários do PC?":"Clear PC caches and temp files?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these system categories will be cleaned. No personal documents are deleted.",
@@ -12658,6 +12667,7 @@ Object.assign(I18N_ES,{
  "Suas pastas (somente leitura)":"Tus carpetas (solo lectura)",
  "Projetos":"Proyectos","Projetos (Antigravity & Dev)":"Proyectos (Antigravity y Dev)","Ver Projetos (Antigravity & Dev)":"Ver Proyectos (Antigravity y Dev)","⚡ Motor Rust":"⚡ Motor Rust","Git não salvo":"Git sin guardar","Commits pendentes":"Commits pendientes","Voltar aos projetos":"Volver a proyectos","Mover build para Lixeira":"Mover build a Papelera","Mover para a Lixeira":"Mover a la Papelera",
  "Adicionar pasta":"Añadir carpeta","Adicionar pasta de projetos (ex: ~/MeusCodigos)":"Añadir carpeta de proyectos (ej.: ~/MiCodigo)","Caches de ferramentas de IA":"Cachés de herramientas de IA","Modelos em cache e arquivos recriáveis de ferramentas de IA (~/.cache/huggingface, torch, whisper, etc.)":"Modelos en caché y archivos recreables de herramientas de IA (~/.cache/huggingface, torch, whisper, etc.)",
+ "Protegido por você":"Protegido por ti","Apenas pastas de build/dependências recriáveis serão movidas para a Lixeira. ":"Solo las carpetas recreables de build/dependencias se moverán a la Papelera. ","Seu código-fonte fica intacto.":"Tu código fuente queda intacto.","Limpar build":"Limpiar build","Limpando build…":"Limpiando build…","Movendo caches de build para a Lixeira.":"Moviendo cachés de build a la Papelera.","Build movido para a Lixeira":"Build movido a la Papelera","Projeto movido para a Lixeira":"Proyecto movido a la Papelera","Movendo projeto para a Lixeira…":"Moviendo proyecto a la Papelera…","Voltar":"Volver",
  "✓ Tudo atualizado":"✓ Todo actualizado","Você já está na versão mais recente do aplicativo.":"Ya tienes la versión más reciente de la aplicación.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Descargando y compilando la nueva versión (puede pedir tu contraseña para instalar)...",
  "Minha pasta pessoal tem ":"Mi carpeta personal tiene ",". Dá para recuperar cerca de ":". Se puede recuperar cerca de "," com ":" con ","duplicados, arquivos antigos":"duplicados, archivos antiguos","arquivos antigos":"archivos antiguos","lixo provável, duplicados, arquivos antigos":"basura probable, duplicados, archivos antiguos",
  "Apagar caches do PC?":"¿Borrar cachés del PC?","Apagar temporários do PC?":"¿Borrar temporales del PC?","Apagar caches de jogos?":"¿Borrar cachés de juegos?","Apagar caches de desenvolvimento?":"¿Borrar cachés de desarrollo?","Apagar downloads incompletos?":"¿Borrar descargas incompletas?","Apagar caches e temporários do PC?":"¿Borrar cachés y temporales del PC?",
