@@ -122,7 +122,7 @@ En **Configuración › Dependencias**, una órbita 3D interactiva muestra de un
 - **Modo simulación al mismo nivel que limpiar.** El botón **Simular** aparece junto a **Limpiar ahora** (y en la confirmación), y abrir con `--dry-run` muestra un aviso amarillo permanente en todas las pantallas sin borrar nada.
 - **Categorías de riesgo separadas y paquetes esenciales protegidos.** Los paquetes huérfanos y runtimes sin uso exigen revisión; kernel, systemd, pacman, controladores NVIDIA, Plasma y GRUB están bloqueados.
 - **Auditoría local y actualizaciones verificadas.** Registro local consultable/exportable y verificación **SHA-256** antes de aplicar actualizaciones del AppImage.
-- **Probado automáticamente.** **192 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, motor Rust (`lcs-scan`), proyectos, cachés de la app, carpetas de Home, API HTTP, idioma/traducciones y navegación de la interfaz — siempre en un `HOME` aislado.
+- **Probado automáticamente.** **293 pruebas automatizadas** (`unittest`) cubren rutas de borrado, detector de perfiles, papelera, deshacer por lote, `--dry-run`, bloqueos de seguridad, motor Rust (`lcs-scan`), proyectos, cachés de la app, carpetas de Home, API HTTP, idioma/traducciones y navegación de la interfaz — siempre en un `HOME` aislado.
 - **Local y sin telemetría.** Servidor HTTP solo en `127.0.0.1` con token por sesión, validación de `Host`/`Origin` y permisos privados (`0700`/`0600`). Las únicas peticiones externas son consultas oficiales a GitHub para buscar actualizaciones o descargar componentes solicitados por el usuario (sin rastreo).
 
 ![Modo simulación (--dry-run) en Linux Clean Space](assets/screenshots/es/dry-run.png)
@@ -226,7 +226,7 @@ El manual completo está en [docs/usage/manual.md](docs/usage/manual.md).
 
 | Entorno | Estado |
 |---|---|
-| CachyOS (Arch), código fuente + ventana nativa | **Probado** (192 pruebas automatizadas) |
+| CachyOS (Arch), código fuente + ventana nativa | **Probado** (293 pruebas automatizadas) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Probado** (ventana nativa, icono Wayland, bandeja del sistema y SMART en vivo) |
 | Paquete Arch (`1.5.0` y anteriores) | **Probado en CachyOS** (generado e instalado con `makepkg` / `pacman`) |
 | Paquete `.deb` (Debian / Ubuntu) | Generado e inspeccionado en CI (Ubuntu 24.04); **no probado** en equipo real (previsto para próximas actualizaciones) |

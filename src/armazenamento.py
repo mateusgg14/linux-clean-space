@@ -5257,11 +5257,14 @@ def pre_remover_orfaos(campo="orfao"):
     bloqueados = [n for n in saida if protecao_de(n, extras_prot)]
     if bloqueados:
         return {"ok": False, "error": "A remoção atingiria pacote(s) protegido(s): " + ", ".join(bloqueados[:8])}
-    extras = [n for n in saida if n not in set(nomes)]
-    if extras:
-        return {"ok": False, "error": "A remoção levaria outros pacotes junto: " + ", ".join(extras[:8])}
-    itens = sorted(({"name": p["name"], "size": p["size"],
-                     "optfor": p.get("optfor", [])[:4]} for p in sel), key=lambda x: -x["size"])
+    por_nome = {p["name"]: p for p in pacotes}
+    sel_set = set(nomes)
+    itens = [{"name": p["name"], "size": p["size"], "optfor": p.get("optfor", [])[:4]} for p in sel]
+    for n in saida:
+        if n not in sel_set:
+            p = por_nome.get(n) or {}
+            itens.append({"name": n, "size": int(p.get("size") or 0), "optfor": ["dependência exclusiva"]})
+    itens.sort(key=lambda x: -x["size"])
     return {"ok": True, "pkgs": nomes, "items": itens, "size": sum(i["size"] for i in itens)}
 
 

@@ -122,7 +122,7 @@ Under **Settings › Dependencies**, an interactive 3D orbit shows the live stat
 - **Simulation mode alongside clean.** The **Simulate** button sits right next to **Clean now** (and inside the confirmation modal), and launching with `--dry-run` shows a permanent yellow banner on every screen without deleting anything.
 - **Risky categories separated & essential packages protected.** Orphan packages and unused runtimes require explicit review; kernel, systemd, pacman, NVIDIA drivers, Plasma, and GRUB are blocked.
 - **Local audit log & verified updates.** Inspectable/exportable local history of what was cleaned and **SHA-256** verification before applying AppImage updates.
-- **Automatically tested.** **192 automated tests** (`unittest`) cover deletion paths, profile detection, trash, batch undo, `--dry-run`, protected packages/folders, Rust helper (`lcs-scan`), projects, app cache cleanup, Home folders, HTTP API, locale/translations, and UI navigation — always in an isolated `HOME`.
+- **Automatically tested.** **293 automated tests** (`unittest`) cover deletion paths, profile detection, trash, batch undo, `--dry-run`, protected packages/folders, Rust helper (`lcs-scan`), projects, app cache cleanup, Home folders, HTTP API, locale/translations, and UI navigation — always in an isolated `HOME`.
 - **Local-only, zero telemetry.** HTTP server listens only on `127.0.0.1` with a per-session token, `Host`/`Origin` checks, and private permissions (`0700`/`0600`). The only external network requests are official GitHub API calls when checking for updates or downloading user-requested components (zero tracking).
 
 ![Simulation mode (--dry-run) in Linux Clean Space](assets/screenshots/en/dry-run.png)
@@ -226,7 +226,7 @@ The full manual is at [docs/usage/manual.md](docs/usage/manual.md).
 
 | Environment | Status |
 |---|---|
-| CachyOS (Arch), source code + native window | **Tested** (192 automated tests) |
+| CachyOS (Arch), source code + native window | **Tested** (293 automated tests) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Tested** (native window, Wayland icon, system tray, and live SMART) |
 | Arch package (`1.5.0` and earlier) | **Tested on CachyOS** (built and installed with `makepkg` / `pacman`) |
 | `.deb` package (Debian / Ubuntu) | Built and inspected in CI (Ubuntu 24.04); **not tested** on a live machine (planned for upcoming updates) |

@@ -122,7 +122,7 @@ Dentro de **Configurações › Dependências**, uma órbita 3D interativa mostr
 - **Modo simulação no mesmo nível de limpar.** O botão **Simular** fica ao lado de **Limpar agora** (e no modal de confirmação), e abrir com `--dry-run` exibe um selo amarelo permanente em todas as telas sem apagar nada.
 - **Categorias de risco separadas e pacotes essenciais protegidos.** Pacotes órfãos e runtimes sem uso exigem revisão; kernel, systemd, pacman, drivers NVIDIA, Plasma e GRUB são bloqueados.
 - **Auditoria local e atualizações verificadas.** Registro local consultável/exportável do que foi limpo e verificação de **SHA-256** antes de aplicar atualizações do AppImage.
-- **Testado automaticamente.** **192 testes automatizados** (`unittest`) cobrem caminhos de exclusão, detector de perfil, lixeira, desfazer por lote, `--dry-run`, bloqueio de pacotes/pastas protegidas, motor Rust (`lcs-scan`), projetos, caches do aplicativo, pastas da Home, API HTTP, idioma/traduções e navegação da interface — sempre em `HOME` isolado.
+- **Testado automaticamente.** **293 testes automatizados** (`unittest`) cobrem caminhos de exclusão, detector de perfil, lixeira, desfazer por lote, `--dry-run`, bloqueio de pacotes/pastas protegidas, motor Rust (`lcs-scan`), projetos, caches do aplicativo, pastas da Home, API HTTP, idioma/traduções e navegação da interface — sempre em `HOME` isolado.
 - **Local e sem telemetria.** Servidor HTTP apenas em `127.0.0.1` com token por sessão, validação de `Host`/`Origin` e permissões privadas (`0700`/`0600`). As únicas requisições externas são consultas oficiais ao GitHub para verificar atualizações ou baixar componentes solicitados pelo usuário (sem rastreamento).
 
 ![Modo simulação (--dry-run) no Linux Clean Space](assets/screenshots/dry-run.png)
@@ -226,7 +226,7 @@ O manual completo está em [docs/usage/manual.md](docs/usage/manual.md).
 
 | Ambiente | Status |
 |---|---|
-| CachyOS (Arch), código-fonte + janela nativa | **Testado** (192 testes automatizados) |
+| CachyOS (Arch), código-fonte + janela nativa | **Testado** (293 testes automatizados) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Testado** (janela nativa, ícone Wayland, bandeja e SMART ao vivo) |
 | Pacote Arch (`1.5.0` e anteriores) | **Testado no CachyOS** (gerado e instalado com `makepkg` / `pacman`) |
 | Pacote `.deb` (Debian / Ubuntu) | Gerado e inspecionado no CI (Ubuntu 24.04); **não testado** em máquina real (previsto para próximas atualizações) |
