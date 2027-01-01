@@ -85,6 +85,29 @@ class TestV160RustAndProjects(unittest.TestCase):
                 self.assertEqual(res["engine"], "python")
                 self.assertTrue(any(x["name"] == "Docs" for x in res["items"]))
 
+    def test_custom_project_root_and_ai_caches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            cfg_dir = home / ".local" / "share" / "linux-clean-space"
+            cfg_dir.mkdir(parents=True)
+            custom_root = home / "MeusCodigos"
+            (custom_root / "app-rust").mkdir(parents=True)
+            (custom_root / "app-rust" / "main.rs").write_bytes(b"fn main(){}" * 20)
+            (home / ".cache" / "huggingface").mkdir(parents=True)
+            (home / ".cache" / "huggingface" / "model.bin").write_bytes(b"m" * 1024)
+
+            with mock.patch.object(A, "HOME", home), \
+                 mock.patch.object(A, "DATA_DIR", cfg_dir), \
+                 mock.patch.object(A, "CONFIG_PATH", cfg_dir / "config.json"):
+                add_res = A.adicionar_raiz_projeto(str(custom_root))
+                self.assertTrue(add_res["ok"])
+                projs = A.listar_projetos()
+                self.assertTrue(any(p["name"] == "app-rust" for p in projs["items"]))
+                cats = A.montar_categorias()
+                self.assertIn("aicaches", cats)
+                self.assertEqual(cats["aicaches"].risco, "confira")
+                self.assertTrue(cats["aicaches"].restauravel)
+
     def test_frontend_v160_markers(self):
         html = A.HTML
         self.assertIn("openProjectsModal", html)
@@ -92,6 +115,7 @@ class TestV160RustAndProjects(unittest.TestCase):
         self.assertIn("Suas pastas (somente leitura)", html)
         self.assertIn("/api/projects/clean-build", html)
         self.assertIn("/api/projects/trash", html)
+        self.assertIn("/api/projects/add-root", html)
 
 
 if __name__ == "__main__":
