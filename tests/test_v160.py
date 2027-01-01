@@ -152,6 +152,7 @@ class TestV160RustAndProjects(unittest.TestCase):
                 self.assertEqual(names["Tchia"]["source"], "Steam Proton")
                 self.assertEqual(names["Tchia"]["size"], 8192 + 1024 + 512)
                 self.assertEqual(names["Outlast"]["size"], 4096)
+                self.assertFalse((names["Tchia"].get("capa") or "").startswith("/api/"))
 
     def test_app_cache_includes_and_clears_game_covers(self):
         with tempfile.TemporaryDirectory() as tmp:

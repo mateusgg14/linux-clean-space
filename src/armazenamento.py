@@ -2709,7 +2709,7 @@ def parse_installed_games():
         total_sz = game_sz + pref_sz + shd_sz
         chave = f"steam:{appid}"
         local = _capa_local_steam(appid)
-        job = {"chave": chave, "appid": appid, "nome": nome, "caminho_jogo": p_real}
+        job = {"chave": chave, "tipo": "steam-appid", "appid": appid, "nome": nome, "caminho_jogo": p_real}
         capa_path = _capa_do_prefixo(chave, local, job, fila_capas, caminho_jogo=p_real)
         lp = int(m.get("last_played") or 0)
         dt_str = datetime.fromtimestamp(lp).strftime("%Y-%m-%d") if lp > 0 else ""
@@ -2738,7 +2738,7 @@ def parse_installed_games():
             "appid": appid,
             "jogo_path": p_real,
             "jogo_status": "instalado",
-            "capa": f"/api/capa?k={quote(chave, safe='')}" if capa_path else "",
+            "capa": capa_path,
             "protected": bool(prot),
             "protect_why": "voce" if prot else "",
         })
