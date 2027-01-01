@@ -43,7 +43,7 @@ O **Linux Clean Space** reúne, em uma janela nativa, as ferramentas que você p
 - quais arquivos são grandes, antigos ou duplicados;
 - como está a saúde do HD/SSD e o que a lixeira ainda guarda.
 
-A interface é local, executada dentro de uma janela PyWebView/WebKitGTK. Nenhum dado pessoal ou telemetria é enviado para a internet — as únicas conexões externas são consultas pontuais à API oficial do GitHub (ao verificar/baixar atualizações e componentes opcionais, sempre com verificação SHA-256). Nenhum documento pessoal é apagado automaticamente.
+A interface é local, executada dentro de uma janela PyWebView/WebKitGTK. Nenhum dado pessoal ou telemetria é enviado para a internet — as únicas conexões externas são consultas pontuais à API oficial do GitHub (ao verificar/baixar atualizações e componentes opcionais, sempre com verificação SHA-256) e busca opcional de capa de jogo na Steam/Itch.io apenas quando não há capa local nos caches da Steam/Heroic (gerenciável em *Configurações › Limpeza e dados*). Nenhum documento pessoal é apagado automaticamente.
 
 ## Recursos
 
@@ -66,7 +66,7 @@ Categorias que exigem revisão (como pacotes órfãos) aparecem separadas e nunc
 ![Confirmação de limpeza](assets/screenshots/cleanup.png)
 
 ### Aplicativos instalados
-Lista pacotes do pacman, aplicativos Flatpak, aplicativos instalados manualmente e uma aba dedicada a **Dependências de jogos** (Proton-GE e runners da Steam, Bottles, Heroic e Lutris, além de prefixos Steam `compatdata` órfãos) com nome, versão, tamanho, origem e último uso estimado. Suporta seleção múltipla em lote, mostra as dependências que serão removidas, permite optar (desmarcado por padrão) por mover dados/runners para a Lixeira e bloqueia pacotes essenciais do sistema (kernel, systemd, drivers, ambiente gráfico etc.).
+Lista pacotes do pacman, aplicativos Flatpak, aplicativos instalados manualmente, uma aba dedicada de **Jogos** (jogos instalados na Steam — tanto **Steam Nativo** quanto **Steam Proton** — com capa, tamanho real incluindo prefixo e shaders, proteção e remoção segura para a Lixeira) e uma aba de **Dependências de jogos** (Proton-GE e runners da Steam, Bottles, Heroic e Lutris, além de prefixos Steam `compatdata` com nome real, capa e status) com nome, versão, tamanho, origem e último uso estimado. Suporta seleção múltipla em lote, mostra as dependências que serão removidas, permite optar (desmarcado por padrão) por mover dados/runners para a Lixeira e bloqueia pacotes essenciais do sistema (kernel, systemd, drivers, ambiente gráfico etc.).
 
 ### Verificação profunda
 Analisa a pasta pessoal ou um disco inteiro em busca de:
@@ -98,7 +98,9 @@ Dentro de **Configurações › Dependências**, uma órbita 3D interativa mostr
 - **Tema Claro, Escuro e Sistema** em toda a interface, com busca global rápida compacta (`Buscar Ctrl+K`), barra lateral recolhível (`Ctrl+B`) com logo do Tux, divisórias entre grupos e ícone próprio para *Verificação profunda*, além de animações suaves que respeitam a preferência de movimento reduzido do sistema.
 - **Configurações redesenhadas:** topo compacto com detecção aprimorada da logo da distro e pílulas clicáveis de status (`Sistema OK`, `Aplicativo OK`, `Discos OK`, `Atualizado`), **5 abas equilibradas** (*Geral*, *Proteções*, *Dependências*, *Limpeza e dados*, *Sobre*) e órbita 3D interativa para verificar e instalar componentes opcionais do sistema.
 - **Aba dedicada `Histórico`:** promovida para a barra lateral com contador de limpezas, gráfico de barras, filtro por texto, *Exportar auditoria (.md)*, *Limpar histórico* e *Desfazer lote*.
-- **Limpeza rápida e `Pastas da Home` na Visão geral:** faixa direta **Limpeza rápida do PC** com tooltip `?` explicativo e explorador **Pastas da Home** que mostra as 20 maiores pastas (inclusive ocultas como `.minecraft`, `.gemini`, `Jogos`) com opção de abrir e fixar.
+- **Limpeza rápida, `Projetos` e `Pastas da Home` na Visão geral:** faixa direta **Limpeza rápida do PC** com tooltip `?`, explorador **Pastas da Home** (incluindo ocultas como `.minecraft`, `.gemini`, `Jogos`), gerenciador **Projetos (Antigravity & Dev)** com alertas de Git e limpeza de build (`node_modules`, `target/`, `.venv`, `build/`, `dist/`), nova categoria **Caches de ferramentas de IA** e pastas pessoais separadas dos caches limpáveis no Mosaico.
+- **Motor auxiliar em Rust (`lcs-scan`):** binário leve opcional (zero dependências externas, embutido no AppImage) que acelera em paralelo *Pastas da Home*, *Projetos*, pré-aquecimento da *Visão geral* e hash SHA-256 de duplicados — com fallback automático para Python.
+- **Aplicativos instalados renovados:** tela única limpa, checkboxes maiores (`28px`), animação do ícone voando para a pílula inferior e detalhes em acordeão (1 por vez).
 - **Idiomas:** português, inglês e espanhol — detecta automaticamente o idioma do sistema na primeira abertura (`LC_ALL`/`LANG`) e pode ser trocado na hora nas Configurações.
 - **Seletor de discos** em cartões (SSD/HD/NVMe, modelo, espaço livre e total), unidades binárias padronizadas (`KiB/MiB/GiB/TiB`) com capacidade nominal entre parênteses e gráfico de uso com legenda clicável.
 - **Limpeza acima da dobra:** ação principal visível sem rolar, divisão em **Arquivos pesados** (`≥ 100 MiB`) e **Arquivos mais leves** (`< 100 MiB`), alternador **Mosaico / Lista** e selo permanente quando o modo simulação (`--dry-run`) está ativo.
@@ -110,7 +112,7 @@ Dentro de **Configurações › Dependências**, uma órbita 3D interativa mostr
 - **Desinstalação com prévia:** antes de remover um app, mostra quais dependências exclusivas saem junto, quais ficam e permite optar (desmarcado por padrão) por mover também os dados, caches e runners do aplicativo para a Lixeira.
 - **Dependências de jogos (Proton-GE, Wine, Vulkan, lib32):** aba dedicada em *Aplicativos instalados* com seleção múltipla em lote, botão **Selecionar sem uso**, detecção de **prefixos Steam `compatdata` órfãos** e detecção automática de Proton-GE e runners opcionais (Steam, Bottles, Heroic, Lutris) com origem, uso real por launcher, versões antigas/duplicadas e downloads incompletos.
 - **Downloads incompletos e Itens protegidos:** categoria na Visão geral para downloads parados há mais de 24h (indo para a Lixeira) e modal **Protegidos** na Visão geral e em Configurações para gerenciar proteções em um clique.
-- **Modos Simples e Avançado** na lista de aplicativos, com busca (incluindo tokens como `tamanho:>100mb` e `estado:orfao`) e filtros recolhidos atrás do botão **Filtros**.
+- **Busca e filtros avançados** na lista unificada de aplicativos (incluindo tokens como `tamanho:>100mb` e `estado:orfao`) e filtros recolhidos atrás do botão **Filtros**.
 
 ## Segurança por padrão
 
@@ -120,20 +122,20 @@ Dentro de **Configurações › Dependências**, uma órbita 3D interativa mostr
 - **Modo simulação no mesmo nível de limpar.** O botão **Simular** fica ao lado de **Limpar agora** (e no modal de confirmação), e abrir com `--dry-run` exibe um selo amarelo permanente em todas as telas sem apagar nada.
 - **Categorias de risco separadas e pacotes essenciais protegidos.** Pacotes órfãos e runtimes sem uso exigem revisão; kernel, systemd, pacman, drivers NVIDIA, Plasma e GRUB são bloqueados.
 - **Auditoria local e atualizações verificadas.** Registro local consultável/exportável do que foi limpo e verificação de **SHA-256** antes de aplicar atualizações do AppImage.
-- **Testado automaticamente.** **174 testes automatizados** (`unittest`) cobrem caminhos de exclusão, detector de perfil, lixeira, desfazer por lote, `--dry-run`, bloqueio de pacotes/pastas protegidas, caches do aplicativo, pastas da Home, API HTTP, idioma/traduções e navegação da interface — sempre em `HOME` isolado.
+- **Testado automaticamente.** **293 testes automatizados** (`unittest`) cobrem caminhos de exclusão, detector de perfil, lixeira, desfazer por lote, `--dry-run`, bloqueio de pacotes/pastas protegidas, motor Rust (`lcs-scan`), projetos, caches do aplicativo, pastas da Home, API HTTP, idioma/traduções e navegação da interface — sempre em `HOME` isolado.
 - **Local e sem telemetria.** Servidor HTTP apenas em `127.0.0.1` com token por sessão, validação de `Host`/`Origin` e permissões privadas (`0700`/`0600`). As únicas requisições externas são consultas oficiais ao GitHub para verificar atualizações ou baixar componentes solicitados pelo usuário (sem rastreamento).
 
 ![Modo simulação (--dry-run) no Linux Clean Space](assets/screenshots/dry-run.png)
 
 ## Instalação
 
-Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os nomes exatos publicados na release `v1.5.0`.
+Escolha o formato adequado para sua distribuição. Os arquivos abaixo são os nomes exatos publicados na release `v1.6.0`.
 
 | Sistema | Arquivo | Guia |
 |---|---|---|
 | Arch Linux / CachyOS | `PKGBUILD` | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.5.0_all.deb` | [Debian e Ubuntu](docs/installation/debian_ubuntu.md) |
-| Qualquer Linux com GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.5.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.6.0_all.deb` | [Debian e Ubuntu](docs/installation/debian_ubuntu.md) |
+| Qualquer Linux com GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.6.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage ou código-fonte (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
@@ -151,7 +153,7 @@ linux-clean-space
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.5.0_all.deb
+sudo apt install ./linux-clean-space_1.6.0_all.deb
 linux-clean-space
 ```
 
@@ -160,8 +162,8 @@ O pacote usa `python3-webview` da distribuição (Ubuntu 24.04 e Debian 13 já o
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.5.0-x86_64.AppImage
-./Linux-Clean-Space-1.5.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.6.0-x86_64.AppImage
+./Linux-Clean-Space-1.6.0-x86_64.AppImage
 ```
 
 O AppImage inclui o código do aplicativo e o pywebview, mas usa o Python, PyGObject, GTK 3 e WebKitGTK 4.1 do sistema. Veja os pacotes necessários no [guia do AppImage](docs/installation/appimage.md).
@@ -224,7 +226,7 @@ O manual completo está em [docs/usage/manual.md](docs/usage/manual.md).
 
 | Ambiente | Status |
 |---|---|
-| CachyOS (Arch), código-fonte + janela nativa | **Testado** (179 testes automatizados) |
+| CachyOS (Arch), código-fonte + janela nativa | **Testado** (293 testes automatizados) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Testado** (janela nativa, ícone Wayland, bandeja e SMART ao vivo) |
 | Pacote Arch (`1.5.0` e anteriores) | **Testado no CachyOS** (gerado e instalado com `makepkg` / `pacman`) |
 | Pacote `.deb` (Debian / Ubuntu) | Gerado e inspecionado no CI (Ubuntu 24.04); **não testado** em máquina real (previsto para próximas atualizações) |
@@ -249,6 +251,7 @@ A suíte cobre caminhos de limpeza, bloqueios de segurança, API HTTP, autentica
 - [Arquitetura e segurança](docs/development/architecture.md)
 - [Testes e limitações](docs/development/testing.md)
 - [Empacotamento](packaging/README.md)
+- [Notas da versão 1.6.0](docs/release-notes/v1.6.0.md)
 - [Notas da versão 1.5.0](docs/release-notes/v1.5.0.md)
 - [Notas da versão 1.4.2](docs/release-notes/v1.4.2.md)
 - [Notas da versão 1.4.1](docs/release-notes/v1.4.1.md)

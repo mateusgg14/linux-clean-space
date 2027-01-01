@@ -1558,6 +1558,17 @@ def montar_categorias():
             except ValueError:
                 pass
     cats.append(DownloadsIncompletosCat())
+    ai_dirs = [str(HOME / ".cache" / d) for d in ("huggingface", "torch", "whisper", "lm-studio", "gpt4all", "comfyui", "ollama")
+               if (HOME / ".cache" / d).is_dir()]
+    if ai_dirs:
+        try:
+            cats.append(ArquivosCat(
+                "aicaches", "Caches de ferramentas de IA",
+                "Modelos em cache e arquivos recriáveis de ferramentas de IA (~/.cache/huggingface, torch, whisper, etc.)",
+                ai_dirs, icon="package", risco="confira",
+            ))
+        except ValueError:
+            pass
     if tem("pacman"):
         cats.append(OrfaosCat())
     if os.path.isdir(CoredumpCat.DIR):
@@ -2568,9 +2579,10 @@ def coletar_apps(forcar=False):
         flat = parse_flatpak() if tem("flatpak") else []
         manual = parse_manual()
         game_runners = parse_game_runners()
+        installed_games = parse_installed_games()
         apps = [p for p in pkgs if p.get("app")]
         deps = [p for p in pkgs if not p.get("app")]
-        data = {"pacman": pkgs, "flatpak": flat, "manual": manual, "game_runners": game_runners, "auditoria": auditoria,
+        data = {"pacman": pkgs, "flatpak": flat, "manual": manual, "games": installed_games, "game_runners": game_runners, "auditoria": auditoria,
                 "home": str(HOME),
                 "pacman_total": sum(p["size"] for p in pkgs),
                 "flatpak_total": sum(f["size"] for f in flat),
@@ -2630,14 +2642,110 @@ def _steam_manifestos():
                     state = int(campo("StateFlags") or 0)
                 except ValueError:
                     state = 0
+                try:
+                    sz_disk = int(campo("SizeOnDisk") or 0)
+                except ValueError:
+                    sz_disk = 0
+                try:
+                    last_played = int(campo("LastPlayed") or 0)
+                except ValueError:
+                    last_played = 0
                 manifestos[appid] = {
                     "name": nome,
                     "install_path": str(sa / "common" / installdir) if installdir else "",
+                    "steamapps": str(sa),
                     "state": state,
+                    "size_on_disk": sz_disk,
+                    "last_played": last_played,
                 }
         except OSError:
             continue
     return manifestos
+
+
+_STEAM_TOOL_APPIDS = {"228980", "1070560", "1391110", "1493710", "1628350", "1826330", "1161040"}
+_STEAM_TOOL_NAME_RE = re.compile(r"^(Proton\b|Steam Linux Runtime|Steamworks Common)", re.I)
+
+
+def parse_installed_games():
+    """Lista jogos instalados (Steam nativos + Proton) com capa, tamanho real e última vez jogado."""
+    manifestos = _steam_manifestos()
+    itens = []
+    fila_capas = []
+    need_du = []
+    brutos = []
+    for appid, m in manifestos.items():
+        nome = m.get("name") or ""
+        if appid in _STEAM_TOOL_APPIDS or _STEAM_TOOL_NAME_RE.match(nome):
+            continue
+        inst = m.get("install_path") or ""
+        if not inst or not os.path.isdir(inst):
+            continue
+        p_real = os.path.realpath(inst)
+        sa = Path(m.get("steamapps") or "")
+        pref = sa / "compatdata" / appid
+        shd = sa / "shadercache" / appid
+        has_pref = pref.is_dir()
+        sz_disk = int(m.get("size_on_disk") or 0)
+        if sz_disk <= 0:
+            need_du.append(p_real)
+        if has_pref:
+            need_du.append(str(pref))
+        if shd.is_dir():
+            need_du.append(str(shd))
+        brutos.append((appid, m, p_real, str(pref) if has_pref else "", str(shd) if shd.is_dir() else ""))
+
+    rust_sz = _rust_du_batch(need_du) if need_du else {}
+    def _du(p):
+        if isinstance(rust_sz, dict) and p in rust_sz:
+            return int(rust_sz[p])
+        return tamanho_dir(p)
+
+    for appid, m, p_real, pref_p, shd_p in brutos:
+        nome = m["name"]
+        game_sz = int(m.get("size_on_disk") or 0) or _du(p_real)
+        pref_sz = _du(pref_p) if pref_p else 0
+        shd_sz = _du(shd_p) if shd_p else 0
+        total_sz = game_sz + pref_sz + shd_sz
+        chave = f"steam:{appid}"
+        local = _capa_local_steam(appid)
+        job = {"chave": chave, "tipo": "steam-appid", "appid": appid, "nome": nome, "caminho_jogo": p_real}
+        capa_path = _capa_do_prefixo(chave, local, job, fila_capas, caminho_jogo=p_real)
+        lp = int(m.get("last_played") or 0)
+        dt_str = datetime.fromtimestamp(lp).strftime("%Y-%m-%d") if lp > 0 else ""
+        origem = "Steam Proton" if pref_p else "Steam Nativo"
+        det_partes = [f"Jogo: {_fmt_bytes(game_sz)}"]
+        if pref_sz > 0:
+            det_partes.append(f"Prefixo Proton: {_fmt_bytes(pref_sz)}")
+        if shd_sz > 0:
+            det_partes.append(f"Shaders: {_fmt_bytes(shd_sz)}")
+        prot = _app_protegido("gamerunner", p_real)
+        itens.append({
+            "id": p_real,
+            "name": nome,
+            "path": p_real,
+            "source": origem,
+            "size": total_sz,
+            "date": dt_str,
+            "used_by": [],
+            "used_label": " · ".join(det_partes),
+            "used_cls": "okb",
+            "older": False,
+            "duplicate": False,
+            "incomplete": False,
+            "prefixo": False,
+            "is_game": True,
+            "appid": appid,
+            "jogo_path": p_real,
+            "jogo_status": "instalado",
+            "capa": capa_path,
+            "protected": bool(prot),
+            "protect_why": "voce" if prot else "",
+        })
+    if fila_capas:
+        _agendar_capas(fila_capas)
+    itens.sort(key=lambda x: (-x["size"], x["name"].lower()))
+    return itens
 
 
 def _steam_app_names():
@@ -3453,15 +3561,19 @@ def _agendar_capas(jobs):
 
     def _trabalho():
         achou = False
-        for job in pendentes:
+        def _um(job):
             try:
-                if _resolver_capa_internet(job):
-                    achou = True
+                return bool(_resolver_capa_internet(job))
             except Exception:
-                pass
+                return False
             finally:
                 with _capa_lock:
                     _capa_buscando.discard(str(job.get("chave") or ""))
+        max_w = min(4, max(1, len(pendentes)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_w) as pool:
+            for ok in pool.map(_um, pendentes):
+                if ok:
+                    achou = True
         if achou:
             APPS_CACHE["data"] = None
 
@@ -4562,6 +4674,13 @@ def _gamerunner_permitido(caminho: str):
                 return (alvo, f"Heroic · {jogo['runner']}", None,
                         jogo["title"] or alvo.name)
             return (alvo, "Heroic · Prefixo", None, (jogo or {}).get("title") or alvo.name)
+    for lib in steam_bibliotecas():
+        try:
+            com = (Path(lib) / "steamapps" / "common").resolve()
+        except OSError:
+            continue
+        if alvo.parent == com:
+            return (alvo, "Steam", None, alvo.name)
     for cd in _steam_compatdata_roots():
         try:
             cd_real = cd.resolve()
@@ -4903,6 +5022,40 @@ def parse_game_runners():
     return itens
 
 
+def _info_jogo_instalado_steam(alvo: Path):
+    """Para pasta de jogo instalado (steamapps/common/<jogo>), retorna (jogo_dict, pref_path)."""
+    try:
+        alvo_real = os.path.realpath(str(alvo))
+    except OSError:
+        return None, ""
+    for appid, m in _steam_manifestos().items():
+        inst = m.get("install_path") or ""
+        if not inst:
+            continue
+        try:
+            if os.path.realpath(inst) != alvo_real:
+                continue
+        except OSError:
+            continue
+        sa = Path(m.get("steamapps") or "")
+        pref = sa / "compatdata" / appid
+        pref_p = str(pref) if pref.is_dir() else ""
+        sz = int(m.get("size_on_disk") or 0) or tamanho_dir(alvo)
+        jogo = {
+            "status": "instalado",
+            "pode_remover": True,
+            "acao": "steam",
+            "appid": appid,
+            "nome": m.get("name") or alvo.name,
+            "path": alvo_real,
+            "size": sz,
+            "fonte": "steam",
+            "saves_extra": [],
+        }
+        return jogo, pref_p
+    return None, ""
+
+
 def pre_remover_gamerunner(caminho: str):
     ok = _gamerunner_permitido(caminho)
     if not ok:
@@ -4920,9 +5073,26 @@ def pre_remover_gamerunner(caminho: str):
     if jogo is not None:
         # prefixo de jogo: a confirmação mostra jogo e dados separados
         resp["prefixo"] = True
+        resp["tem_dados"] = True
         resp["jogo"] = jogo
         resp["dados_size"] = resp["size"] + sum(
             int(x.get("size") or 0) for x in jogo.get("saves_extra") or [])
+    else:
+        jogo_inst, pref_p = _info_jogo_instalado_steam(alvo)
+        if jogo_inst is not None:
+            resp["prefixo"] = True
+            resp["is_game"] = True
+            resp["jogo"] = jogo_inst
+            resp["tem_dados"] = bool(pref_p)
+            if pref_p:
+                pref_sz = tamanho_dir(pref_p)
+                resp["path"] = pref_p
+                resp["size"] = pref_sz
+                resp["dados_size"] = pref_sz
+            else:
+                resp["path"] = ""
+                resp["size"] = 0
+                resp["dados_size"] = 0
     return resp
 
 
@@ -4959,14 +5129,20 @@ def remover_gamerunner(caminho: str, remover_jogo=False, remover_dados=True):
     if not remover_jogo and not remover_dados:
         raise RuntimeError("Nada marcado para remover: marque o jogo, os dados, ou os dois.")
     jogo = _info_jogo_do_prefixo(alvo)
+    if jogo is None:
+        jogo_inst, _pref_p = _info_jogo_instalado_steam(alvo)
+        if jogo_inst is not None:
+            jogo = jogo_inst
     if remover_jogo:
         if jogo is None or jogo.get("status") != "instalado" or not jogo.get("pode_remover"):
             motivo = (jogo or {}).get("motivo") or "o jogo não está instalado ou não foi confirmado"
             raise RuntimeError(f"Não vou remover o jogo: {motivo}. Nada foi removido.")
     pre = pre_remover_gamerunner(caminho)
-    extras = list((jogo or {}).get("saves_extra") or []) if remover_dados else []
+    tem_dados = bool(pre.get("tem_dados", True)) and bool(pre.get("path"))
+    rem_dados_efetivo = bool(remover_dados and tem_dados)
+    extras = list((jogo or {}).get("saves_extra") or []) if rem_dados_efetivo else []
     if DRY:
-        total = int(pre["size"]) if remover_dados else 0
+        total = int(pre["size"]) if rem_dados_efetivo else 0
         total += sum(int(x.get("size") or 0) for x in extras)
         if remover_jogo:
             total += int((jogo or {}).get("size") or 0)
@@ -4981,7 +5157,7 @@ def remover_gamerunner(caminho: str, remover_jogo=False, remover_dados=True):
             avisos.append("A pasta do jogo foi para a Lixeira; no Heroic ele vai "
                           "aparecer como não instalado (dá para restaurar na Lixeira).")
     # 2) dados: prefixo + saves fora dele com nome exato
-    if remover_dados:
+    if rem_dados_efetivo:
         try:
             dest, inf, tam = mover_limpeza_para_lixeira(pre["path"])
             movidos.append((pre["path"], dest, inf, tam, "", None))
@@ -5238,7 +5414,7 @@ def pre_remover_orfaos(campo="orfao"):
     if not sel:
         return {"ok": False, "error": "Não há dependências sem uso agora."}
     nomes = [p["name"] for p in sel]
-    r = subprocess.run(["pacman", "-Rnsp", "--print-format", "%n"] + nomes, capture_output=True, text=True, env=ENV)
+    r = subprocess.run(["pacman", "-Rsp", "--print-format", "%n"] + nomes, capture_output=True, text=True, env=ENV)
     if r.returncode != 0:
         msg, deps = explicar_erro_pacman(r.stderr or r.stdout)
         return {"ok": False, "error": msg, "deps": deps}
@@ -5246,11 +5422,14 @@ def pre_remover_orfaos(campo="orfao"):
     bloqueados = [n for n in saida if protecao_de(n, extras_prot)]
     if bloqueados:
         return {"ok": False, "error": "A remoção atingiria pacote(s) protegido(s): " + ", ".join(bloqueados[:8])}
-    extras = [n for n in saida if n not in set(nomes)]
-    if extras:
-        return {"ok": False, "error": "A remoção levaria outros pacotes junto: " + ", ".join(extras[:8])}
-    itens = sorted(({"name": p["name"], "size": p["size"],
-                     "optfor": p.get("optfor", [])[:4]} for p in sel), key=lambda x: -x["size"])
+    por_nome = {p["name"]: p for p in pacotes}
+    sel_set = set(nomes)
+    itens = [{"name": p["name"], "size": p["size"], "optfor": p.get("optfor", [])[:4]} for p in sel]
+    for n in saida:
+        if n not in sel_set:
+            p = por_nome.get(n) or {}
+            itens.append({"name": n, "size": int(p.get("size") or 0), "optfor": ["dependência exclusiva"]})
+    itens.sort(key=lambda x: -x["size"])
     return {"ok": True, "pkgs": nomes, "items": itens, "size": sum(i["size"] for i in itens)}
 
 
@@ -5486,7 +5665,7 @@ def caminho_icone(nome):
 # configurações (tema etc.) e créditos
 # ======================================================================
 AUTOR = "Mateus Bastos Santos e Rian Santos Terra Carlete"
-VERSAO = "1.5.0"
+VERSAO = "1.6.0"
 DATA_DIR = HOME / ".local/share/linux-clean-space"
 ICON_DEST = HOME / ".local/share/icons/hicolor/scalable/apps/linux-clean-space.svg"
 
@@ -5583,6 +5762,7 @@ CONFIG_PADRAO = {
     "exclusoes": [],
     "scan_pastas": [],
     "pastas_fixadas": [],
+    "pastas_projetos": [],
     "limites": {"dup_min_mb": 10, "big_min_mb": 1, "old_min_mb": 50, "old_dias": 180},
 }
 ALERTA_PCT_OPCOES = (75, 80, 85, 90, 95)
@@ -5753,6 +5933,15 @@ def ler_config():
                     if rp.startswith(home_s + "/") and rp not in fix:
                         fix.append(rp)
             cfg["pastas_fixadas"] = fix[:24]
+        if isinstance(d.get("pastas_projetos"), list):
+            home_s = str(HOME.resolve())
+            pp = []
+            for p in d["pastas_projetos"]:
+                if isinstance(p, str) and p.strip():
+                    rp = os.path.realpath(os.path.expanduser(p.strip()))
+                    if rp.startswith(home_s + "/") and rp not in pp:
+                        pp.append(rp)
+            cfg["pastas_projetos"] = pp[:16]
         if isinstance(d.get("deps_dispensado"), bool):
             cfg["deps_dispensado"] = d["deps_dispensado"]
         cfg["protegidos_extra"] = _lista_protegidos(d.get("protegidos_extra"))
@@ -5867,6 +6056,15 @@ def gravar_config(novo):
                 if rp.startswith(home_s + "/") and rp not in fix:
                     fix.append(rp)
         cfg["pastas_fixadas"] = fix[:24]
+    if isinstance(novo.get("pastas_projetos"), list):
+        home_s = str(HOME.resolve())
+        pp = []
+        for p in novo["pastas_projetos"]:
+            if isinstance(p, str) and p.strip():
+                rp = os.path.realpath(os.path.expanduser(p.strip()))
+                if rp.startswith(home_s + "/") and rp not in pp:
+                    pp.append(rp)
+        cfg["pastas_projetos"] = pp[:16]
     if isinstance(novo.get("deps_dispensado"), bool):
         cfg["deps_dispensado"] = novo["deps_dispensado"]
     if "protegidos_extra" in novo:
@@ -7395,9 +7593,22 @@ def _achar_duplicados(ctx, fase):
     fase["prog"] = Prog(lambda: (cont[0], sum(len(ps) for _, ps in grupos) * 65536 * 3))
     sub = {}
     tarefas_amostra = [(t, p) for t, ps in grupos for p in ps]
-    if workers > 1 and len(tarefas_amostra) > 1:
+    rest_amostra = tarefas_amostra
+    if workers > 1 and len(tarefas_amostra) >= 4 and _rust_scan_bin() and not SCAN_CANCEL.is_set():
+        rh = _rust_hash_files([p for _, p in tarefas_amostra], partial=True)
+        if isinstance(rh, dict):
+            rest_amostra = []
+            for t, p in tarefas_amostra:
+                hx = rh.get(p)
+                if hx:
+                    sub.setdefault((t, bytes.fromhex(hx)), []).append(p)
+                    cont[0] += min(t, 65536)
+                else:
+                    rest_amostra.append((t, p))
+            SCAN["fase"]["prog"].amostrar()
+    if workers > 1 and len(rest_amostra) > 1:
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            futs = {pool.submit(_hash_amostra, p, t, cont, lock_c): (t, p) for t, p in tarefas_amostra}
+            futs = {pool.submit(_hash_amostra, p, t, cont, lock_c): (t, p) for t, p in rest_amostra}
             for fut in concurrent.futures.as_completed(futs):
                 if SCAN_CANCEL.is_set():
                     raise Cancelado()
@@ -7410,7 +7621,7 @@ def _achar_duplicados(ctx, fase):
                 except OSError:
                     continue
     else:
-        for t, p in tarefas_amostra:
+        for t, p in rest_amostra:
             try:
                 sub.setdefault((t, _hash_amostra(p, t, cont)), []).append(p)
             except OSError:
@@ -7448,9 +7659,28 @@ def _achar_duplicados(ctx, fase):
             a_ler.append((t, p, ckey))
 
     if a_ler:
-        if workers > 1 and len(a_ler) > 1:
+        rest_ler = a_ler
+        if workers > 1 and len(a_ler) >= 2 and _rust_scan_bin() and not SCAN_CANCEL.is_set():
+            rh_full = _rust_hash_files([p for _, p, _ in a_ler], partial=False)
+            if isinstance(rh_full, dict):
+                rest_ler = []
+                for t, p, ckey in a_ler:
+                    hx = rh_full.get(p)
+                    if hx:
+                        try:
+                            digest = bytes.fromhex(hx)
+                            iguais.setdefault((t, digest), []).append(p)
+                            hash_cache[ckey] = [agora_ts, hx]
+                            cache_sujo = True
+                            cont2[0] += t
+                            continue
+                        except ValueError:
+                            pass
+                    rest_ler.append((t, p, ckey))
+                SCAN["fase"]["prog"].amostrar()
+        if workers > 1 and len(rest_ler) > 1:
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-                futs = {pool.submit(_hash_arquivo, p, None, cont2, lock_c): (t, p, ckey) for t, p, ckey in a_ler}
+                futs = {pool.submit(_hash_arquivo, p, None, cont2, lock_c): (t, p, ckey) for t, p, ckey in rest_ler}
                 for fut in concurrent.futures.as_completed(futs):
                     if SCAN_CANCEL.is_set():
                         raise Cancelado()
@@ -7465,7 +7695,7 @@ def _achar_duplicados(ctx, fase):
                     except OSError:
                         continue
         else:
-            for t, p, ckey in a_ler:
+            for t, p, ckey in rest_ler:
                 try:
                     digest = _hash_arquivo(p, None, cont2)
                     iguais.setdefault((t, digest), []).append(p)
@@ -7813,7 +8043,8 @@ def scan_iniciar(key, dup):
 
 def scan_status():
     st = SCAN.get("state", "idle")
-    out = {"state": st, "scope": SCAN.get("key"), "erro": SCAN.get("erro", ""), "partial": bool(SCAN.get("partial"))}
+    out = {"state": st, "scope": SCAN.get("key"), "erro": SCAN.get("erro", ""), "partial": bool(SCAN.get("partial")),
+           "rust_engine": bool(_rust_scan_bin())}
     if st != "running":
         out["hist"] = ler_hist()
         out["escopos"] = escopos_info()
@@ -7852,11 +8083,89 @@ def scan_status():
     return out
 
 
+def _rust_scan_bin():
+    """Localiza o binário auxiliar opcional em Rust (lcs-scan), se compilado/embutido."""
+    base = Path(__file__).resolve().parent
+    cands = [
+        base / "bin" / "lcs-scan",
+        base.parent / "rust" / "lcs-scan" / "target" / "release" / "lcs-scan",
+    ]
+    for c in cands:
+        try:
+            if c.is_file() and os.access(c, os.X_OK):
+                return str(c)
+        except OSError:
+            continue
+    return shutil.which("lcs-scan")
+
+
+def _rust_du_batch(paths, timeout=15):
+    """Mede tamanhos de múltiplos diretórios em paralelo via lcs-scan (Rust), com fallback None."""
+    exe = _rust_scan_bin()
+    if not exe or not paths:
+        return None
+    try:
+        r = subprocess.run(
+            [exe, "du-batch"] + [str(p) for p in paths],
+            capture_output=True, text=True, timeout=timeout, check=False,
+        )
+        if r.returncode == 0 and r.stdout:
+            d = json.loads(r.stdout)
+            if isinstance(d, dict) and d.get("ok") and isinstance(d.get("sizes"), dict):
+                return d["sizes"]
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _rust_hash_files(paths, partial=False, timeout=120):
+    """Calcula SHA-256 em paralelo via lcs-scan (Rust), com fallback None."""
+    exe = _rust_scan_bin()
+    if not exe or not paths:
+        return None
+    try:
+        r = subprocess.run(
+            [exe, "hash-partial" if partial else "hash-full"],
+            input="\n".join(str(p) for p in paths) + "\n",
+            capture_output=True, text=True, timeout=timeout, check=False,
+        )
+        if r.returncode == 0 and r.stdout:
+            d = json.loads(r.stdout)
+            if isinstance(d, dict) and d.get("ok") and isinstance(d.get("hashes"), dict):
+                return d["hashes"]
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def listar_pastas_home(limite=20):
     """Lista as maiores pastas de 1º nível na pasta pessoal (incluindo ocultas como .gemini, .minecraft, Jogos)."""
     home_r = HOME.resolve()
     cfg = ler_config()
     fixadas = set(cfg.get("pastas_fixadas") or [])
+    exe = _rust_scan_bin()
+    if exe:
+        try:
+            r = subprocess.run(
+                [exe, "home-folders", str(home_r), str(limite)],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+            if r.returncode == 0 and r.stdout:
+                d = json.loads(r.stdout)
+                if isinstance(d, dict) and d.get("ok") and isinstance(d.get("items"), list):
+                    its = []
+                    for it in d["items"]:
+                        rp = os.path.realpath(it.get("path", ""))
+                        its.append({
+                            "name": it.get("name", ""),
+                            "path": rp,
+                            "size": int(it.get("size") or 0),
+                            "hidden": bool(it.get("hidden")),
+                            "pinned": rp in fixadas,
+                        })
+                    return {"ok": True, "engine": "rust", "items": its, "total_dirs": len(its)}
+        except Exception:  # noqa: BLE001
+            pass
     itens = []
     try:
         entries = list(os.scandir(home_r))
@@ -7895,7 +8204,237 @@ def listar_pastas_home(limite=20):
             "pinned": rp in fixadas,
         })
     itens.sort(key=lambda x: (-x["size"], x["name"].lower()))
-    return {"ok": True, "items": itens[:limite], "total_dirs": len(itens)}
+    return {"ok": True, "engine": "python", "items": itens[:limite], "total_dirs": len(itens)}
+
+
+PROJ_BUILD_NAMES = (
+    "node_modules", "target", ".venv", "venv", "build", "dist",
+    "__pycache__", ".next", ".nuxt", ".gradle", ".pytest_cache",
+)
+
+
+def _preaquecer_pastas_rust():
+    """Pré-aquece _SIZE_API_CACHE para as pastas pessoais em paralelo via Rust (lcs-scan du-batch)."""
+    if not _rust_scan_bin() or not PASTAS:
+        return
+    caminhos = [(k, p["path"]) for k, p in PASTAS.items() if os.path.isdir(p.get("path", ""))]
+    if not caminhos:
+        return
+    geracao = _SIZE_API_GENERATION
+    sizes = _rust_du_batch([p for _, p in caminhos], timeout=10)
+    if not isinstance(sizes, dict):
+        return
+    agora = time.monotonic()
+    with _SIZE_API_LOCK:
+        if geracao != _SIZE_API_GENERATION:
+            return
+        for k, p in caminhos:
+            if p in sizes and k not in _SIZE_API_CACHE:
+                _SIZE_API_CACHE[k] = (agora, int(sizes[p]))
+
+
+def _raizes_projetos():
+    """Pastas onde projetos do Antigravity e de programação costumam ficar (incluindo customizadas)."""
+    base = [
+        (HOME / ".gemini" / "antigravity" / "scratch", "Antigravity"),
+        (HOME / "Projetos", "Projetos"),
+        (HOME / "Projects", "Projects"),
+        (HOME / "dev", "dev"),
+        (HOME / "workspace", "workspace"),
+    ]
+    vistos = {os.path.realpath(str(r)) for r, _ in base}
+    cfg = ler_config()
+    for p in (cfg.get("pastas_projetos") or []):
+        rp = os.path.realpath(os.path.expanduser(p))
+        if rp not in vistos and os.path.isdir(rp):
+            vistos.add(rp)
+            base.append((Path(rp), os.path.basename(rp) or "Personalizada"))
+    return base
+
+
+def adicionar_raiz_projeto(caminho):
+    if not isinstance(caminho, str) or not caminho.strip():
+        return {"ok": False, "error": "Informe o caminho de uma pasta."}
+    home_s = str(HOME.resolve())
+    rp = os.path.realpath(os.path.expanduser(caminho.strip()))
+    if not rp.startswith(home_s + "/") or not os.path.isdir(rp):
+        return {"ok": False, "error": "A pasta precisa existir dentro da sua pasta pessoal (~)."}
+    cfg = ler_config()
+    pp = list(cfg.get("pastas_projetos") or [])
+    if rp not in pp:
+        pp.append(rp)
+        gravar_config({"pastas_projetos": pp})
+    return {"ok": True, "path": rp, "pastas_projetos": pp}
+
+
+def _caminho_projeto_valido(caminho):
+    if not isinstance(caminho, str) or not caminho.strip():
+        return None
+    rp = os.path.realpath(os.path.expanduser(caminho.strip()))
+    home_s = str(HOME.resolve())
+    if not rp.startswith(home_s + "/") or not os.path.isdir(rp):
+        return None
+    for raiz, _ in _raizes_projetos():
+        rr = os.path.realpath(str(raiz))
+        if rp.startswith(rr + "/") and os.path.dirname(rp) == rr:
+            return rp
+    return None
+
+
+def _git_status_projeto(path):
+    is_git = os.path.isdir(os.path.join(path, ".git"))
+    if not is_git or not tem("git"):
+        return {"is_git": is_git, "git_dirty": False, "git_unpushed": False}
+    dirty = False
+    unpushed = False
+    try:
+        r = subprocess.run(
+            ["git", "-C", path, "status", "--porcelain"],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+        if r.returncode == 0 and (r.stdout or "").strip():
+            dirty = True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        r2 = subprocess.run(
+            ["git", "-C", path, "rev-list", "--count", "@{u}..HEAD"],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+        if r2.returncode == 0 and (r2.stdout or "").strip().isdigit() and int(r2.stdout.strip()) > 0:
+            unpushed = True
+    except Exception:  # noqa: BLE001
+        pass
+    return {"is_git": True, "git_dirty": dirty, "git_unpushed": unpushed}
+
+
+def listar_projetos():
+    """Lista projetos do Antigravity e de pastas de desenvolvimento com tamanho, caches de build e status Git."""
+    candidatos = []
+    build_paths = []
+    for raiz, origem in _raizes_projetos():
+        if not raiz.is_dir():
+            continue
+        try:
+            for e in os.scandir(raiz):
+                try:
+                    if not e.is_dir() or e.is_symlink() or e.name.startswith("."):
+                        continue
+                    rp = os.path.realpath(e.path)
+                    bdirs = []
+                    for bn in PROJ_BUILD_NAMES:
+                        bp = os.path.join(rp, bn)
+                        if os.path.isdir(bp) and not os.path.islink(bp):
+                            bdirs.append((bn, bp))
+                            build_paths.append(bp)
+                    # também detecta rust/*/target
+                    rust_sub = os.path.join(rp, "rust")
+                    if os.path.isdir(rust_sub):
+                        try:
+                            for re_sub in os.scandir(rust_sub):
+                                tp = os.path.join(re_sub.path, "target")
+                                if re_sub.is_dir() and os.path.isdir(tp) and not os.path.islink(tp):
+                                    bdirs.append((f"rust/{re_sub.name}/target", tp))
+                                    build_paths.append(tp)
+                        except OSError:
+                            pass
+                    try:
+                        mt = int(e.stat().st_mtime)
+                    except OSError:
+                        mt = 0
+                    candidatos.append((e.name, rp, origem, bdirs, mt))
+                except OSError:
+                    continue
+        except OSError:
+            continue
+
+    all_paths = [c[1] for c in candidatos] + build_paths
+    rust_sizes = _rust_du_batch(all_paths)
+    engine = "rust" if rust_sizes is not None else "python"
+
+    def _sz(p):
+        if rust_sizes is not None and p in rust_sizes:
+            return int(rust_sizes[p])
+        return tamanho_dir(p)
+
+    itens = []
+    for nome, rp, origem, bdirs, mt in candidatos:
+        tot = _sz(rp)
+        b_list = []
+        b_tot = 0
+        for bn, bp in bdirs:
+            bs = _sz(bp)
+            if bs > 0:
+                b_tot += bs
+                b_list.append({"name": bn, "path": bp, "size": bs})
+        gst = _git_status_projeto(rp)
+        itens.append({
+            "name": nome,
+            "path": rp,
+            "source": origem,
+            "size": tot,
+            "build_size": b_tot,
+            "build_dirs": b_list,
+            "mtime": mt,
+            "is_git": gst["is_git"],
+            "git_dirty": gst["git_dirty"],
+            "git_unpushed": gst["git_unpushed"],
+        })
+    itens.sort(key=lambda x: (-x["size"], x["name"].lower()))
+    return {"ok": True, "engine": engine, "items": itens, "total": sum(x["size"] for x in itens)}
+
+
+def limpar_build_projeto(caminho):
+    """Move apenas caches de build (node_modules, target, .venv, build, dist...) de um projeto para a Lixeira."""
+    rp = _caminho_projeto_valido(caminho)
+    if not rp:
+        return {"ok": False, "error": "Projeto inválido ou fora das pastas permitidas."}
+    alvos = []
+    for bn in PROJ_BUILD_NAMES:
+        bp = os.path.join(rp, bn)
+        if os.path.isdir(bp) and not os.path.islink(bp):
+            alvos.append(bp)
+    rust_sub = os.path.join(rp, "rust")
+    if os.path.isdir(rust_sub):
+        try:
+            for re_sub in os.scandir(rust_sub):
+                tp = os.path.join(re_sub.path, "target")
+                if re_sub.is_dir() and os.path.isdir(tp) and not os.path.islink(tp):
+                    alvos.append(tp)
+        except OSError:
+            pass
+    if not alvos:
+        return {"ok": True, "dry": DRY, "freed": 0, "removed": 0}
+    freed = 0
+    removed = 0
+    erros = []
+    for bp in alvos:
+        sz = tamanho_dir(bp)
+        if DRY:
+            freed += sz
+            removed += 1
+        else:
+            r = mover_para_lixeira(bp)
+            if r.get("ok"):
+                freed += sz
+                removed += 1
+            else:
+                erros.append(r.get("error") or os.path.basename(bp))
+    return {"ok": not erros or removed > 0, "dry": DRY, "freed": freed, "removed": removed, "errors": erros}
+
+
+def mover_projeto_lixeira(caminho):
+    """Move um projeto inteiro para a Lixeira restaurável (respeitando --dry-run)."""
+    rp = _caminho_projeto_valido(caminho)
+    if not rp:
+        return {"ok": False, "error": "Projeto inválido ou fora das pastas permitidas."}
+    sz = tamanho_dir(rp)
+    if DRY:
+        return {"ok": True, "dry": True, "freed": sz, "path": rp}
+    r = mover_para_lixeira(rp)
+    if not r.get("ok"):
+        return {"ok": False, "error": r.get("error") or "Não foi possível mover para a Lixeira."}
+    return {"ok": True, "dry": False, "freed": sz, "path": rp}
 
 
 def alternar_pasta_fixada(caminho):
@@ -7935,27 +8474,33 @@ def app_cache_resumo():
     scan_files = list(DATA_DIR.glob("last-*.json")) + [HASH_CACHE_PATH, HIST_PATH]
     hd_files = [HD_HIST, SMART_HIST]
     hist_files = [HIST_LIMP]
+    capa_d = _capa_dir()
+    cover_files = [p for p in capa_d.iterdir() if p.is_file()] if capa_d.is_dir() else []
     s_b, s_f = _tam_arquivos(scan_files)
     h_b, h_f = _tam_arquivos(hd_files)
     l_b, l_f = _tam_arquivos(hist_files)
+    c_b, c_f = _tam_arquivos(cover_files)
+    tot = s_b + h_b + l_b + c_b
     return {
         "ok": True,
         "dir": str(DATA_DIR),
         "scan": {"bytes": s_b, "files": len(s_f)},
         "hd": {"bytes": h_b, "files": len(h_f)},
         "history": {"bytes": l_b, "files": len(l_f)},
+        "covers": {"bytes": c_b, "files": len(c_f)},
         "scan_bytes": s_b,
         "hd_bytes": h_b,
         "history_bytes": l_b,
-        "total": s_b + h_b + l_b,
-        "total_bytes": s_b + h_b + l_b,
+        "covers_bytes": c_b,
+        "total": tot,
+        "total_bytes": tot,
     }
 
 
 def limpar_app_cache(alvo="all"):
     """Apaga caches internos do próprio Linux Clean Space (nunca apaga config.json nem proteções)."""
     alvo = str(alvo or "all").strip().lower()
-    if alvo not in ("scan", "hd", "history", "all"):
+    if alvo not in ("scan", "hd", "history", "covers", "all"):
         return {"ok": False, "error": "Alvo de cache inválido."}
     alvos = []
     if alvo in ("scan", "all"):
@@ -7964,6 +8509,10 @@ def limpar_app_cache(alvo="all"):
         alvos += [HD_HIST, SMART_HIST]
     if alvo in ("history", "all"):
         alvos += [HIST_LIMP]
+    if alvo in ("covers", "all"):
+        capa_d = _capa_dir()
+        if capa_d.is_dir():
+            alvos += [p for p in capa_d.iterdir() if p.is_file()]
     freed, exist = _tam_arquivos(alvos)
     if DRY:
         return {"ok": True, "dry": True, "freed": freed, "removed": len(exist), "resumo": app_cache_resumo()}
@@ -8285,7 +8834,41 @@ def _executar_envio_lixeira(path, forcar_home=False):
             except OSError:
                 pass
         raise
+    _sync_kde_trashrc(vazia=False)
     return dest, inf
+
+
+def _sync_kde_trashrc(vazia=None):
+    """Sincroniza ~/.config/trashrc do KDE/Dolphin (Empty=true/false) quando o arquivo já existe."""
+    try:
+        rc = HOME / ".config" / "trashrc"
+        if not rc.is_file():
+            return
+        if vazia is None:
+            vazia = True
+            for base in _trash_bases():
+                fdir = base / "files"
+                try:
+                    if fdir.is_dir() and any(fdir.iterdir()):
+                        vazia = False
+                        break
+                except OSError:
+                    continue
+        val = "true" if vazia else "false"
+        txt = rc.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"(?m)^Empty\s*=", txt):
+            novo = re.sub(r"(?m)^Empty\s*=.*$", f"Empty={val}", txt)
+        elif re.search(r"(?m)^\[Status\]\s*$", txt):
+            novo = re.sub(r"(?m)^\[Status\]\s*$", f"[Status]\nEmpty={val}", txt, count=1)
+        else:
+            sep = "" if (not txt or txt.endswith("\n")) else "\n"
+            novo = f"{txt}{sep}[Status]\nEmpty={val}\n"
+        if novo != txt:
+            tmp = rc.with_name(rc.name + ".lcs.tmp")
+            tmp.write_text(novo, encoding="utf-8")
+            os.replace(tmp, rc)
+    except OSError:
+        pass
 
 
 def mover_limpeza_para_lixeira(path, forcar_home=False):
@@ -8438,6 +9021,7 @@ def restaurar_lixeira(item_id, _entradas=None):
             _gravar_json(TRASH_HIST, h[-2000:])
         except OSError:
             pass
+    _sync_kde_trashrc()
     return {"ok": True, "path": orig}
 
 
@@ -8469,6 +9053,8 @@ def esvaziar_lixeira(ids=None, confirmacao=None):
                 inf.unlink()
             except OSError:
                 pass
+        if not DRY:
+            _sync_kde_trashrc()
         return {"freed": total, "erros": erros}
     for base in _trash_bases():
         files, info = base / "files", base / "info"
@@ -8493,6 +9079,8 @@ def esvaziar_lixeira(ids=None, confirmacao=None):
                 (info / (e.name + ".trashinfo")).unlink()
             except OSError:
                 pass
+    if not DRY:
+        _sync_kde_trashrc()
     return {"freed": total, "erros": erros}
 def scan_abrir(path):
     dados = RESULTADO["dados"]
@@ -10434,6 +11022,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"disks": listar_discos()})
             if u.path == "/api/cats":
                 _mounts = [d["mount"] for d in listar_discos()]
+                if _rust_scan_bin():
+                    threading.Thread(target=_preaquecer_pastas_rust, daemon=True).start()
                 return self._send(200, {
                     "cats": [{"key": c.key, "nome": c.nome, "desc": c.desc, "root": c.root, "icon": c.icon, "risco": c.risco, "sub": c.sub_sel,
                               "lixeira": bool(getattr(c, "restauravel", False)),
@@ -10477,6 +11067,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, opcoes_prontas_config())
             if u.path == "/api/home-folders":
                 return self._send(200, listar_pastas_home())
+            if u.path == "/api/projects":
+                return self._send(200, listar_projetos())
             if u.path == "/api/app-cache":
                 return self._send(200, app_cache_resumo())
             if u.path == "/api/history":
@@ -10773,7 +11365,13 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/scan/clear-cache":
             return self._send(200, limpar_app_cache("scan"))
         if u.path == "/api/app-cache/clear":
-            return self._send(200, limpar_app_cache(str(corpo.get("target", "all"))))
+            return self._send(200, limpar_app_cache(str(corpo.get("alvo") or corpo.get("target") or "all")))
+        if u.path == "/api/projects/clean-build":
+            return self._send(200, limpar_build_projeto(str(corpo.get("path", ""))))
+        if u.path == "/api/projects/trash":
+            return self._send(200, mover_projeto_lixeira(str(corpo.get("path", ""))))
+        if u.path == "/api/projects/add-root":
+            return self._send(200, adicionar_raiz_projeto(str(corpo.get("path", ""))))
         if u.path == "/api/home-folders/pin":
             return self._send(200, alternar_pasta_fixada(str(corpo.get("path", ""))))
         if u.path == "/api/home-folders/open":
@@ -12819,6 +13417,12 @@ html[data-side="mini"] .nav-qk .qk-txt,html[data-side="mini"] .nav-qk kbd{displa
 .hqtip-pop{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%) translateY(4px);width:290px;padding:9px 11px;border-radius:10px;border:1px solid var(--line2);background:var(--card);color:var(--fg);font-size:12px;font-weight:400;line-height:1.45;box-shadow:0 12px 28px rgba(0,0,0,.45);opacity:0;pointer-events:none;z-index:40;transition:opacity .15s,transform .15s}
 .hqtip:hover .hqtip-pop,.hqtip:focus-visible .hqtip-pop{opacity:1;transform:translateX(-50%) translateY(0)}
 .home-quick{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:14px}
+.vsw-sep{width:1px;height:20px;background:var(--line2);margin:0 2px;flex:none}
+.btn-prot.has-items{border-color:var(--okb);background:color-mix(in srgb,var(--ok) 8%,var(--card2));color:var(--okfg)}
+.btn-prot.has-items:hover{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,var(--card2))}
+.btn-icon-only{padding:0!important;width:32px;height:32px;justify-content:center}
+.btn-mark-safe{border-color:var(--okb);background:color-mix(in srgb,var(--ok) 10%,var(--card2));color:var(--okfg);font-weight:600}
+.btn-mark-safe:hover:not(:disabled){border-color:var(--ok);background:color-mix(in srgb,var(--ok) 18%,var(--card2))}
 .btn.danger-soft:hover:not(:disabled){background:color-mix(in srgb,var(--err) 18%,var(--card2));border-color:var(--err);color:#fff}
 html.lcs-light .btn.danger-soft{background:rgba(220,38,38,.08);color:#b91c1c;border-color:rgba(220,38,38,.28)}
 html.lcs-light .btn.danger-soft:hover:not(:disabled){background:#dc2626;color:#fff;border-color:#dc2626}
@@ -14148,12 +14752,18 @@ I18N_RE.push(
  [/^Limpar caches \+ temporários · (.+)$/,(m,a)=>"Clean caches + temp · "+a],
  [/^O que mudou da v(.+) para a v(.+)$/,(m,a,b)=>"What changed from v"+a+" to v"+b],
  [/^O que há nesta versão \(v(.+)\)$/,(m,a)=>"What's in this version (v"+a+")"],
+ [/^Pastas \((\d+)\)$/,(m,a)=>"Folders ("+a+")"],
+ [/^Limpar build \((.+)\)$/,(m,a)=>"Clean build ("+a+")"],
+ [/^Limpar caches de build de (.+)\?$/,(m,a)=>"Clean build caches of "+a+"?"],
+ [/^Mover projeto (.+) para a Lixeira\?$/,(m,a)=>"Move project "+a+" to Trash?"],
+ [/^(\d+) divergência\(s\) entre o grafo e o pacman\. Nenhum desses pacotes será recomendado para remoção\.$/,(m,a)=>a+" divergence(s) between graph and pacman. None of these packages will be recommended for removal."],
  [/^Caches de jogos · (.+)$/,(m,a)=>"Game caches · "+a],
  [/^Caches de dev · (.+)$/,(m,a)=>"Dev caches · "+a],
  [/^Downloads incompletos · (.+)$/,(m,a)=>"Incomplete downloads · "+a],
  [/^Lixeira do PC · (.+)$/,(m,a)=>"PC trash · "+a],
  [/^Cache da Verificação profunda · (.+)$/,(m,a)=>"Deep Scan cache · "+a],
  [/^Cache da Integridade do disco · (.+)$/,(m,a)=>"Disk Health cache · "+a],
+ [/^Cache de capas de jogos · (.+)$/,(m,a)=>"Game covers cache · "+a],
  [/^Histórico de limpezas · (.+)$/,(m,a)=>"Cleanup history · "+a]
 );
 I18N_RE_ES.push(
@@ -14178,6 +14788,11 @@ I18N_RE_ES.push(
  [/^Limpar caches \+ temporários · (.+)$/,(m,a)=>"Limpiar cachés + temporales · "+a],
  [/^O que mudou da v(.+) para a v(.+)$/,(m,a,b)=>"Qué cambió de v"+a+" a v"+b],
  [/^O que há nesta versão \(v(.+)\)$/,(m,a)=>"Qué hay en esta versión (v"+a+")"],
+ [/^Pastas \((\d+)\)$/,(m,a)=>"Carpetas ("+a+")"],
+ [/^Limpar build \((.+)\)$/,(m,a)=>"Limpiar build ("+a+")"],
+ [/^Limpar caches de build de (.+)\?$/,(m,a)=>"¿Limpiar cachés de build de "+a+"?"],
+ [/^Mover projeto (.+) para a Lixeira\?$/,(m,a)=>"¿Mover proyecto "+a+" a la Papelera?"],
+ [/^(\d+) divergência\(s\) entre o grafo e o pacman\. Nenhum desses pacotes será recomendado para remoção\.$/,(m,a)=>a+" divergencia(s) entre el grafo y pacman. Ninguno de estos paquetes será recomendado para eliminar."],
  [/^(\d+) grupos de cópias$/,(m,a)=>a+" grupos de copias"],
  [/^(\d+) parados há (\d+)\+ meses$/,(m,a,b)=>a+" sin uso hace "+b+"+ meses"],
  [/^Caches de jogos · (.+)$/,(m,a)=>"Cachés de juegos · "+a],
@@ -14186,6 +14801,7 @@ I18N_RE_ES.push(
  [/^Lixeira do PC · (.+)$/,(m,a)=>"Papelera del PC · "+a],
  [/^Cache da Verificação profunda · (.+)$/,(m,a)=>"Caché del Análisis profundo · "+a],
  [/^Cache da Integridade do disco · (.+)$/,(m,a)=>"Caché de Salud del disco · "+a],
+ [/^Cache de capas de jogos · (.+)$/,(m,a)=>"Caché de portadas de juegos · "+a],
  [/^Histórico de limpezas · (.+)$/,(m,a)=>"Historial de limpiezas · "+a]
 );
 
@@ -14257,6 +14873,11 @@ Object.assign(I18N,{
  "Dependências":"Dependencies","Limpeza e dados":"Cleanup & data","Pacotes, Flatpak e apps":"Packages, Flatpak & apps","Encontrados até agora:":"Found so far:",
  "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Cleans only regenerable system caches and temporary files (such as /tmp, package caches, shaders, and dev tools). Always asks for confirmation and never deletes personal documents.",
  "Maiores pastas":"Largest folders","Antigos e grandes":"Old & large","Ver detalhes por tipo":"View details by type","Ocultar detalhes por tipo":"Hide details by type","Explorar todas ›":"Explore all ›","Nova verificação":"New scan",
+ "Suas pastas (somente leitura)":"Your folders (read-only)",
+ "Projetos":"Projects","Projetos (Antigravity & Dev)":"Projects (Antigravity & Dev)","Ver Projetos (Antigravity & Dev)":"View Projects (Antigravity & Dev)","⚡ Motor Rust":"⚡ Rust Engine","Git não salvo":"Unsaved Git","Commits pendentes":"Unpushed commits","Voltar aos projetos":"Back to projects","Mover build para Lixeira":"Move build to Trash","Mover para a Lixeira":"Move to Trash",
+ "Adicionar pasta":"Add folder","Adicionar pasta de projetos (ex: ~/MeusCodigos)":"Add projects folder (e.g. ~/MyCode)","Caches de ferramentas de IA":"AI tool caches","Modelos em cache e arquivos recriáveis de ferramentas de IA (~/.cache/huggingface, torch, whisper, etc.)":"Cached models and recreatable AI tool files (~/.cache/huggingface, torch, whisper, etc.)",
+ "Protegido por você":"Protected by you","Apenas pastas de build/dependências recriáveis serão movidas para a Lixeira. ":"Only recreatable build/dependency folders will be moved to Trash. ","Seu código-fonte fica intacto.":"Your source code stays intact.","Limpar build":"Clean build","Limpando build…":"Cleaning build…","Movendo caches de build para a Lixeira.":"Moving build caches to Trash.","Build movido para a Lixeira":"Build moved to Trash","Projeto movido para a Lixeira":"Project moved to Trash","Movendo projeto para a Lixeira…":"Moving project to Trash…","Voltar":"Back",
+ "Jogos":"Games","Steam Nativo":"Steam Native","Steam Proton":"Steam Proton","Cache de capas de jogos":"Game covers cache","Jogo instalado:":"Installed game:","Jogo desinstalado:":"Uninstalled game:","Remover jogo":"Remove game","Remover só o prefixo":"Remove prefix only",
  "✓ Tudo atualizado":"✓ Up to date","Você já está na versão mais recente do aplicativo.":"You are already on the latest version of the app.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Downloading and building the new version (may ask for your password to install)...",
  "Apagar caches do PC?":"Clear PC caches?","Apagar temporários do PC?":"Clear PC temp files?","Apagar caches de jogos?":"Clear game caches?","Apagar caches de desenvolvimento?":"Clear dev caches?","Apagar downloads incompletos?":"Clear incomplete downloads?","Apagar caches e temporários do PC?":"Clear PC caches and temp files?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these system categories will be cleaned. No personal documents are deleted.",
@@ -14329,6 +14950,11 @@ Object.assign(I18N_ES,{
  "Dependências":"Dependencias","Limpeza e dados":"Limpieza y datos","Pacotes, Flatpak e apps":"Paquetes, Flatpak y apps","Encontrados até agora:":"Encontrados hasta ahora:",
  "Limpa apenas caches e arquivos temporários recriáveis do sistema (como /tmp, caches de pacotes, shaders e ferramentas de desenvolvimento). Sempre pede confirmação e nunca apaga documentos pessoais.":"Limpia solo cachés y archivos temporales recreables del sistema (como /tmp, cachés de paquetes, shaders y herramientas de desarrollo). Siempre pide confirmación y nunca borra documentos personales.",
  "Maiores pastas":"Carpetas más grandes","Antigos e grandes":"Antiguos y grandes","Ver detalhes por tipo":"Ver detalles por tipo","Ocultar detalhes por tipo":"Ocultar detalles por tipo","Explorar todas ›":"Explorar todas ›","Nova verificação":"Nuevo análisis",
+ "Suas pastas (somente leitura)":"Tus carpetas (solo lectura)",
+ "Projetos":"Proyectos","Projetos (Antigravity & Dev)":"Proyectos (Antigravity y Dev)","Ver Projetos (Antigravity & Dev)":"Ver Proyectos (Antigravity y Dev)","⚡ Motor Rust":"⚡ Motor Rust","Git não salvo":"Git sin guardar","Commits pendentes":"Commits pendientes","Voltar aos projetos":"Volver a proyectos","Mover build para Lixeira":"Mover build a Papelera","Mover para a Lixeira":"Mover a la Papelera",
+ "Adicionar pasta":"Añadir carpeta","Adicionar pasta de projetos (ex: ~/MeusCodigos)":"Añadir carpeta de proyectos (ej.: ~/MiCodigo)","Caches de ferramentas de IA":"Cachés de herramientas de IA","Modelos em cache e arquivos recriáveis de ferramentas de IA (~/.cache/huggingface, torch, whisper, etc.)":"Modelos en caché y archivos recreables de herramientas de IA (~/.cache/huggingface, torch, whisper, etc.)",
+ "Protegido por você":"Protegido por ti","Apenas pastas de build/dependências recriáveis serão movidas para a Lixeira. ":"Solo las carpetas recreables de build/dependencias se moverán a la Papelera. ","Seu código-fonte fica intacto.":"Tu código fuente queda intacto.","Limpar build":"Limpiar build","Limpando build…":"Limpiando build…","Movendo caches de build para a Lixeira.":"Moviendo cachés de build a la Papelera.","Build movido para a Lixeira":"Build movido a la Papelera","Projeto movido para a Lixeira":"Proyecto movido a la Papelera","Movendo projeto para a Lixeira…":"Moviendo proyecto a la Papelera…","Voltar":"Volver",
+ "Jogos":"Juegos","Steam Nativo":"Steam Nativo","Steam Proton":"Steam Proton","Cache de capas de jogos":"Caché de portadas de juegos","Jogo instalado:":"Juego instalado:","Jogo desinstalado:":"Juego desinstalado:","Remover jogo":"Eliminar juego","Remover só o prefixo":"Eliminar solo el prefijo",
  "✓ Tudo atualizado":"✓ Todo actualizado","Você já está na versão mais recente do aplicativo.":"Ya tienes la versión más reciente de la aplicación.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Descargando y compilando la nueva versión (puede pedir tu contraseña para instalar)...",
  "Minha pasta pessoal tem ":"Mi carpeta personal tiene ",". Dá para recuperar cerca de ":". Se puede recuperar cerca de "," com ":" con ","duplicados, arquivos antigos":"duplicados, archivos antiguos","arquivos antigos":"archivos antiguos","lixo provável, duplicados, arquivos antigos":"basura probable, duplicados, archivos antiguos",
  "Apagar caches do PC?":"¿Borrar cachés del PC?","Apagar temporários do PC?":"¿Borrar temporales del PC?","Apagar caches de jogos?":"¿Borrar cachés de juegos?","Apagar caches de desenvolvimento?":"¿Borrar cachés de desarrollo?","Apagar downloads incompletos?":"¿Borrar descargas incompletas?","Apagar caches e temporários do PC?":"¿Borrar cachés y temporales del PC?",
@@ -14972,9 +15598,11 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   const topSelKeys=[...S.sel],topSelSz=topSelKeys.reduce((a,k)=>a+selSize(k),0);
   if(d){
     const seg=segments(d), pct=d.total?Math.round(d.used/d.total*100):0;
+    const hfTopBtn=`<button type="button" class="btn sm btn-ic" data-a="openhomefolders" title="Ver maiores pastas da sua pasta pessoal (incluindo ocultas como .minecraft, .gemini, Jogos)">${svg("folder")}<span>Pastas da Home</span></button>`;
+    const projTopBtn=`<button type="button" class="btn sm btn-ic" data-a="openprojects" title="Ver e gerenciar seus projetos do Antigravity e pastas de programação">${svg("code")}<span>Projetos</span></button>`;
     const topCta=topSelKeys.length
       ?`<div class="home-cta"><span class="home-cta-txt"><b>${fmt(topSelSz)}</b> selecionados para limpeza</span><button type="button" class="btn pri" data-a="clean" ${S.cleaning?"disabled":""}>${S.cleaning?"Limpando…":"Limpar agora"}</button></div>`
-      :(safeSz>0?`<div class="home-cta"><span class="home-cta-txt">Dá para liberar <b>${fmt(safeSz)}</b> com segurança</span></div>`:"");
+      :`<div class="home-cta" style="gap:8px;flex-wrap:wrap">${safeSz>0?`<span class="home-cta-txt">Dá para liberar <b>${fmt(safeSz)}</b> com segurança</span>`:""}${d.mount==="/"?projTopBtn+hfTopBtn:""}</div>`;
     const activeSeg=seg&&S.segOpen?seg.find(s=>s.k===S.segOpen):null;
     const segAct=activeSeg?(activeSeg.k==="apps"?`<button type="button" class="btn sm" data-a="view" data-v="apps">Abrir Aplicativos</button>`:activeSeg.k==="flatpak"?`<button type="button" class="btn sm" data-a="segflatpak">Abrir Flatpak</button>`:activeSeg.k==="other"||activeSeg.k==="folders"?`<div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm btn-ic" data-a="openhomefolders">${svg("folder")}<span>Pastas da Home</span></button><button type="button" class="btn sm" data-a="view" data-v="scan">Abrir Verificação profunda</button></div>`:""):"";
     h+=`<div class="card disk">
@@ -15020,13 +15648,16 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     const footAction=man?`<span class="bv">Abrir pasta ›</span>`:`<span class="bv" role="button" tabindex="0" data-a="focus" data-v="${esc(c.key)}" aria-label="Ver o que tem dentro de ${esc(fn(c))}">Ver dentro ›</span>`;
     return `<button type="button" class="mtile m-${cl}${isLight?" light":""}${sel?" on":""}${foc?" foc":""}" ${at} aria-label="${esc(fn(c))}, ${fmt(sz)}"><div class="mtop"><span class="mic">${svg(c.icon)}</span><em>${esc(fn(c))}</em>${man?"":`<span class="mchk" aria-hidden="true">✓</span>`}</div><div class="msz">${fmt(sz)}</div><div class="mfoot"><small>${metaTxt}</small>${footAction}</div></button>`};
   const HEAVY_MIN=100*1024*1024;
-  const heavyBubs=bubs.filter(x=>S.sizes[x[0].key]>=HEAVY_MIN);
-  const lightBubs=bubs.filter(x=>S.sizes[x[0].key]<HEAVY_MIN);
+  const cleanBubs=bubs.filter(x=>x[1]!=="man");
+  const folderBubs=bubs.filter(x=>x[1]==="man");
+  const heavyBubs=cleanBubs.filter(x=>S.sizes[x[0].key]>=HEAVY_MIN);
+  const lightBubs=cleanBubs.filter(x=>S.sizes[x[0].key]<HEAVY_MIN);
   const heavySum=heavyBubs.reduce((a,x)=>a+S.sizes[x[0].key],0);
   const lightSum=lightBubs.reduce((a,x)=>a+S.sizes[x[0].key],0);
-  const hasSplit=heavyBubs.length>0&&lightBubs.length>0;
+  const folderSum=folderBubs.reduce((a,x)=>a+S.sizes[x[0].key],0);
+  const hasSplit=(heavyBubs.length>0&&lightBubs.length>0)||folderBubs.length>0;
   const st=hasSplit?(S.sizeTab||"all"):"all";
-  const szTabs=hasSplit&&!S.vlist?`<div class="sz-tabs" role="tablist" aria-label="Filtrar por peso dos arquivos"><button type="button" role="tab" class="${st==="all"?"on":""}" aria-selected="${st==="all"}" data-a="sizetab" data-v="all">Todos (${bubs.length})</button><button type="button" role="tab" class="${st==="heavy"?"on":""}" aria-selected="${st==="heavy"}" data-a="sizetab" data-v="heavy">Pesados (${heavyBubs.length})</button><button type="button" role="tab" class="${st==="light"?"on":""}" aria-selected="${st==="light"}" data-a="sizetab" data-v="light">Mais leves (${lightBubs.length})</button></div>`:"";
+  const szTabs=hasSplit&&!S.vlist?`<div class="sz-tabs" role="tablist" aria-label="Filtrar categorias"><button type="button" role="tab" class="${st==="all"?"on":""}" aria-selected="${st==="all"}" data-a="sizetab" data-v="all">Todos (${bubs.length})</button>${heavyBubs.length?`<button type="button" role="tab" class="${st==="heavy"?"on":""}" aria-selected="${st==="heavy"}" data-a="sizetab" data-v="heavy">Pesados (${heavyBubs.length})</button>`:""}${lightBubs.length?`<button type="button" role="tab" class="${st==="light"?"on":""}" aria-selected="${st==="light"}" data-a="sizetab" data-v="light">Mais leves (${lightBubs.length})</button>`:""}${folderBubs.length?`<button type="button" role="tab" class="${st==="folders"?"on":""}" aria-selected="${st==="folders"}" data-a="sizetab" data-v="folders">Pastas (${folderBubs.length})</button>`:""}</div>`:"";
   const fc=S.focus?bubs.find(x=>x[1]!=="man"&&x[0].key===S.focus):null;
   const mk=bubs.filter(x=>x[1]!=="man"&&S.sel.has(x[0].key)),sk=[...S.sel],sEst=sk.reduce((a,q)=>a+selSize(q),0),grpOf=q=>bubs.filter(x=>x[1]===q);
   const fotos=b=>nf(b)>=2?`espaço para cerca de ${nf(b).toLocaleString("pt-BR")} fotos novas`:"";
@@ -15039,17 +15670,20 @@ function renderHome(){if(!S.cleaning)paperCleanup();
   else{
     head=sk.length?`<div class="hx"><div class="hl">Você vai liberar</div><div class="hn" id="cnt">${fmt(S.shownEst||0)}</div><div class="tank" role="img" aria-label="${pcT}% do que dá para limpar está marcado"><i style="width:${pcT}%"></i></div><div class="bs">${sk.length===1?"1 item marcado":sk.length+" itens marcados"} de ${fmt(totB)} liberáveis${fotos(sEst)?" · "+fotos(sEst):""} ${S.dry?`<span class="badge warn">modo simulação</span>`:""}</div></div>`:`<div class="bt">O que você quer limpar?</div><div class="bs">Clique num cartão para marcar para limpeza ou em <b>Ver dentro ›</b> para conferir os itens antes.</div>`;
     if(sk.length)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="bundo" data-a="clearsel" ${S.cleaning?"disabled":""}>Desmarcar tudo</button>${szTabs}</div>${S.vlist?"":leg}</div>`+mkc;
-    else if(safeSz)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="bsafe btn-ic" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>${svg("shield")}<span>Marcar o que é seguro · ${fmt(safeSz)}</span></button>${szTabs}</div>${S.vlist?"":leg}</div>`;
+    else if(safeSz)cta=`<div class="clean-bar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="btn btn-ic btn-mark-safe" data-a="picksafe" ${S.cleaning||safeLoad?"disabled":""}>${svg("shield")}<span>Marcar o que é seguro · ${fmt(safeSz)}</span></button>${szTabs}</div>${S.vlist?"":leg}</div>`;
     else if(!S.vlist)cta=`<div class="clean-bar">${szTabs}${leg}</div>`;
   }
   let mosaicHtml="";
   if(!S.vlist&&bubs.length){
     if(hasSplit){
-      if(st==="all"||st==="heavy"){
+      if((st==="all"||st==="heavy")&&heavyBubs.length){
         mosaicHtml+=`<div class="mgroup"><div class="mgroup-head"><h4>Arquivos pesados</h4><span>${heavyBubs.length} ${heavyBubs.length===1?"item":"itens"} · ${fmt(heavySum)}</span></div><div class="mosaic">${heavyBubs.map((x,i)=>bub(x,i,false)).join("")}</div></div>`;
       }
-      if(st==="all"||st==="light"){
+      if((st==="all"||st==="light")&&lightBubs.length){
         mosaicHtml+=`<div class="mgroup"><div class="mgroup-head"><h4>Arquivos mais leves</h4><span>${lightBubs.length} ${lightBubs.length===1?"item":"itens"} · ${fmt(lightSum)}</span></div><div class="mosaic mosaic-light">${lightBubs.map((x,i)=>bub(x,i,true)).join("")}</div></div>`;
+      }
+      if((st==="all"||st==="folders")&&folderBubs.length){
+        mosaicHtml+=`<div class="mgroup"><div class="mgroup-head"><h4>Suas pastas (somente leitura)</h4><span>${folderBubs.length} ${folderBubs.length===1?"pasta":"pastas"} · ${fmt(folderSum)}</span></div><div class="mosaic mosaic-light">${folderBubs.map((x,i)=>bub(x,i,true)).join("")}</div></div>`;
       }
     }else{
       const allLight=heavyBubs.length===0;
@@ -15062,10 +15696,9 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     return `<div class="bdet card b-${cl}"><div class="bdh"><span class="bdo">${svg(c.icon)}</span><div class="bdm"><div class="be">${sel?"Marcado para limpar":"Ainda não marcado"}${stt?" · ":""}${stt}</div><div class="bdt">${esc(fn(c))}<span class="bsz">${part?fmt(selSize(c.key))+" de "+fmt(sz):fmt(sz)}</span></div><div class="bdd">${esc(FRD[c.key]||c.desc||"")}</div></div></div>${k==="confira"?`<div class="bdw">Cuidado: isto pode afetar algo que você usa. Confira os itens antes.</div>`:""}${c.root?`<div class="bdw">Vai pedir a sua senha.</div>`:""}${c.lixeira?`<div class="bdw">Vai para a lixeira: dá para restaurar depois na aba Lixeira.</div>`:`<div class="bdw">Apaga de vez, sem volta: não dá para restaurar.</div>`}<div class="bda"><button type="button" class="btn${sel?" pri":""} bdb" data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}>${bt}</button><button type="button" class="bdl" data-a="details" data-v="${esc(c.key)}" aria-expanded="${op}">${op?(c.sub?"Fechar a lista de apps ▴":"Fechar os itens ▴"):(c.sub?"Ver os apps ▾":"Ver os itens ▾")}</button></div>${op&&c.sub?`<div class="bdh2">Marque só os apps que quiser limpar:</div>`:""}${rows}</div>`};
   const sheet=fc?`<div class="sheetbg" data-a="closefocus"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(fn(fc[0]))}"><div class="sgrip"></div><button type="button" class="sx" data-a="closefocus" aria-label="Fechar">✕</button>${dtl(fc)}</div>`:"";
   const protN=protectedCount();
-  const protBtn=`<button type="button" class="btn sm btn-ic" data-a="openprot" title="Ver e remover pastas, caches e aplicativos protegidos">${svg("shield")}<span>Protegidos${protN?` (${protN})`:""}</span></button>`;
-  const hfBtn=`<button type="button" class="btn sm btn-ic" data-a="openhomefolders" title="Ver maiores pastas da sua pasta pessoal (incluindo ocultas como .minecraft, .gemini, Jogos)">${svg("folder")}<span>Pastas da Home</span></button>`;
-  const refBtn=`<button type="button" class="btn sm btn-ic" data-a="refreshhome" ${S.cleaning?"disabled":""} title="Recalcular discos, caches e pastas agora">${svg("refresh")}<span>Atualizar</span></button>`;
-  const sw=lst?`<div class="vsw-wrap">${protBtn}${hfBtn}${refBtn}<span class="vsw-lbl">Ver categorias como:</span><div class="vsw" role="tablist" aria-label="Modo de exibição"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:`<div class="vsw-wrap">${protBtn}${hfBtn}${refBtn}</div>`;
+  const protBtn=`<button type="button" class="btn sm btn-ic btn-prot${protN?" has-items":""}" data-a="openprot" title="Ver e remover pastas, caches e aplicativos protegidos">${svg("shield")}<span>Protegidos${protN?` (${protN})`:""}</span></button>`;
+  const refBtn=`<button type="button" class="btn sm btn-ic btn-icon-only" data-a="refreshhome" ${S.cleaning?"disabled":""} title="Recalcular discos, caches e pastas agora" aria-label="Atualizar">${svg("refresh")}</button>`;
+  const sw=lst?`<div class="vsw-wrap">${protBtn}${refBtn}<span class="vsw-sep" aria-hidden="true"></span><div class="vsw" role="tablist" aria-label="Ver categorias como:"><button type="button" role="tab" class="${S.vlist?"":"on"}" aria-selected="${!S.vlist}" data-a="vmode" data-v="b">Mosaico</button><button type="button" role="tab" class="${S.vlist?"on":""}" aria-selected="${!!S.vlist}" data-a="vmode" data-v="l">Lista</button></div></div>`:`<div class="vsw-wrap">${protBtn}${refBtn}</div>`;
   const bubH=(CD.length||bubs.length)?`<div class="bub card"><div class="clean-head"><div class="bh">${head}</div>${sw}</div>${cta}${S.vlist?"":(bubs.length?mosaicHtml:(bLoad?`<div class="bw"><span class="spin"></span></div>`:""))}</div>${S.vlist&&lst?`<div class="lst cats">${lst}</div>`:""}`:"";
   const lstH="";
   const _hqSz=(sysQuickCats("both")||[]).reduce((a,c)=>a+(S.sizes[c.key]||0),0);
@@ -15144,6 +15777,20 @@ function origemPills(r){
   else if(r.kind==="pacman")P.push(["op-pacman","pacman","Instalado pelo pacman (gerenciador de pacotes)"]);
   return P.map(p=>`<span class="opill ${p[0]}" title="${esc(p[2])}">${esc(p[1])}</span>`).join("");
 }
+function gamesTabList(A){
+  const base=(A.games||[]).slice();
+  const seenApp=new Set(base.map(g=>String(g.appid||"")).filter(Boolean));
+  const seenPath=new Set(base.map(g=>g.jogo_path||g.path||"").filter(Boolean));
+  (A.game_runners||[]).forEach(g=>{
+    if(!g.prefixo||g.jogo_status!=="instalado")return;
+    if((g.appid&&seenApp.has(String(g.appid)))||(g.jogo_path&&seenPath.has(g.jogo_path)))return;
+    base.push(g);
+  });
+  return base;
+}
+function gamedepsRunnerList(A){
+  return (A.game_runners||[]).filter(g=>!(g.prefixo&&g.jogo_status==="instalado"));
+}
 function buildRows(applyUsage){
   const A=S.apps;if(!A)return[];let rows=[];
   const pk=p=>{
@@ -15160,10 +15807,11 @@ function buildRows(applyUsage){
     actionLabel:"Desinstalar",
     lock:f.kind==="runtime"?{l:(f.used_by&&f.used_by.length)?("Compartilhado · "+f.used_by.length+" app"+(f.used_by.length>1?"s":"")):"Runtime",t:(f.used_by&&f.used_by.length)?("Runtime compartilhado (contado uma vez em Flatpak) — usado por: "+f.used_by.join(", ")+(f.extension_of&&f.extension_of.length?" · extensão do runtime "+f.extension_of.join(", "):"")):"Runtime/extensão gerenciada pelo Flatpak. A falta de referência direta não prova que está sobrando.",cls:"okb"}:null}};
   const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:m.shortcut?"Instalado manualmente. Atalho: "+m.shortcut:"AppImage sem atalho no menu.",size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:m.protect_why||"",canProtect:true,dataSize:0,icon:m.icon||m.id,kind:"manual",path:m.path||m.shortcut||"",id:m.id,canOpen:true,ukey:"manual:"+m.id,actionLabel:"Desinstalar",lock:m.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
-  const gr=g=>({title:g.name,sub:prettyPath(g.path),desc:g.incomplete?"Download interrompido/parcial deixado pelo launcher ("+g.source+"). Seguro mover para a Lixeira.":"Camada opcional de compatibilidade para jogos ("+g.source+"). Vai para a Lixeira ao remover.",size:g.size,date:g.date||"",badge:g.source||"Proton / Runner",source:g.source||"Proton / Runner",usedBy:g.used_by||[],usedLabel:g.used_label||"",usedCls:g.used_cls||"nada",older:!!g.older,duplicate:!!g.duplicate,incomplete:!!g.incomplete,prefixo:!!g.prefixo,appid:g.appid||"",nomeFonte:g.nome_fonte||"",dicaNome:g.dica_nome||"",jogoPath:g.jogo_path||"",grupoPrefixo:g.grupo_prefixo||"",jogoStatus:g.jogo_status||"",capa:g.capa||"",semNome:!!g.sem_nome,isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:g.protect_why||"",canProtect:true,dataSize:0,icon:g.icon||"",kind:"gamerunner",path:g.path,id:g.id,canOpen:false,ukey:"",actionLabel:"Remover",lock:g.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
+  const gr=g=>({title:g.name,sub:prettyPath(g.path),desc:g.is_game?"Jogo instalado ("+g.source+"). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":g.incomplete?"Download interrompido/parcial deixado pelo launcher ("+g.source+"). Seguro mover para a Lixeira.":"Camada opcional de compatibilidade para jogos ("+g.source+"). Vai para a Lixeira ao remover.",size:g.size,date:g.date||"",badge:g.source||"Proton / Runner",source:g.source||"Proton / Runner",usedBy:g.used_by||[],usedLabel:g.used_label||"",usedCls:g.used_cls||"nada",older:!!g.older,duplicate:!!g.duplicate,incomplete:!!g.incomplete,prefixo:!!g.prefixo,isGame:!!g.is_game,appid:g.appid||"",nomeFonte:g.nome_fonte||"",dicaNome:g.dica_nome||"",jogoPath:g.jogo_path||"",grupoPrefixo:g.grupo_prefixo||"",jogoStatus:g.jogo_status||"",capa:g.capa||"",semNome:!!g.sem_nome,isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:g.protect_why||"",canProtect:true,dataSize:0,icon:g.icon||"",kind:"gamerunner",path:g.path,id:g.id,canOpen:false,ukey:"",actionLabel:"Remover",lock:g.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
   if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp),(A.manual||[]).map(mn));
+  else if(S.tab==="games")rows=gamesTabList(A).map(gr);
   else if(S.tab==="gamedeps"){
-    const rList=(A.game_runners||[]).map(gr);
+    const rList=gamedepsRunnerList(A).map(gr);
     const sList=A.pacman.filter(isGameDepPkg).map(pk).concat(A.flatpak.filter(isGameDepFp).map(fp));
     if(S.gdf==="runners")rows=rList;
     else if(S.gdf==="sys")rows=sList;
@@ -15250,14 +15898,14 @@ function renderApps(keepFocus){syncSide();
   let h=`<div class="crumb">Aplicativos instalados</div>`;
   if(!S.apps){$("#app").innerHTML=h+`<div class="card"><div class="empty"><span class="spin"></span> Lendo os aplicativos instalados...</div></div>`;return}
   const av=false; /* Aplicativos: tela unica no visual simples; Simples/Avancado so na Verificacao profunda */
-  const tabs=[["apps","Aplicativos"],["flatpak","Flatpak"],["gamedeps","Dependências de jogos"],["deps","Dependências"],["all","Pacotes"]];
+  const tabs=[["apps","Aplicativos"],["flatpak","Flatpak"],["games","Jogos"],["gamedeps","Dependências de jogos"],["deps","Dependências"],["all","Pacotes"]];
   const base=buildRows(false),thr=S.usoDias||S.cfg.dias_sem_uso;
   const counts={all:base.length,now:0,old:0,none:0};
   if(S.use.state==="done")base.forEach(r=>{if(!r.ukey)return;const u=usageOf(r);if(u&&u.now)counts.now++;else if(u&&u.ts&&daysSince(u.ts)>=thr)counts.old++;else if(!(u&&u.ts)&&!(u&&u.now))counts.none++});
   S.rows=S.uf!=="all"&&S.use.state==="done"?base.filter(r=>{if(!r.ukey)return false;const u=usageOf(r);if(S.uf==="now")return !!(u&&u.now);if(S.uf==="old")return !!(u&&u.ts&&!u.now&&daysSince(u.ts)>=thr);if(S.uf==="none")return !(u&&u.ts)&&!(u&&u.now);return true}):base;
   const visibleRows=S.rows.slice(0,Math.max(50,S.appsLimit||100));
   const total=S.rows.reduce((a,r)=>a+r.size,0),lockedTotal=S.rows.filter(r=>r.lock).reduce((a,r)=>a+r.size,0),A=S.apps;
-  const nPk=A.pacman.filter(p=>p.app).length,nGd=(A.game_runners||[]).length+A.pacman.filter(isGameDepPkg).length+A.flatpak.filter(isGameDepFp).length,tabN={apps:nPk+A.flatpak.filter(f=>f.kind==="app").length+(A.manual||[]).length,gamedeps:nGd,deps:A.pacman.length-nPk,all:A.pacman.length,flatpak:A.flatpak.length};
+  const nPk=A.pacman.filter(p=>p.app).length,gdRunners=gamedepsRunnerList(A),nGd=gdRunners.length+A.pacman.filter(isGameDepPkg).length+A.flatpak.filter(isGameDepFp).length,tabN={apps:nPk+A.flatpak.filter(f=>f.kind==="app").length+(A.manual||[]).length,games:gamesTabList(A).length,gamedeps:nGd,deps:A.pacman.length-nPk,all:A.pacman.length,flatpak:A.flatpak.length};
   const manualSum=(A.manual||[]).reduce((a,m)=>a+(m.size||0),0);
   const totalAll=A.pacman_total+A.flatpak_total+manualSum;
   const appsSum=(A.apps_total||0)+A.flatpak.filter(f=>f.kind==="app").reduce((a,f)=>a+(f.size||0),0)+manualSum;
@@ -15265,7 +15913,8 @@ function renderApps(keepFocus){syncSide();
   const tabExplain={
     apps:"Aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.",
     flatpak:"Aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.",
-    gamedeps:"Camadas de compatibilidade, bibliotecas gráficas e pacotes que fazem jogos rodarem no Linux (Proton, Wine, Vulkan, DXVK, lib32, MangoHud, Gamescope, etc.).",
+    games:"Jogos instalados (Steam nativos e Proton, atalhos não-Steam e Heroic), com capa, tamanho real e remoção segura.",
+    gamedeps:"Camadas de compatibilidade, bibliotecas gráficas, runners (Proton, Wine, Vulkan, DXVK, lib32) e sobras/prefixos órfãos de jogos.",
     deps:"Bibliotecas e dependências do pacman (incluídas também na aba Pacotes).",
     all:"Todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos)."
   }[S.tab]||"";
@@ -15315,12 +15964,12 @@ function renderApps(keepFocus){syncSide();
     +`</div></div>`+resumoApps;
   if(S.tab==="flatpak"){const vel=S.rows.filter(r=>r.antigo);if(vel.length)h+=`<div class="tip">${vel.length} runtime(s) em versão antiga (${fmt(vel.reduce((a,r)=>a+r.size,0))}). Se nenhum app usa, dá para remover em <button class="link" data-a="view" data-v="home">Visão geral › Runtimes Flatpak sem uso</button>.</div>`}
   if(S.tab==="gamedeps"){
-    const nRun=(A.game_runners||[]).length;
+    const nRun=gdRunners.length;
     const nSys=A.pacman.filter(isGameDepPkg).length+A.flatpak.filter(isGameDepFp).length;
-    const nUnused=(A.game_runners||[]).filter(g=>!g.protected&&!g.prefixo&&(!(g.used_by&&g.used_by.length)||g.incomplete)).length;
+    const nUnused=gdRunners.filter(g=>!g.protected&&!g.prefixo&&(!(g.used_by&&g.used_by.length)||g.incomplete)).length;
     const gdf=S.gdf||"all";
     h+=`<div class="row between mb10" style="gap:10px;flex-wrap:wrap"><div class="segctl" role="group" aria-label="Filtrar dependências de jogos"><button type="button" class="${gdf==="all"?"on":""}" data-a="gdf" data-v="all">Tudo (${num(nRun+nSys)})</button><button type="button" class="${gdf==="runners"?"on":""}" data-a="gdf" data-v="runners">Protons e runners (${num(nRun)})</button><button type="button" class="${gdf==="sys"?"on":""}" data-a="gdf" data-v="sys">Bibliotecas e sistema (${num(nSys)})</button></div><div class="row" style="gap:8px;flex-wrap:wrap">${nUnused?`<button type="button" class="btn sm" data-a="gdfselunused" title="Marcar apenas runners sem nenhum jogo/garrafa usando e downloads incompletos">Selecionar sem uso (${num(nUnused)})</button>`:""}<span class="mut small">Protons e runners removidos vão para a Lixeira.</span></div></div>`;
-    const prefs=(A.game_runners||[]).filter(g=>g.prefixo);
+    const prefs=gdRunners.filter(g=>g.prefixo);
     if(prefs.length){
       const grp=k=>prefs.filter(g=>g.grupo_prefixo===k);
       const soma=L=>L.reduce((a,g)=>a+(g.size||0),0);
@@ -15530,15 +16179,18 @@ function unModal(){
   }
   else if(u.state==="ready"&&r.kind==="gamerunner"&&u.prefixo){
     const jogo=u.jogo||{},extras=jogo.saves_extra||[];
-    const dadosSize=u.dados_size!=null?u.dados_size:(u.size||r.size||0);
+    const temDados=u.tem_dados!==false;
+    const dadosSize=temDados?(u.dados_size!=null?u.dados_size:(u.size||r.size||0)):0;
     const jogoSize=jogo.size||0;
-    const remDados=u.removePrefixData!==false;
+    const remDados=temDados&&u.removePrefixData!==false;
     const remJogo=!!u.removeGame&&!!jogo.pode_remover;
     const total=(remDados?dadosSize:0)+(remJogo?jogoSize:0);
     const sai=[],fica=[];
-    if(remDados){sai.push({name:"Dados do jogo (prefixo/save)",display:"Dados do jogo (prefixo/save)",size:u.size||r.size,motivo:prettyPath(u.path||r.path||r.id)});
-      extras.forEach(x=>sai.push({name:"Save fora do prefixo",display:"Save fora do prefixo",size:x.size,motivo:prettyPath(x.path)}));}
-    else fica.push({name:"Dados do jogo (prefixo/save)",display:"Dados do jogo (prefixo/save)",size:dadosSize,motivo:"Continua guardado"});
+    if(temDados){
+      if(remDados){sai.push({name:"Dados do jogo (prefixo/save)",display:"Dados do jogo (prefixo/save)",size:u.size||r.size,motivo:prettyPath(u.path||r.path||r.id)});
+        extras.forEach(x=>sai.push({name:"Save fora do prefixo",display:"Save fora do prefixo",size:x.size,motivo:prettyPath(x.path)}));}
+      else fica.push({name:"Dados do jogo (prefixo/save)",display:"Dados do jogo (prefixo/save)",size:dadosSize,motivo:"Continua guardado"});
+    }
     if(jogo.status==="instalado"&&jogo.pode_remover){
       if(remJogo)sai.push({name:jogo.nome||r.title,display:(jogo.nome||r.title)+" (jogo instalado)",size:jogoSize,motivo:jogo.acao==="steam"?"Desinstala pela Steam":prettyPath(jogo.path)});
       else fica.push({name:jogo.nome||r.title,display:(jogo.nome||r.title)+" (jogo instalado)",size:jogoSize,motivo:"Continua instalado"});
@@ -15554,9 +16206,9 @@ function unModal(){
       :(jogo.status==="instalado"
         ?`<div class="warnbox mt10"><b>Jogo instalado não entra:</b> ${esc(jogo.motivo||"não deu para confirmar a pasta do jogo")}. Só os dados podem sair por aqui.</div>`
         :`<div class="tip mt10">${jogo.status==="desinstalado"?"O jogo já está desinstalado; restou só o prefixo/save.":"Não deu pra confirmar se o jogo ainda está instalado, então ele não entra na remoção."}</div>`);
-    const dadosCard=unOptCard("unremdados",remDados,"Incluir os dados do jogo (prefixo/save da Steam)",dadosSize,
+    const dadosCard=temDados?unOptCard("unremdados",remDados,"Incluir os dados do jogo (prefixo/save da Steam)",dadosSize,
       `<code>${esc(prettyPath(u.path||r.path||r.id))}</code>`+extras.map(x=>` · <code>${esc(prettyPath(x.path))}</code>`).join(""),
-      "<b>Vai para a Lixeira</b> — dá para restaurar depois se precisar de algum save ou configuração.");
+      "<b>Vai para a Lixeira</b> — dá para restaurar depois se precisar de algum save ou configuração."):"";
     h=`<div class="un-wrap">${unHead(r,esc(u.source||r.badge||"Prefixo")+" · revisar antes de remover")}`
       +`<div class="un-sum"><div><b>${fmt(total)}</b><span>espaço liberado na opção escolhida</span></div><div><b>${num(sai.length)}</b><span>${sai.length===1?"item sai":"itens saem"}</span></div><div><b>${num(fica.length)}</b><span>${fica.length===1?"item fica":"itens ficam"}</span></div></div>`
       +`<div class="un-rec">${svg("shield")}<div><b>Só sai o que estiver marcado abaixo</b> e listado em "Sai junto". O que não marcar continua no PC.</div></div>`
@@ -15628,7 +16280,7 @@ function unModal(){
 async function startUninstall(r){
   S.un={r,state:"loading",choice:"com"};unModal();
   try{const p=await api("/api/uninstall_preview?kind="+r.kind+"&id="+encodeURIComponent(r.id));
-    S.un=p.ok?Object.assign({},p,{r,state:"ready",choice:"com",removeGame:false,removePrefixData:true}):{r,state:"error",error:p.error+(p.pasta?" Pasta: "+p.pasta:""),deps:p.deps,aberto:!!p.aberto,processos:p.processos||[]};
+    S.un=p.ok?Object.assign({},p,{r,state:"ready",choice:"com",removeGame:false,removePrefixData:true},p.is_game?{removeGame:true,removePrefixData:false}:{}):{r,state:"error",error:p.error+(p.pasta?" Pasta: "+p.pasta:""),deps:p.deps,aberto:!!p.aberto,processos:p.processos||[]};
   }catch(e){S.un={r,state:"error",error:String(e)}}
   unModal();
 }
@@ -15809,7 +16461,8 @@ function scanIdle(sc){
   const exclN=(S.cfg&&S.cfg.exclusoes||[]).length;
   const cacheB=sc.cache_bytes||0;
   const clearBtn=(hist||cacheB>0)?`<button type="button" class="btn danger-soft sm btn-ic" data-a="scanclearcache" title="Apagar resultados e caches salvos da Verificação profunda">${svg("trash")}<span>Apagar cache${cacheB>0?" ("+fmt(cacheB)+")":""}</span></button>`:"";
-  let h=`<div class="card"><div class="card-head sm"><div><div class="page-title">Verificação profunda</div><div class="page-sub">Escolha um local para mapear o que mais ocupa espaço. <b>Nada é apagado automaticamente</b> — você revisa tudo antes.</div></div><div class="row" style="gap:8px;flex-wrap:wrap">${hist?`<button class="btn" data-a="scanshow">Ver último resultado ›</button>`:""}${clearBtn}</div></div>`;
+  const rustBadge=sc.rust_engine?`<span class="badge okb" title="Motor auxiliar em Rust (lcs-scan) ativo para acelerar medições paralelas">⚡ Motor Rust</span>`:"";
+  let h=`<div class="card"><div class="card-head sm"><div><div class="page-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Verificação profunda${rustBadge}</div><div class="page-sub">Escolha um local para mapear o que mais ocupa espaço. <b>Nada é apagado automaticamente</b> — você revisa tudo antes.</div></div><div class="row" style="gap:8px;flex-wrap:wrap">${hist?`<button class="btn" data-a="scanshow">Ver último resultado ›</button>`:""}${clearBtn}</div></div>`;
   if(sc.state==="cancelled")h+=`<div class="banner ${sc.partial?"warn":"bad"} mt12" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>${sc.partial?"Verificação cancelada — um resultado parcial foi salvo com o que já foi lido.":"Verificação cancelada."}</span>${sc.partial?`<button type="button" class="btn sm pri" data-a="scanshow">Ver resultado parcial ›</button>`:""}</div>`;
   if(sc.state==="error")h+=`<div class="banner bad mt12">A verificação falhou: ${esc(sc.erro)}</div>`;
   if(S.scanErr)h+=`<div class="banner bad mt12">${esc(S.scanErr)}</div>`;
@@ -16656,7 +17309,7 @@ function renderSettings(){syncSide();
   const trSz=(S.trash&&S.trash.total)||0;
   const qBtn=(mode,label,ic)=>`<button type="button" class="btn btn-ic" data-a="sysquickclean" data-v="${mode}">${svg(ic||"trash")}<span>${label}${szOf(mode)>0?" · "+fmt(szOf(mode)):""}</span></button>`;
   h+=`<h3>Limpeza rápida do PC</h3><div class="card"><div class="top" style="align-items:center;gap:10px;flex-wrap:wrap"><span class="sethead"><span class="setic">${setSymbol("grade")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Limpeza rápida do PC</span><span class="maint-badge" style="margin-left:4px">Sistema Linux</span></span><button type="button" class="btn pri sm btn-ic" data-a="sysquickclean" data-v="both">${svg("shield")}<span>Limpar caches + temporários${szOf("both")>0?" · "+fmt(szOf("both")):""}</span></button></div><div class="desc" style="margin-top:6px">Limpa apenas caches e arquivos temporários recriáveis do seu computador (como <code>/tmp</code>, caches de pacotes, shaders e ferramentas de desenvolvimento). <b>Sempre pede confirmação</b> e nunca apaga documentos pessoais.</div><div class="maint-grid">${qBtn("cache","Caches do PC","package")}${qBtn("temp","Temporários do PC","clock")}${qBtn("games","Caches de jogos","gamepad")}${qBtn("dev","Caches de dev","code")}${qBtn("incompletos","Downloads incompletos","download")}<button type="button" class="btn btn-ic" data-a="view" data-v="trash">${svg("trash")}<span>Lixeira do PC${trSz>0?" · "+fmt(trSz):""}</span></button></div></div>`;
-  h+=`<h3>Dados e caches do aplicativo</h3><div class="card"><div class="top" style="align-items:center;gap:10px;flex-wrap:wrap"><span class="sethead"><span class="setic">${setSymbol("arquivo")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Dados e caches do aplicativo</span><span class="maint-badge app" style="margin-left:4px">Só o Linux Clean Space</span></span><button type="button" class="btn danger-soft sm btn-ic" data-a="appcacheclear" data-v="all">${svg("trash")}<span>Limpar todos os caches do app</span></button></div><div class="desc" style="margin-top:6px">Arquivos internos salvos em <code>~/.local/share/linux-clean-space</code> (total de cache: <b>${ac.total!=null?fmt(ac.total):"…"}</b>). Suas configurações e itens protegidos <b>nunca</b> são apagados aqui.</div><div class="maint-grid"><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="scan">${svg("deepscan")}<span>Cache da Verificação profunda${ac.scan_bytes>0?" · "+fmt(ac.scan_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="hd">${svg("pulse")}<span>Cache da Integridade do disco${ac.hd_bytes>0?" · "+fmt(ac.hd_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="history">${svg("clock")}<span>Histórico de limpezas${ac.history_bytes>0?" · "+fmt(ac.history_bytes):""}</span></button></div></div>`;
+  h+=`<h3>Dados e caches do aplicativo</h3><div class="card"><div class="top" style="align-items:center;gap:10px;flex-wrap:wrap"><span class="sethead"><span class="setic">${setSymbol("arquivo")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Dados e caches do aplicativo</span><span class="maint-badge app" style="margin-left:4px">Só o Linux Clean Space</span></span><button type="button" class="btn danger-soft sm btn-ic" data-a="appcacheclear" data-v="all">${svg("trash")}<span>Limpar todos os caches do app</span></button></div><div class="desc" style="margin-top:6px">Arquivos internos salvos em <code>~/.local/share/linux-clean-space</code> (total de cache: <b>${ac.total!=null?fmt(ac.total):"…"}</b>). Suas configurações e itens protegidos <b>nunca</b> são apagados aqui.</div><div class="maint-grid"><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="scan">${svg("deepscan")}<span>Cache da Verificação profunda${ac.scan_bytes>0?" · "+fmt(ac.scan_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="hd">${svg("pulse")}<span>Cache da Integridade do disco${ac.hd_bytes>0?" · "+fmt(ac.hd_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="covers">${svg("image")}<span>Cache de capas de jogos${ac.covers_bytes>0?" · "+fmt(ac.covers_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="history">${svg("clock")}<span>Histórico de limpezas${ac.history_bytes>0?" · "+fmt(ac.history_bytes):""}</span></button></div></div>`;
   h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic danger">${setSymbol("saida")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar Linux Clean Space</span></span><button class="btn danger btn-ic" data-a="selfuninstall">${svg("trash")}<span>Desinstalar…</span></button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div></div>`;
   h+=`<h3>Sobre</h3><div class="card about">
   <div class="about-hero">
@@ -16715,7 +17368,7 @@ async function loadAppCache(){
   if(S.view==="settings")renderSettings();
 }
 function appCacheClearModal(alvo){
-  const nomes={scan:"Cache da Verificação profunda",hd:"Cache da Integridade do disco",history:"Histórico de limpezas",all:"Todos os caches do Linux Clean Space"};
+  const nomes={scan:"Cache da Verificação profunda",hd:"Cache da Integridade do disco",covers:"Cache de capas de jogos",history:"Histórico de limpezas",all:"Todos os caches do Linux Clean Space"};
   const tit=nomes[alvo]||"Limpar cache do aplicativo";
   modal(`<h4>${tit}?</h4><div class="mut">Isto remove apenas arquivos internos salvos em <code>~/.local/share/linux-clean-space</code>. Suas configurações e itens protegidos permanecem intactos.${S.dry?" Modo simulação: nada será apagado.":""}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmappcacheclear" data-v="${esc(alvo)}">Confirmar</button></div>`);
 }
@@ -16875,6 +17528,7 @@ function qkItems(q){
     {t:"Visão geral",s:"Espaço, discos e limpeza rápida",b:"Tela",go:()=>{S.view="home";render()}},
     {t:"Aplicativos instalados",s:"Pacotes, Flatpaks e manuais",b:"Tela",go:()=>{S.view="apps";S.tab="apps";render();if(!S.apps)loadApps();loadUse()}},
     {t:"Dependências de jogos",s:"Proton-GE, runners, Vulkan, lib32 e prefixos órfãos",b:"Tela",go:()=>{S.view="apps";S.tab="gamedeps";render();if(!S.apps)loadApps();loadUse()}},
+    {t:"Jogos",s:"Jogos instalados na Steam (nativos e Proton) com capas e tamanho real",b:"Tela",go:()=>{S.view="apps";S.tab="games";render();if(!S.apps)loadApps();loadUse()}},
     {t:"Verificação profunda",s:"Arquivos grandes, duplicados e lixo provável",b:"Tela",go:()=>{S.view="scan";render()}},
     {t:"Lixeira",s:"Restaurar ou esvaziar itens do PC",b:"Tela",go:()=>{S.view="trash";render();loadTrash()}},
     {t:"Integridade do disco",s:"SMART, temperatura e teste de superfície",b:"Tela",go:()=>{S.view="hd";render();hdInit()}},
@@ -17390,6 +18044,8 @@ Object.assign(I18N,{"Incluir o jogo instalado": "Include the installed game", "I
 Object.assign(I18N,{"Nada fica: o jogo já estava desinstalado e os dados saem.":"Nothing stays: the game was already uninstalled and the data is removed.","Nada fica: os jogos já estavam desinstalados e os dados saem.":"Nothing stays: the games were already uninstalled and the data is removed.","Nada fica dos dados: os dados saem e o jogo não foi confirmado.":"No data stays: the data is removed and the game was not confirmed.","Nada fica: jogo e dados saem.":"Nothing stays: game and data are removed.","Nada fica: jogos e dados saem.":"Nothing stays: games and data are removed.","Nada fica do que foi selecionado.":"Nothing from the selection stays.","Os jogos já estão desinstalados; restaram só os prefixos/saves.":"The games are already uninstalled; only the prefixes/saves remain.","Nenhum jogo instalado removível na seleção.":"No removable installed game in the selection.","Jogo instalado não entra:":"Installed game is not included:","Só os dados podem sair por aqui.":"Only the data can be removed here.","Remover":"Remove","itens selecionados":"selected items"});
 Object.assign(I18N_ES,{"Incluir o jogo instalado": "Incluir el juego instalado", "Incluir os jogos instalados": "Incluir los juegos instalados", "Incluir os dados do jogo (prefixo/save da Steam)": "Incluir los datos del juego (prefijo/partida de Steam)", "Incluir os dados dos jogos (prefixos/saves)": "Incluir los datos de los juegos (prefijos/partidas)", "Dados do jogo (prefixo/save)": "Datos del juego (prefijo/partida)", "Save fora do prefixo": "Partida fuera del prefijo", "Sai junto": "Sale junto", "Fica no sistema": "Queda en el sistema", "Continua instalado": "Sigue instalado", "Continua guardado": "Sigue guardado", "Nada marcado para sair.": "Nada marcado para salir.", "espaço liberado na opção escolhida": "espacio liberado con la opción elegida", "item sai": "elemento sale", "itens saem": "elementos salen", "item fica": "elemento queda", "itens ficam": "elementos quedan", "revisar antes de remover": "revisar antes de eliminar", "Só sai o que estiver marcado abaixo": "Solo sale lo que esté marcado abajo", "Desinstala pela Steam": "Se desinstala por Steam", "jogo instalado": "juego instalado", "jogo instalado só sai se marcar no próximo passo": "el juego instalado solo sale si lo marcas en el siguiente paso", "O jogo já está desinstalado; restou só o prefixo/save.": "El juego ya está desinstalado; solo queda el prefijo/partida."});
 Object.assign(I18N_ES,{"Nada fica: o jogo já estava desinstalado e os dados saem.":"No queda nada: el juego ya estaba desinstalado y los datos salen.","Nada fica: os jogos já estavam desinstalados e os dados saem.":"No queda nada: los juegos ya estaban desinstalados y los datos salen.","Nada fica dos dados: os dados saem e o jogo não foi confirmado.":"No quedan datos: los datos salen y el juego no fue confirmado.","Nada fica: jogo e dados saem.":"No queda nada: salen el juego y los datos.","Nada fica: jogos e dados saem.":"No queda nada: salen los juegos y los datos.","Nada fica do que foi selecionado.":"No queda nada de lo seleccionado.","Os jogos já estão desinstalados; restaram só os prefixos/saves.":"Los juegos ya están desinstalados; solo quedan los prefijos/partidas.","Nenhum jogo instalado removível na seleção.":"Ningún juego instalado eliminable en la selección.","Jogo instalado não entra:":"El juego instalado no entra:","Só os dados podem sair por aqui.":"Solo los datos pueden salir por aquí.","Remover":"Eliminar","itens selecionados":"elementos seleccionados"});
+Object.assign(I18N,{"Jogo instalado (Steam Proton). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Installed game (Steam Proton). Uninstalls through Steam; if there is a prefix/save, you choose in the confirmation.","Jogo instalado (Steam Nativo). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Installed game (Steam Native). Uninstalls through Steam; if there is a prefix/save, you choose in the confirmation."});
+Object.assign(I18N_ES,{"Jogo instalado (Steam Proton). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Juego instalado (Steam Proton). Se desinstala por Steam; si hay prefijo/partida, eliges en la confirmación.","Jogo instalado (Steam Nativo). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Juego instalado (Steam Nativo). Se desinstala por Steam; si hay prefijo/partida, eliges en la confirmación."});
 async function loadDeps(){try{S.deps=await api("/api/deps/status")}catch(e){S.deps=null}return S.deps}
 /* Símbolos autorais desta tela: traço 1.7, cantos vivos, um gesto por peça. */
 const DEPS_SYMBOLS={
@@ -17609,8 +18265,23 @@ async function openHomeFoldersModal(){
   let r;try{r=await api("/api/home-folders")}catch(e){r={items:[],error:String(e)}}
   if(r.error){modal(`<h4>Pastas grandes da sua Home</h4><div class="err">${esc(r.error)}</div><div class="btns mt12"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);return}
   const its=r.items||[];
+  const eng=r.engine==="rust"?`<span class="badge okb" style="margin-left:6px">⚡ Rust</span>`:"";
   const rows=its.length?its.map(x=>`<div class="hf-row"><div class="hf-l"><div class="hf-n"><span>${esc(x.name)}</span>${x.hidden?`<span class="badge">Oculta</span>`:""}${x.pinned?`<span class="badge okb">Fixada</span>`:""}</div><div class="hf-p" title="${esc(x.path)}">${esc(x.path)}</div></div><div class="hf-r"><b class="small">${fmt(x.size)}</b><button type="button" class="btn sm" data-a="hfpin" data-v="${esc(x.path)}">${x.pinned?"Desafixar":"Fixar"}</button><button type="button" class="btn sm pri" data-a="hfopen" data-v="${esc(x.path)}">Abrir ›</button></div></div>`).join(""):`<div class="mut small">Nenhuma pasta encontrada.</div>`;
-  modal(`<h4>Pastas grandes da sua Home</h4><div class="mut small mb10">Inclui pastas ocultas e personalizadas fora das pastas padrão do sistema. Somente visualização — nada é apagado aqui.</div><div style="max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card2)">${rows}</div><div class="btns mt14"><button type="button" class="btn" data-a="view" data-v="scan" onclick="modal('')">Abrir Verificação profunda</button><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
+  modal(`<h4 style="display:flex;align-items:center;gap:6px">Pastas grandes da sua Home${eng}</h4><div class="mut small mb10">Inclui pastas ocultas e personalizadas fora das pastas padrão do sistema. Somente visualização — nada é apagado aqui.</div><div style="max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card2)">${rows}</div><div class="btns mt14"><button type="button" class="btn btn-ic" data-a="openprojects">${svg("code")}<span>Ver Projetos (Antigravity & Dev)</span></button><button type="button" class="btn" data-a="view" data-v="scan" onclick="modal('')">Abrir Verificação profunda</button><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
+}
+async function openProjectsModal(){
+  modal(`<h4>Projetos (Antigravity & Dev)</h4><div class="mut"><span class="spin"></span> Analisando seus projetos, caches de build e status Git…</div>`);
+  let r;try{r=await api("/api/projects")}catch(e){r={items:[],error:String(e)}}
+  if(r.error){modal(`<h4>Projetos (Antigravity & Dev)</h4><div class="err">${esc(r.error)}</div><div class="btns mt12"><button class="btn pri" data-a="closemodal">Fechar</button></div>`);return}
+  S._projList=r.items||[];
+  const its=S._projList;
+  const eng=r.engine==="rust"?`<span class="badge okb" style="margin-left:6px">⚡ Rust</span>`:"";
+  const rows=its.length?its.map((x,idx)=>{
+    const gitWarn=(x.git_dirty||x.git_unpushed)?`<span class="badge warnb" title="${x.git_dirty?"Há alterações não commitadas":""}${x.git_dirty&&x.git_unpushed?" · ":""}${x.git_unpushed?"Há commits não enviados":""}">${x.git_dirty?"Git não salvo":"Commits pendentes"}</span>`:"";
+    const bBtn=x.build_size>0?`<button type="button" class="btn sm" data-a="projcleanbuild" data-v="${idx}" title="Move apenas node_modules, target, .venv, build, dist para a Lixeira (mantém o código)">Limpar build (${fmt(x.build_size)})</button>`:"";
+    return `<div class="hf-row"><div class="hf-l"><div class="hf-n"><span>${esc(x.name)}</span><span class="badge">${esc(x.source)}</span>${gitWarn}</div><div class="hf-p" title="${esc(x.path)}">${esc(x.path)}</div></div><div class="hf-r"><b class="small">${fmt(x.size)}</b>${bBtn}<button type="button" class="btn sm" data-a="hfopen" data-v="${esc(x.path)}">Abrir ›</button><button type="button" class="btn sm danger-soft" data-a="projtrash" data-v="${idx}" title="Mover projeto inteiro para a Lixeira restaurável">Lixeira</button></div></div>`;
+  }).join(""):`<div class="mut small" style="padding:14px">Nenhum projeto encontrado em <code>~/.gemini/antigravity/scratch</code>, <code>~/Projetos</code> ou <code>~/dev</code>.</div>`;
+  modal(`<h4 style="display:flex;align-items:center;gap:6px">Projetos (Antigravity & Dev)${eng}</h4><div class="mut small mb10">Total: <b>${fmt(r.total||0)}</b> em ${num(its.length)} projeto(s). Limpar build mantém seu código; mover para a Lixeira pode ser restaurado na aba Lixeira.</div><div style="max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card2)">${rows}</div><div class="row mt12" style="gap:8px;flex-wrap:wrap"><input class="inp" id="projaddpath" type="text" placeholder="Adicionar pasta de projetos (ex: ~/MeusCodigos)" style="flex:1;min-width:200px"><button type="button" class="btn sm" data-a="projaddroot">Adicionar pasta</button></div><div class="btns mt14"><button type="button" class="btn btn-ic" data-a="openhomefolders">${svg("folder")}<span>Pastas da Home</span></button><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
 }
 
 const waitMs=ms=>new Promise(r=>setTimeout(r,ms));
@@ -17734,6 +18405,12 @@ document.addEventListener("click",async ev=>{
   if(el.tagName==="BUTTON"&&el.disabled)return;
   if(a==="view"){S.focus=null;S.view=v;if(v==="apps")S.filtersOpen=false;render();if(v==="home"){loadHist();loadTrash()}if(v==="apps"){if(!S.apps)loadApps();loadUse()}if(v==="scan")scanPoll();if(v==="hd")hdInit();if(v==="trash")loadTrash();if(v==="history")loadHist();if(v==="settings")loadAppCache();if(v==="phone")phoneInit()}
   else if(a==="openhomefolders"){openHomeFoldersModal()}
+  else if(a==="openprojects"){openProjectsModal()}
+  else if(a==="projaddroot"){const inp=document.getElementById("projaddpath");const p=(inp&&inp.value||"").trim();if(!p)return;const r=await post("/api/projects/add-root",{path:p});if(r&&r.ok){S.cfg.pastas_projetos=r.pastas_projetos||[];openProjectsModal()}else alert((r&&r.error)||"Não foi possível adicionar a pasta")}
+  else if(a==="projcleanbuild"){const p=(S._projList||[])[+v];if(!p)return;const dirs=(p.build_dirs||[]).map(d=>`<li><span>${esc(d.name)}</span><em>${fmt(d.size)}</em></li>`).join("");modal(`<h4>Limpar caches de build de ${esc(p.name)}?</h4><div class="mut">Apenas pastas de build/dependências recriáveis serão movidas para a Lixeira. <b>Seu código-fonte fica intacto.</b></div><ul class="un-list mt10">${dirs}</ul><div class="btns mt14"><button class="btn" data-a="openprojects">Voltar</button><button class="btn pri" data-a="confirmprojcleanbuild" data-v="${+v}">Mover build para Lixeira</button></div>`)}
+  else if(a==="confirmprojcleanbuild"){const p=(S._projList||[])[+v];if(!p)return;modal(`<h4>Limpando build…</h4><div class="mut"><span class="spin"></span> Movendo caches de build para a Lixeira.</div>`);const r=await post("/api/projects/clean-build",{path:p.path});await loadTrash();await refreshDisks();modal(r.ok?`<h4 class="ok">✓ ${r.dry?"Simulação concluída":"Build movido para a Lixeira"}</h4><div class="mut">${r.dry?"Seriam liberados ":"Espaço movido para a Lixeira: "}<b>${fmt(r.freed||0)}</b> (${num(r.removed||0)} pasta(s)).</div><div class="btns mt14"><button class="btn pri" data-a="openprojects">Voltar aos projetos</button></div>`:`<h4 class="err">Erro ao limpar build</h4><div class="mut">${esc(r.error||"erro")}</div><div class="btns mt14"><button class="btn pri" data-a="openprojects">Voltar</button></div>`)}
+  else if(a==="projtrash"){const p=(S._projList||[])[+v];if(!p)return;const gw=(p.git_dirty||p.git_unpushed)?`<div class="banner warn mt10">⚠ Atenção: este repositório Git possui ${p.git_dirty?"<b>alterações não commitadas</b>":""}${p.git_dirty&&p.git_unpushed?" e ":""}${p.git_unpushed?"<b>commits não enviados</b>":""}.</div>`:"";modal(`<h4>Mover projeto ${esc(p.name)} para a Lixeira?</h4><div class="mut">A pasta <code>${esc(p.path)}</code> (${fmt(p.size)}) será movida para a Lixeira restaurável.${S.dry?" Modo simulação: nada será movido.":""}</div>${gw}<div class="btns mt14"><button class="btn" data-a="openprojects">Voltar</button><button class="btn danger" data-a="confirmprojtrash" data-v="${+v}">Mover para a Lixeira</button></div>`)}
+  else if(a==="confirmprojtrash"){const p=(S._projList||[])[+v];if(!p)return;modal(`<h4>Movendo projeto para a Lixeira…</h4><div class="mut"><span class="spin"></span> Aguarde.</div>`);const r=await post("/api/projects/trash",{path:p.path});await loadTrash();await refreshDisks();modal(r.ok?`<h4 class="ok">✓ ${r.dry?"Simulação concluída":"Projeto movido para a Lixeira"}</h4><div class="mut">${esc(p.name)} (${fmt(r.freed||0)}) ${r.dry?"seria movido":"foi movido"} para a Lixeira. Você pode restaurar na aba Lixeira.</div><div class="btns mt14"><button class="btn pri" data-a="openprojects">Voltar aos projetos</button></div>`:`<h4 class="err">Não foi possível mover</h4><div class="mut">${esc(r.error||"erro")}</div><div class="btns mt14"><button class="btn pri" data-a="openprojects">Voltar</button></div>`)}
   else if(a==="hfopen"){post("/api/home-folders/open",{path:v})}
   else if(a==="hfpin"){const r=await post("/api/home-folders/pin",{path:v});if(r&&r.ok){S.cfg.pastas_fixadas=r.pastas_fixadas||[];openHomeFoldersModal()}}
   else if(a==="scanclearcache"){appCacheClearModal("scan")}
