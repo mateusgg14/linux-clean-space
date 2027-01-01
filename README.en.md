@@ -34,7 +34,7 @@
 
 ## What it is
 
-> **Compatibility notice:** all versions released so far (`1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, and `1.5.0`) have been **tested only on CachyOS (Arch Linux)**. Support and packages for **Debian, Ubuntu, Fedora**, and other distributions have **not yet been tested on real hardware** and are planned for validation in upcoming updates.
+> **Compatibility notice:** all versions released so far (`1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, `1.5.0`, and `1.6.0`) have been **tested only on CachyOS (Arch Linux)**. Support and packages for **Debian, Ubuntu, Fedora**, and other distributions have **not yet been tested on real hardware** and are planned for validation in upcoming updates.
 
 **Linux Clean Space** brings together, in one native window, the tools you need to understand and look after your computer's storage:
 
@@ -228,12 +228,12 @@ The full manual is at [docs/usage/manual.md](docs/usage/manual.md).
 |---|---|
 | CachyOS (Arch), source code + native window | **Tested** (293 automated tests) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Tested** (native window, Wayland icon, system tray, and live SMART) |
-| Arch package (`1.5.0` and earlier) | **Tested on CachyOS** (built and installed with `makepkg` / `pacman`) |
+| Arch package (`1.6.0` and earlier) | **Tested on CachyOS** (built and installed with `makepkg` / `pacman`) |
 | `.deb` package (Debian / Ubuntu) | Built and inspected in CI (Ubuntu 24.04); **not tested** on a live machine (planned for upcoming updates) |
 | Real Ubuntu / Debian | **Not tested** — validation planned for upcoming updates |
 | Fedora | **Experimental / not tested** — planned for upcoming updates |
 
-**Testing history by version:** `1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, and `1.5.0` were tested only on **CachyOS (Arch)**; Debian, Ubuntu, and other distros have not been tested on real systems yet.
+**Testing history by version:** `1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, `1.5.0`, and `1.6.0` were tested only on **CachyOS (Arch)**; Debian, Ubuntu, and other distros have not been tested on real systems yet.
 
 > **Tested on Ubuntu, Debian, Fedora, or another distro?** [Submit a compatibility report](https://github.com/mateusgg14/linux-clean-space/issues/new?template=distro_compatibility.md) to help validate support!
 

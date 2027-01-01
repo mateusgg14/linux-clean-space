@@ -34,7 +34,7 @@
 
 ## O que é
 
-> **Aviso de compatibilidade:** todas as versões lançadas até aqui (`1.3.0`, `1.4.0`, `1.4.1`, `1.4.2` e `1.5.0`) foram **testadas apenas no CachyOS (Arch Linux)**. O suporte e os pacotes para **Debian, Ubuntu, Fedora** e outras distribuições ainda **não foram testados em máquina real** e estão previstos para validação nas próximas atualizações.
+> **Aviso de compatibilidade:** todas as versões lançadas até aqui (`1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, `1.5.0` e `1.6.0`) foram **testadas apenas no CachyOS (Arch Linux)**. O suporte e os pacotes para **Debian, Ubuntu, Fedora** e outras distribuições ainda **não foram testados em máquina real** e estão previstos para validação nas próximas atualizações.
 
 O **Linux Clean Space** reúne, em uma janela nativa, as ferramentas que você precisa para entender e cuidar do armazenamento do seu computador:
 
@@ -228,12 +228,12 @@ O manual completo está em [docs/usage/manual.md](docs/usage/manual.md).
 |---|---|
 | CachyOS (Arch), código-fonte + janela nativa | **Testado** (293 testes automatizados) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Testado** (janela nativa, ícone Wayland, bandeja e SMART ao vivo) |
-| Pacote Arch (`1.5.0` e anteriores) | **Testado no CachyOS** (gerado e instalado com `makepkg` / `pacman`) |
+| Pacote Arch (`1.6.0` e anteriores) | **Testado no CachyOS** (gerado e instalado com `makepkg` / `pacman`) |
 | Pacote `.deb` (Debian / Ubuntu) | Gerado e inspecionado no CI (Ubuntu 24.04); **não testado** em máquina real (previsto para próximas atualizações) |
 | Ubuntu / Debian reais | **Não testado** — validação prevista para as próximas atualizações |
 | Fedora | **Experimental / não testado** — previsto para as próximas atualizações |
 
-**Histórico de testes por versão:** `1.3.0`, `1.4.0`, `1.4.1`, `1.4.2` e `1.5.0` foram testadas apenas no **CachyOS (Arch)**; Debian, Ubuntu e outras distros ainda não foram testadas em uso real.
+**Histórico de testes por versão:** `1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, `1.5.0` e `1.6.0` foram testadas apenas no **CachyOS (Arch)**; Debian, Ubuntu e outras distros ainda não foram testadas em uso real.
 
 > **Testou no Ubuntu, Debian, Fedora ou outra distro?** [Abra um relato de compatibilidade](https://github.com/mateusgg14/linux-clean-space/issues/new?template=distro_compatibility.md) para ajudar a validar o suporte!
 
