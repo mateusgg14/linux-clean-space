@@ -202,6 +202,8 @@ class TestV160RustAndProjects(unittest.TestCase):
         self.assertIn("/api/projects/trash", html)
         self.assertIn("/api/projects/add-root", html)
         self.assertIn('["games","Jogos"]', html)
+        self.assertIn("gamesTabList", html)
+        self.assertIn("gamedepsRunnerList", html)
         self.assertIn("Cache de capas de jogos", html)
         self.assertIn("Steam Nativo", html)
 

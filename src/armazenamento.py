@@ -15738,6 +15738,20 @@ function origemPills(r){
   else if(r.kind==="pacman")P.push(["op-pacman","pacman","Instalado pelo pacman (gerenciador de pacotes)"]);
   return P.map(p=>`<span class="opill ${p[0]}" title="${esc(p[2])}">${esc(p[1])}</span>`).join("");
 }
+function gamesTabList(A){
+  const base=(A.games||[]).slice();
+  const seenApp=new Set(base.map(g=>String(g.appid||"")).filter(Boolean));
+  const seenPath=new Set(base.map(g=>g.jogo_path||g.path||"").filter(Boolean));
+  (A.game_runners||[]).forEach(g=>{
+    if(!g.prefixo||g.jogo_status!=="instalado")return;
+    if((g.appid&&seenApp.has(String(g.appid)))||(g.jogo_path&&seenPath.has(g.jogo_path)))return;
+    base.push(g);
+  });
+  return base;
+}
+function gamedepsRunnerList(A){
+  return (A.game_runners||[]).filter(g=>!(g.prefixo&&g.jogo_status==="instalado"));
+}
 function buildRows(applyUsage){
   const A=S.apps;if(!A)return[];let rows=[];
   const pk=p=>{
@@ -15756,9 +15770,9 @@ function buildRows(applyUsage){
   const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:m.shortcut?"Instalado manualmente. Atalho: "+m.shortcut:"AppImage sem atalho no menu.",size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:m.protect_why||"",canProtect:true,dataSize:0,icon:m.icon||m.id,kind:"manual",path:m.path||m.shortcut||"",id:m.id,canOpen:true,ukey:"manual:"+m.id,actionLabel:"Desinstalar",lock:m.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
   const gr=g=>({title:g.name,sub:prettyPath(g.path),desc:g.is_game?"Jogo instalado ("+g.source+"). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":g.incomplete?"Download interrompido/parcial deixado pelo launcher ("+g.source+"). Seguro mover para a Lixeira.":"Camada opcional de compatibilidade para jogos ("+g.source+"). Vai para a Lixeira ao remover.",size:g.size,date:g.date||"",badge:g.source||"Proton / Runner",source:g.source||"Proton / Runner",usedBy:g.used_by||[],usedLabel:g.used_label||"",usedCls:g.used_cls||"nada",older:!!g.older,duplicate:!!g.duplicate,incomplete:!!g.incomplete,prefixo:!!g.prefixo,isGame:!!g.is_game,appid:g.appid||"",nomeFonte:g.nome_fonte||"",dicaNome:g.dica_nome||"",jogoPath:g.jogo_path||"",grupoPrefixo:g.grupo_prefixo||"",jogoStatus:g.jogo_status||"",capa:g.capa||"",semNome:!!g.sem_nome,isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:g.protect_why||"",canProtect:true,dataSize:0,icon:g.icon||"",kind:"gamerunner",path:g.path,id:g.id,canOpen:false,ukey:"",actionLabel:"Remover",lock:g.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
   if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp),(A.manual||[]).map(mn));
-  else if(S.tab==="games")rows=(A.games||[]).map(gr);
+  else if(S.tab==="games")rows=gamesTabList(A).map(gr);
   else if(S.tab==="gamedeps"){
-    const rList=(A.game_runners||[]).map(gr);
+    const rList=gamedepsRunnerList(A).map(gr);
     const sList=A.pacman.filter(isGameDepPkg).map(pk).concat(A.flatpak.filter(isGameDepFp).map(fp));
     if(S.gdf==="runners")rows=rList;
     else if(S.gdf==="sys")rows=sList;
@@ -15852,7 +15866,7 @@ function renderApps(keepFocus){syncSide();
   S.rows=S.uf!=="all"&&S.use.state==="done"?base.filter(r=>{if(!r.ukey)return false;const u=usageOf(r);if(S.uf==="now")return !!(u&&u.now);if(S.uf==="old")return !!(u&&u.ts&&!u.now&&daysSince(u.ts)>=thr);if(S.uf==="none")return !(u&&u.ts)&&!(u&&u.now);return true}):base;
   const visibleRows=S.rows.slice(0,Math.max(50,S.appsLimit||100));
   const total=S.rows.reduce((a,r)=>a+r.size,0),lockedTotal=S.rows.filter(r=>r.lock).reduce((a,r)=>a+r.size,0),A=S.apps;
-  const nPk=A.pacman.filter(p=>p.app).length,nGd=(A.game_runners||[]).length+A.pacman.filter(isGameDepPkg).length+A.flatpak.filter(isGameDepFp).length,tabN={apps:nPk+A.flatpak.filter(f=>f.kind==="app").length+(A.manual||[]).length,games:(A.games||[]).length,gamedeps:nGd,deps:A.pacman.length-nPk,all:A.pacman.length,flatpak:A.flatpak.length};
+  const nPk=A.pacman.filter(p=>p.app).length,gdRunners=gamedepsRunnerList(A),nGd=gdRunners.length+A.pacman.filter(isGameDepPkg).length+A.flatpak.filter(isGameDepFp).length,tabN={apps:nPk+A.flatpak.filter(f=>f.kind==="app").length+(A.manual||[]).length,games:gamesTabList(A).length,gamedeps:nGd,deps:A.pacman.length-nPk,all:A.pacman.length,flatpak:A.flatpak.length};
   const manualSum=(A.manual||[]).reduce((a,m)=>a+(m.size||0),0);
   const totalAll=A.pacman_total+A.flatpak_total+manualSum;
   const appsSum=(A.apps_total||0)+A.flatpak.filter(f=>f.kind==="app").reduce((a,f)=>a+(f.size||0),0)+manualSum;
@@ -15860,7 +15874,8 @@ function renderApps(keepFocus){syncSide();
   const tabExplain={
     apps:"Aplicativos principais (pacman + Flatpak + instalados manualmente). Os totais das abas são recortes do mesmo conjunto e não se somam.",
     flatpak:"Aplicativos e runtimes Flatpak. Runtimes compartilhados são listados uma vez.",
-    gamedeps:"Camadas de compatibilidade, bibliotecas gráficas e pacotes que fazem jogos rodarem no Linux (Proton, Wine, Vulkan, DXVK, lib32, MangoHud, Gamescope, etc.).",
+    games:"Jogos instalados (Steam nativos e Proton, atalhos não-Steam e Heroic), com capa, tamanho real e remoção segura.",
+    gamedeps:"Camadas de compatibilidade, bibliotecas gráficas, runners (Proton, Wine, Vulkan, DXVK, lib32) e sobras/prefixos órfãos de jogos.",
     deps:"Bibliotecas e dependências do pacman (incluídas também na aba Pacotes).",
     all:"Todos os pacotes do pacman (aplicativos + dependências; não soma com a aba Aplicativos)."
   }[S.tab]||"";
@@ -15910,12 +15925,12 @@ function renderApps(keepFocus){syncSide();
     +`</div></div>`+resumoApps;
   if(S.tab==="flatpak"){const vel=S.rows.filter(r=>r.antigo);if(vel.length)h+=`<div class="tip">${vel.length} runtime(s) em versão antiga (${fmt(vel.reduce((a,r)=>a+r.size,0))}). Se nenhum app usa, dá para remover em <button class="link" data-a="view" data-v="home">Visão geral › Runtimes Flatpak sem uso</button>.</div>`}
   if(S.tab==="gamedeps"){
-    const nRun=(A.game_runners||[]).length;
+    const nRun=gdRunners.length;
     const nSys=A.pacman.filter(isGameDepPkg).length+A.flatpak.filter(isGameDepFp).length;
-    const nUnused=(A.game_runners||[]).filter(g=>!g.protected&&!g.prefixo&&(!(g.used_by&&g.used_by.length)||g.incomplete)).length;
+    const nUnused=gdRunners.filter(g=>!g.protected&&!g.prefixo&&(!(g.used_by&&g.used_by.length)||g.incomplete)).length;
     const gdf=S.gdf||"all";
     h+=`<div class="row between mb10" style="gap:10px;flex-wrap:wrap"><div class="segctl" role="group" aria-label="Filtrar dependências de jogos"><button type="button" class="${gdf==="all"?"on":""}" data-a="gdf" data-v="all">Tudo (${num(nRun+nSys)})</button><button type="button" class="${gdf==="runners"?"on":""}" data-a="gdf" data-v="runners">Protons e runners (${num(nRun)})</button><button type="button" class="${gdf==="sys"?"on":""}" data-a="gdf" data-v="sys">Bibliotecas e sistema (${num(nSys)})</button></div><div class="row" style="gap:8px;flex-wrap:wrap">${nUnused?`<button type="button" class="btn sm" data-a="gdfselunused" title="Marcar apenas runners sem nenhum jogo/garrafa usando e downloads incompletos">Selecionar sem uso (${num(nUnused)})</button>`:""}<span class="mut small">Protons e runners removidos vão para a Lixeira.</span></div></div>`;
-    const prefs=(A.game_runners||[]).filter(g=>g.prefixo);
+    const prefs=gdRunners.filter(g=>g.prefixo);
     if(prefs.length){
       const grp=k=>prefs.filter(g=>g.grupo_prefixo===k);
       const soma=L=>L.reduce((a,g)=>a+(g.size||0),0);
