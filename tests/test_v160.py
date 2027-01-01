@@ -206,6 +206,22 @@ class TestV160RustAndProjects(unittest.TestCase):
                 A._sync_kde_trashrc(vazia=True)
                 self.assertIn("Empty=true", rc.read_text(encoding="utf-8"))
 
+    def test_restart_env_strips_old_appimage_vars_and_dry_run_safe(self):
+        with mock.patch.dict("os.environ", {
+            "APPDIR": "/tmp/.mount_LinuxCleanOld",
+            "APPIMAGE": "/home/user/AppImages/Linux-Clean-Space.AppImage",
+            "PYTHONPATH": "/tmp/.mount_LinuxCleanOld/usr/share/linux-clean-space/vendor:/custom/lib",
+        }, clear=False):
+            env = A._env_reinicio()
+            self.assertNotIn("APPDIR", env)
+            self.assertNotIn("APPIMAGE", env)
+            self.assertEqual(env.get("PYTHONPATH"), "/custom/lib")
+        with mock.patch.object(A, "DRY", True):
+            r = A.reiniciar_aplicativo()
+            self.assertTrue(r["ok"])
+            self.assertTrue(r["dry"])
+            self.assertFalse(r["restarting"])
+
     def test_frontend_v160_markers(self):
         html = A.HTML
         self.assertIn("openProjectsModal", html)
@@ -214,6 +230,8 @@ class TestV160RustAndProjects(unittest.TestCase):
         self.assertIn("/api/projects/clean-build", html)
         self.assertIn("/api/projects/trash", html)
         self.assertIn("/api/projects/add-root", html)
+        self.assertIn("/api/update/restart", html)
+        self.assertIn("Reiniciar agora", html)
         self.assertIn('["games","Jogos"]', html)
         self.assertIn("gamesTabList", html)
         self.assertIn("gamedepsRunnerList", html)

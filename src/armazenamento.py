@@ -5665,7 +5665,7 @@ def caminho_icone(nome):
 # configurações (tema etc.) e créditos
 # ======================================================================
 AUTOR = "Mateus Bastos Santos e Rian Santos Terra Carlete"
-VERSAO = "1.6.0"
+VERSAO = "1.6.1"
 DATA_DIR = HOME / ".local/share/linux-clean-space"
 ICON_DEST = HOME / ".local/share/icons/hicolor/scalable/apps/linux-clean-space.svg"
 
@@ -10582,9 +10582,9 @@ def aplicar_atualizacao():
     if DRY:
         return {"ok": True, "dry": True, "restart_required": True, "version": info["ultima"]}
     if appimage_path and asset_url.startswith(f"{REPO_URL}/releases/") and os.access(os.path.dirname(appimage_path) or ".", os.W_OK):
-        pasta = os.path.dirname(appimage_path) or "."
-        nome_novo = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.basename(asset_name or "")).strip(".-")
-        destino = os.path.join(pasta, nome_novo) if (nome_novo and nome_novo.endswith(".AppImage")) else appimage_path
+        # Substitui o próprio AppImage no lugar (os.replace atômico) para nunca quebrar
+        # atalhos do Gear Lever, AppImageLauncher, painel/dock, Área de Trabalho ou autostart.
+        destino = appimage_path
         tmp = destino + ".new"
         try:
             import urllib.request
@@ -10604,13 +10604,6 @@ def aplicar_atualizacao():
                 sha_ok = True
             os.chmod(tmp, 0o755)
             os.replace(tmp, destino)
-            if destino != appimage_path:
-                _atualizar_desktop_appimage(appimage_path, destino)
-                try:
-                    if os.path.exists(appimage_path):
-                        os.unlink(appimage_path)
-                except OSError:
-                    pass
             return {"ok": True, "restart_required": True, "version": info["ultima"],
                     "sha256_verified": sha_ok, "path": destino}
         except Exception as e:  # noqa: BLE001
@@ -10624,6 +10617,64 @@ def aplicar_atualizacao():
         return _aplicar_atualizacao_pacman(info)
     abrir_github(info.get("url") or f"{REPO_URL}/releases")
     return {"ok": True, "manual": True, "restart_required": False, "url": info.get("url"), "version": info["ultima"]}
+
+
+def _comando_reinicio():
+    """Retorna o comando para relançar o aplicativo após atualização."""
+    appimage = os.environ.get("APPIMAGE") or ""
+    if appimage and os.path.isfile(appimage):
+        return [appimage]
+    if _is_pacman_install() and tem("linux-clean-space"):
+        return ["linux-clean-space"]
+    main_py = Path(__file__).resolve().parent / "main.py"
+    if main_py.is_file():
+        return [sys.executable, str(main_py)]
+    return [sys.executable, *sys.argv]
+
+
+def _env_reinicio():
+    """Limpa variáveis da montagem AppImage antiga para o novo processo abrir limpo."""
+    env = dict(os.environ)
+    old_appdir = env.get("APPDIR") or ""
+    for k in ("APPDIR", "APPIMAGE", "ARGV0", "OWD"):
+        env.pop(k, None)
+    if old_appdir and env.get("PYTHONPATH"):
+        partes = [p for p in env["PYTHONPATH"].split(os.pathsep) if p and not p.startswith(old_appdir)]
+        if partes:
+            env["PYTHONPATH"] = os.pathsep.join(partes)
+        else:
+            env.pop("PYTHONPATH", None)
+    return env
+
+
+def reiniciar_aplicativo():
+    """Libera a trava de instância, inicia o executável atualizado e encerra o processo atual."""
+    if DRY:
+        return {"ok": True, "dry": True, "restarting": False}
+    cmd = _comando_reinicio()
+    env = _env_reinicio()
+    def _go():
+        time.sleep(0.45)
+        try:
+            _liberar_instancia()
+        except Exception:
+            pass
+        try:
+            subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+                close_fds=True,
+                env=env,
+            )
+        except OSError:
+            pass
+        time.sleep(0.25)
+        os._exit(0)
+    threading.Thread(target=_go, daemon=True).start()
+    return {"ok": True, "restarting": True, "cmd": cmd[0]}
 
 
 # ======================================================================
@@ -11392,6 +11443,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, abrir_github(str(corpo.get("url", ""))))
         if u.path == "/api/update/apply":
             return self._send(200, aplicar_atualizacao())
+        if u.path == "/api/update/restart":
+            return self._send(200, reiniciar_aplicativo())
         if u.path == "/api/deps/install":
             return self._send(200, iniciar_instalacao_deps())
         if u.path == "/api/app-protect":
@@ -14857,7 +14910,7 @@ Object.assign(I18N,{
  "Segundo plano e atualizações":"Background & updates","Manter ativo em segundo plano":"Keep running in background",
  "Quando ativado, fechar a janela mantém o ícone do aplicativo na bandeja do sistema (painel) e continua verificando atualizações do repositório a cada 30 minutos.":"When enabled, closing the window keeps the app icon in the system tray (panel) and keeps checking the repository for updates every 30 minutes.",
  "Verificar atualizações agora":"Check for updates now","Verificando...":"Checking...","Você já está na versão mais recente.":"You are already on the latest version.","Não foi possível verificar agora.":"Could not check right now.",
- "Atualizar aplicativo":"Update app","Reiniciar para aplicar":"Restart to apply","Nova versão pronta":"New version ready","Atualizar agora":"Update now","Depois":"Later","Ver no GitHub ↗":"View on GitHub ↗","Entendi":"Got it",
+ "Atualizar aplicativo":"Update app","Reiniciar para aplicar":"Restart to apply","Reiniciar agora":"Restart now","Reiniciando Linux Clean Space…":"Restarting Linux Clean Space…","Fechando esta janela e abrindo a nova versão automaticamente.":"Closing this window and opening the new version automatically.","Nova versão pronta":"New version ready","Atualizar agora":"Update now","Depois":"Later","Ver no GitHub ↗":"View on GitHub ↗","Entendi":"Got it",
  "Histórico":"History","Limpezas e auditoria":"Cleanups & audit","Abrir histórico ›":"Open history ›","Carregando histórico…":"Loading history…","Limpar histórico":"Clear history","Filtrar por categoria ou item…":"Filter by category or item…",
  "Nenhuma limpeza registrada ainda. Quando você limpar algo na Visão geral ou na Verificação profunda, o histórico aparece aqui.":"No cleanups recorded yet. Once you clean something in Overview or Deep Scan, the history appears here.",
  "Pastas da Home":"Home folders","Pastas grandes da sua Home":"Largest folders in your Home","Inclui pastas ocultas e personalizadas fora das pastas padrão do sistema. Somente visualização — nada é apagado aqui.":"Includes hidden and custom folders outside the standard system folders. View only — nothing is deleted here.",
@@ -14969,7 +15022,7 @@ Object.assign(I18N_ES,{
  "Segundo plano e atualizações":"Segundo plano y actualizaciones","Manter ativo em segundo plano":"Mantener activo en segundo plano",
  "Quando ativado, fechar a janela mantém o ícone do aplicativo na bandeja do sistema (painel) e continua verificando atualizações do repositório a cada 30 minutos.":"Al activarlo, cerrar la ventana mantiene el icono en la bandeja del sistema (panel) y sigue buscando actualizaciones cada 30 minutos.",
  "Verificar atualizações agora":"Buscar actualizaciones ahora","Verificando...":"Comprobando...","Você já está na versão mais recente.":"Ya tienes la versión más reciente.","Não foi possível verificar agora.":"No se pudo comprobar ahora.",
- "Atualizar aplicativo":"Actualizar aplicación","Reiniciar para aplicar":"Reiniciar para aplicar","Nova versão pronta":"Nueva versión lista","Atualizar agora":"Actualizar ahora","Depois":"Después","Ver no GitHub ↗":"Ver en GitHub ↗","Entendi":"Entendido"
+ "Atualizar aplicativo":"Actualizar aplicación","Reiniciar para aplicar":"Reiniciar para aplicar","Reiniciar agora":"Reiniciar ahora","Reiniciando Linux Clean Space…":"Reiniciando Linux Clean Space…","Fechando esta janela e abrindo a nova versão automaticamente.":"Cerrando esta ventana y abriendo la nueva versión automáticamente.","Nova versão pronta":"Nueva versión lista","Atualizar agora":"Actualizar ahora","Depois":"Después","Ver no GitHub ↗":"Ver en GitHub ↗","Entendi":"Entendido"
 });
 
 I18N_RE.push(
@@ -18625,8 +18678,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="updchecknow"){S.updStatus="Verificando...";renderSettings();await checkUpdates(true,12000);S.updStatus=S.update&&S.update.ok?(S.update.disponivel?`Nova versão v${S.update.ultima} disponível!`:"Você já está na versão mais recente."):"Não foi possível verificar agora.";if(S.view==="settings")renderSettings()}
   else if(a==="sideupdcheck"){const seq=(S._updSeq=(S._updSeq||0)+1);modal(`<h4>Verificando atualizações…</h4><div class="mut"><span class="spin"></span> Consultando o repositório no GitHub.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button></div>`);await checkUpdates(true,12000);if(S._updSeq!==seq||!document.querySelector(".modalbg"))return;if(S.update&&S.update.ok&&S.update.disponivel){updateModal()}else if(S.update&&S.update.ok){upToDateModal()}else{modal(`<h4>Não foi possível verificar</h4><div class="mut">Não foi possível consultar atualizações agora. Verifique sua conexão e tente novamente.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}}
   else if(a==="updmodal"){updateModal()}
-  else if(a==="updapply"){const pac=S.update&&S.update.pacman_install;modal(`<h4>Atualizando aplicativo...</h4><div class="mut"><span class="spin"></span> ${pac?"Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Baixando a nova versão do repositório oficial..."}</div>`);let r={};try{r=await post("/api/update/apply",{})}catch(e){r={ok:false,error:String(e)}}if(r.ok&&r.restart_required){S.updateApplied=true;syncSide();modal(`<h4 class="ok">✓ Atualização concluída${r.dry?" (simulação)":""}</h4><div class="mut">A versão <b>v${esc(r.version||"")}</b> foi instalada. <b>Reinicie o Linux Clean Space</b> para aplicar as novidades.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}else if(r.ok&&r.manual){modal(`<h4>Página da release aberta</h4><div class="mut">Como o aplicativo não está rodando a partir de um AppImage gravável, abrimos a página oficial da release no navegador para você atualizar.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4 class="err">Não foi possível atualizar</h4><div class="err">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Fechar</button></div>`)}}
-  else if(a==="updrestart"){modal(`<h4 class="ok">Reinicie o aplicativo</h4><div class="mut">A nova versão já foi baixada e aplicada. Feche completamente o Linux Clean Space (inclusive na bandeja, se o segundo plano estiver ativo) e abra novamente para usar a atualização.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}
+  else if(a==="updapply"){const pac=S.update&&S.update.pacman_install;modal(`<h4>Atualizando aplicativo...</h4><div class="mut"><span class="spin"></span> ${pac?"Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Baixando a nova versão do repositório oficial..."}</div>`);let r={};try{r=await post("/api/update/apply",{})}catch(e){r={ok:false,error:String(e)}}if(r.ok&&r.restart_required){S.updateApplied=true;syncSide();modal(`<h4 class="ok">✓ Atualização concluída${r.dry?" (simulação)":""}</h4><div class="mut">A versão <b>v${esc(r.version||"")}</b> foi instalada. Reinicie o Linux Clean Space para aplicar as novidades.</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Depois</button><button class="btn pri" data-a="updrestart">Reiniciar agora</button></div>`)}else if(r.ok&&r.manual){modal(`<h4>Página da release aberta</h4><div class="mut">Como o aplicativo não está rodando a partir de um AppImage gravável, abrimos a página oficial da release no navegador para você atualizar.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Fechar</button></div>`)}else{modal(`<h4 class="err">Não foi possível atualizar</h4><div class="err">${esc(r.error||"erro")}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Fechar</button></div>`)}}
+  else if(a==="updrestart"){modal(`<h4 class="ok">Reiniciando Linux Clean Space…</h4><div class="mut"><span class="spin"></span> Fechando esta janela e abrindo a nova versão automaticamente.</div>`);let r={};try{r=await post("/api/update/restart",{})}catch(e){r={ok:false,error:String(e)}}if(r.dry){modal(`<h4>Modo simulação</h4><div class="mut">Em modo simulação o aplicativo não é reiniciado de verdade.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}else if(!r.ok){modal(`<h4 class="err">Não foi possível reiniciar automaticamente</h4><div class="mut">Feche completamente o Linux Clean Space (inclusive na bandeja, se o segundo plano estiver ativo) e abra novamente.</div><div class="btns" style="margin-top:14px"><button class="btn pri" data-a="closemodal">Entendi</button></div>`)}}
   else if(a==="rtab"){S.rtab=v;S.sinfo="";renderScan();window.scrollTo(0,0);const mm=$("#main");if(mm)mm.scrollTop=0}
   else if(a==="tdown"){const ch=nodeChain(),n=ch[ch.length-1],c=(n.c||[]).find(x=>x.n===v);if(c&&((c.c&&c.c.length)||c.l)){S.tpath.push(v);renderScan()}}
   else if(a==="tup"){S.tpath=S.tpath.slice(0,+v);renderScan()}

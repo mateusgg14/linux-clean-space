@@ -34,7 +34,7 @@
 
 ## What it is
 
-> **Compatibility notice:** all versions released so far (`1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, `1.5.0`, and `1.6.0`) have been **tested only on CachyOS (Arch Linux)**. Support and packages for **Debian, Ubuntu, Fedora**, and other distributions have **not yet been tested on real hardware** and are planned for validation in upcoming updates.
+> **Compatibility notice:** all versions released so far (`1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, `1.5.0`, `1.6.0`, and `1.6.1`) have been **tested only on CachyOS (Arch Linux)**. Support and packages for **Debian, Ubuntu, Fedora**, and other distributions have **not yet been tested on real hardware** and are planned for validation in upcoming updates.
 
 **Linux Clean Space** brings together, in one native window, the tools you need to understand and look after your computer's storage:
 
@@ -129,13 +129,13 @@ Under **Settings › Dependencies**, an interactive 3D orbit shows the live stat
 
 ## Installation
 
-Choose the format that fits your distribution. The files below are the exact names published in the `v1.6.0` release.
+Choose the format that fits your distribution. The files below are the exact names published in the `v1.6.1` release.
 
 | System | File | Guide |
 |---|---|---|
 | Arch Linux / CachyOS | `PKGBUILD` | [Arch Linux](docs/installation/arch.md) |
-| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.6.0_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
-| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.6.0-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
+| Ubuntu 24.04+ / Debian 13+ | `linux-clean-space_1.6.1_all.deb` | [Debian and Ubuntu](docs/installation/debian_ubuntu.md) |
+| Any Linux with GTK 3 + WebKitGTK 4.1 | `Linux-Clean-Space-1.6.1-x86_64.AppImage` | [AppImage](docs/installation/appimage.md) |
 | Fedora | AppImage or source code (experimental) | [Fedora](docs/installation/fedora.md) |
 
 ### Arch Linux / CachyOS
@@ -153,7 +153,7 @@ linux-clean-space
 
 ```bash
 sudo apt update
-sudo apt install ./linux-clean-space_1.6.0_all.deb
+sudo apt install ./linux-clean-space_1.6.1_all.deb
 linux-clean-space
 ```
 
@@ -162,8 +162,8 @@ The package uses the distribution's `python3-webview` (Ubuntu 24.04 and Debian 1
 ### AppImage
 
 ```bash
-chmod +x Linux-Clean-Space-1.6.0-x86_64.AppImage
-./Linux-Clean-Space-1.6.0-x86_64.AppImage
+chmod +x Linux-Clean-Space-1.6.1-x86_64.AppImage
+./Linux-Clean-Space-1.6.1-x86_64.AppImage
 ```
 
 The AppImage includes the application code and pywebview, but uses the system's Python, PyGObject, GTK 3, and WebKitGTK 4.1. See the required packages in the [AppImage guide](docs/installation/appimage.md).
@@ -228,12 +228,12 @@ The full manual is at [docs/usage/manual.md](docs/usage/manual.md).
 |---|---|
 | CachyOS (Arch), source code + native window | **Tested** (293 automated tests) |
 | AppImage (CachyOS / KDE Plasma / Wayland) | **Tested** (native window, Wayland icon, system tray, and live SMART) |
-| Arch package (`1.6.0` and earlier) | **Tested on CachyOS** (built and installed with `makepkg` / `pacman`) |
+| Arch package (`1.6.1` and earlier) | **Tested on CachyOS** (built and installed with `makepkg` / `pacman`) |
 | `.deb` package (Debian / Ubuntu) | Built and inspected in CI (Ubuntu 24.04); **not tested** on a live machine (planned for upcoming updates) |
 | Real Ubuntu / Debian | **Not tested** — validation planned for upcoming updates |
 | Fedora | **Experimental / not tested** — planned for upcoming updates |
 
-**Testing history by version:** `1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, `1.5.0`, and `1.6.0` were tested only on **CachyOS (Arch)**; Debian, Ubuntu, and other distros have not been tested on real systems yet.
+**Testing history by version:** `1.3.0`, `1.4.0`, `1.4.1`, `1.4.2`, `1.5.0`, `1.6.0`, and `1.6.1` were tested only on **CachyOS (Arch)**; Debian, Ubuntu, and other distros have not been tested on real systems yet.
 
 > **Tested on Ubuntu, Debian, Fedora, or another distro?** [Submit a compatibility report](https://github.com/mateusgg14/linux-clean-space/issues/new?template=distro_compatibility.md) to help validate support!
 
@@ -251,6 +251,7 @@ The suite covers cleanup paths, safety blocks, the HTTP API, authentication, set
 - [Architecture and security](docs/development/architecture.md)
 - [Tests and limitations](docs/development/testing.md)
 - [Packaging](packaging/README.md)
+- [Version 1.6.1 release notes](docs/release-notes/v1.6.1.md)
 - [Version 1.6.0 release notes](docs/release-notes/v1.6.0.md)
 - [Version 1.5.0 release notes](docs/release-notes/v1.5.0.md)
 - [Version 1.4.2 release notes](docs/release-notes/v1.4.2.md)

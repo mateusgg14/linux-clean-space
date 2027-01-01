@@ -70,6 +70,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.6.1" date="2026-12-31">
+      <description>
+        <p>Fixes in-place AppImage self-update so shortcuts (Gear Lever, AppImageLauncher, dock pins, Desktop) never break after updating, and makes the "Restart now" / "Restart to apply" button genuinely relaunch the application into the new version.</p>
+      </description>
+    </release>
     <release version="1.6.0" date="2026-12-31">
       <description>
         <p>Optional zero-dependency Rust engine (lcs-scan) with automatic Python fallback accelerating Home folders, Projects, Overview startup prewarm, and parallel SHA-256 duplicate hashing; Antigravity &amp; Dev Projects manager with Git status warnings, build-cache cleanup, and custom project folders; AI tool caches category; decluttered Overview separating cleanable caches from read-only personal folders; Mateus's unified Apps screen with larger checkboxes, flying-icon selection animation, and accordion details; pacman -Rsp preview fix; and 192 automated tests.</p>
