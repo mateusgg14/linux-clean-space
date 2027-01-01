@@ -154,6 +154,22 @@ class TestV160RustAndProjects(unittest.TestCase):
                 self.assertEqual(names["Outlast"]["size"], 4096)
                 self.assertFalse((names["Tchia"].get("capa") or "").startswith("/api/"))
 
+                # Pre-removal modal for installed games reuses Steam game + prefix options
+                pre_tchia = A.pre_remover_gamerunner(names["Tchia"]["path"])
+                self.assertTrue(pre_tchia["ok"])
+                self.assertTrue(pre_tchia["prefixo"])
+                self.assertTrue(pre_tchia["is_game"])
+                self.assertTrue(pre_tchia["tem_dados"])
+                self.assertEqual(pre_tchia["jogo"]["acao"], "steam")
+                self.assertEqual(pre_tchia["jogo"]["appid"], "1496590")
+
+                pre_outlast = A.pre_remover_gamerunner(names["Outlast"]["path"])
+                self.assertTrue(pre_outlast["ok"])
+                self.assertTrue(pre_outlast["prefixo"])
+                self.assertTrue(pre_outlast["is_game"])
+                self.assertFalse(pre_outlast["tem_dados"])
+                self.assertEqual(pre_outlast["jogo"]["acao"], "steam")
+
     def test_app_cache_includes_and_clears_game_covers(self):
         with tempfile.TemporaryDirectory() as tmp:
             data_dir = Path(tmp) / "data"
