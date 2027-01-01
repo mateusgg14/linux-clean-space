@@ -216,11 +216,35 @@ class TestV160RustAndProjects(unittest.TestCase):
             self.assertNotIn("APPDIR", env)
             self.assertNotIn("APPIMAGE", env)
             self.assertEqual(env.get("PYTHONPATH"), "/custom/lib")
+            self.assertEqual(env.get("LCS_RESTARTING"), "1")
         with mock.patch.object(A, "DRY", True):
             r = A.reiniciar_aplicativo()
             self.assertTrue(r["ok"])
             self.assertTrue(r["dry"])
             self.assertFalse(r["restarting"])
+
+    def test_limpar_desktop_local_obsoleto_removes_only_broken_exec(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            apps = home / ".local" / "share" / "applications"
+            apps.mkdir(parents=True)
+            df = apps / "linux-clean-space.desktop"
+            df.write_text("[Desktop Entry]\nExec=/caminho/que/nao/existe/old.AppImage\n", encoding="utf-8")
+            with mock.patch.object(A, "HOME", home):
+                self.assertTrue(A._limpar_desktop_local_obsoleto())
+                self.assertFalse(df.exists())
+
+            # Valid executable must NOT be removed
+            real_exe = home / "valid.AppImage"
+            real_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+            df.write_text(f"[Desktop Entry]\nExec={real_exe}\n", encoding="utf-8")
+            with mock.patch.object(A, "HOME", home):
+                self.assertFalse(A._limpar_desktop_local_obsoleto())
+                self.assertTrue(df.exists())
+
+    def test_main_does_not_hide_without_tray_icon(self):
+        main_src = (Path(__file__).resolve().parents[1] / "src" / "main.py").read_text(encoding="utf-8")
+        self.assertIn("_tray_ref is not None", main_src)
 
     def test_frontend_v160_markers(self):
         html = A.HTML

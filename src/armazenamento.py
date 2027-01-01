@@ -10485,6 +10485,33 @@ def _atualizar_desktop_appimage(old_path: str, new_path: str):
             pass
 
 
+def _limpar_desktop_local_obsoleto():
+    """Remove atalhos .desktop locais cujo Exec= aponte para executável inexistente (ex.: AppImage antigo)."""
+    mudou = False
+    for dfile in (HOME / ".local/share/applications/linux-clean-space.desktop",
+                  HOME / ".config/autostart/linux-clean-space.desktop"):
+        try:
+            if not dfile.is_file():
+                continue
+            txt = dfile.read_text(encoding="utf-8", errors="ignore")
+            m = re.search(r"(?m)^Exec=(.+)$", txt)
+            if not m:
+                continue
+            toks = shlex.split(m.group(1).strip())
+            exe = toks[0] if toks else ""
+            if exe.startswith("/") and not os.path.exists(exe):
+                dfile.unlink()
+                mudou = True
+        except (OSError, ValueError):
+            continue
+    if mudou and tem("update-desktop-database"):
+        try:
+            run(["update-desktop-database", str(HOME / ".local/share/applications")])
+        except Exception:
+            pass
+    return mudou
+
+
 def _baixar_arquivo_release(url: str, destino: str, timeout: int = 90) -> None:
     """Baixa um arquivo de release oficial do GitHub para destino."""
     if not str(url or "").startswith(f"{REPO_URL}/releases/"):
@@ -10557,6 +10584,11 @@ def _aplicar_atualizacao_pacman(info: dict) -> dict:
                 detalhe = (inst.stderr or inst.stdout or "").strip().splitlines()
                 raise RuntimeError("Falha ao instalar pacote: " + (detalhe[-1] if detalhe else f"código {inst.returncode}"))
 
+        _limpar_desktop_local_obsoleto()
+        try:
+            _sync_autostart(ler_config())
+        except Exception:
+            pass
         return {
             "ok": True,
             "restart_required": True,
@@ -10644,6 +10676,7 @@ def _env_reinicio():
             env["PYTHONPATH"] = os.pathsep.join(partes)
         else:
             env.pop("PYTHONPATH", None)
+    env["LCS_RESTARTING"] = "1"
     return env
 
 
@@ -19012,12 +19045,25 @@ def _adquirir_instancia():
     """Uma instância por usuário. Devolve (arquivo, None) ou (None, dados da instância existente)."""
     _garantir_dir_privado(DATA_DIR)
     caminho = DATA_DIR / "instance.lock"
-    try:
-        f = open(caminho, "a+", encoding="utf-8")
-        os.chmod(caminho, 0o600)
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return None, _ler_json(DATA_DIR / "instance.json", {})
+    tentativas = 25 if os.environ.get("LCS_RESTARTING") == "1" else 1
+    f = None
+    for i in range(tentativas):
+        try:
+            f = open(caminho, "a+", encoding="utf-8")
+            os.chmod(caminho, 0o600)
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if f is not None:
+                try:
+                    f.close()
+                except OSError:
+                    pass
+                f = None
+            if i + 1 < tentativas:
+                time.sleep(0.15)
+                continue
+            return None, _ler_json(DATA_DIR / "instance.json", {})
     try:
         f.seek(0)
         f.truncate()

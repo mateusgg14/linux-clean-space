@@ -66,6 +66,10 @@ def _iniciar_bandeja(window):
                 except Exception:
                     continue
             if ind_mod is None:
+                try:
+                    window.show()
+                except Exception:
+                    pass
                 return False
             ind = ind_mod.Indicator.new(
                 "linux-clean-space",
@@ -155,7 +159,10 @@ def _iniciar_bandeja(window):
             _tray_ref = ind
             _tray_enum = ind_mod.IndicatorStatus
         except Exception:
-            pass
+            try:
+                window.show()
+            except Exception:
+                pass
         return False
 
     try:
@@ -405,7 +412,7 @@ def main():
             # ou pede confirmação se houver operação crítica em andamento.
             def ao_fechar():
                 try:
-                    if not _force_quit and bool(backend.ler_config().get("segundo_plano")):
+                    if not _force_quit and _tray_ref is not None and bool(backend.ler_config().get("segundo_plano")):
                         _sync_tray_status(True)
                         threading.Thread(target=window.hide, daemon=True).start()
                         return False
