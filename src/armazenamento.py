@@ -5785,7 +5785,7 @@ def _lista_apps_protegidos(valor):
         return []
     out = []
     for v in valor:
-        if isinstance(v, str) and re.fullmatch(r"(pacman|flatpak|manual):[^\n\x00]{1,300}", v) and v not in out:
+        if isinstance(v, str) and re.fullmatch(r"(pacman|flatpak|manual|gamerunner):[^\n\x00]{1,300}", v) and v not in out:
             out.append(v)
     return out[:200]
 

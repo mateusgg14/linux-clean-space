@@ -242,6 +242,23 @@ class TestV160RustAndProjects(unittest.TestCase):
                 self.assertFalse(A._limpar_desktop_local_obsoleto())
                 self.assertTrue(df.exists())
 
+    def test_protect_gamerunner_persists_in_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            data_dir.mkdir(parents=True)
+            cfg_path = data_dir / "config.json"
+            game_path = "/mnt/ssd_jogos/SteamLibrary/steamapps/common/wallpaper_engine"
+            with mock.patch.object(A, "DATA_DIR", data_dir), \
+                 mock.patch.object(A, "CONFIG_PATH", cfg_path):
+                res = A.alternar_protecao_app({"kind": "gamerunner", "id": game_path, "protect": True})
+                self.assertTrue(res["ok"])
+                self.assertTrue(res["protected"])
+                self.assertTrue(A._app_protegido("gamerunner", game_path))
+                res2 = A.alternar_protecao_app({"kind": "gamerunner", "id": game_path, "protect": False})
+                self.assertTrue(res2["ok"])
+                self.assertFalse(res2["protected"])
+                self.assertFalse(A._app_protegido("gamerunner", game_path))
+
     def test_main_does_not_hide_without_tray_icon(self):
         main_src = (Path(__file__).resolve().parents[1] / "src" / "main.py").read_text(encoding="utf-8")
         self.assertIn("_tray_ref is not None", main_src)
