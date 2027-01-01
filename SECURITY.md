@@ -12,12 +12,12 @@ Apenas a versão mais recente da série atual recebe correções de segurança.
 
 | Versão | Suporte |
 | --- | --- |
-| `1.5.x` | ✅ Suportada |
-| `< 1.5.0` | ❌ Atualize para a versão mais recente |
+| `1.6.x` | ✅ Suportada |
+| `< 1.6.0` | ❌ Atualize para a versão mais recente |
 
 ### Garantias de segurança do projeto
 
-- **Local e sem telemetria:** o servidor HTTP local escuta apenas em `127.0.0.1`, exige token aleatório por sessão (`X-Token`), valida cabeçalhos `Host`/`Origin` e aplica `Content-Security-Policy` restritiva.
+- **Local e sem telemetria:** o servidor HTTP local escuta apenas em `127.0.0.1`, exige token aleatório por sessão (`X-Token`), valida cabeçalhos `Host`/`Origin` e aplica `Content-Security-Policy` restritiva. As únicas conexões externas opcionais são consultas à API oficial do GitHub (atualizações e componentes opcionais, sempre com verificação SHA-256) e busca opcional de capa de jogo na Steam/Itch.io apenas quando não há capa local nos caches da Steam/Heroic.
 - **Permissões privadas:** dados locais em `~/.local/share/linux-clean-space` são criados com permissão `0700`/`0600`.
 - **Nenhuma exclusão silenciosa:** pastas pessoais nunca são apagadas automaticamente; toda limpeza exige confirmação prévia e o modo `--dry-run` (e o botão **Simular**) permite testar tudo sem apagar nada.
 - **Pacotes essenciais protegidos:** kernel, `systemd`, `pacman`, drivers de vídeo, ambiente gráfico e bootloader são bloqueados contra remoção.
@@ -42,12 +42,12 @@ Only the latest release receives security fixes.
 
 | Version | Supported |
 | --- | --- |
-| `1.5.x` | ✅ Supported |
-| `< 1.5.0` | ❌ Please upgrade to the latest release |
+| `1.6.x` | ✅ Supported |
+| `< 1.6.0` | ❌ Please upgrade to the latest release |
 
 ### Security guarantees
 
-- **Local-only, zero telemetry:** the local HTTP server binds exclusively to `127.0.0.1`, requires a per-session random token (`X-Token`), validates `Host`/`Origin`, and enforces a strict `Content-Security-Policy`.
+- **Local-only, zero telemetry:** the local HTTP server binds exclusively to `127.0.0.1`, requires a per-session random token (`X-Token`), validates `Host`/`Origin`, and enforces a strict `Content-Security-Policy`. Optional external requests are strictly limited to the official GitHub API (updates and optional components, always SHA-256 verified) and optional Steam/Itch.io game cover art fallback only when no local cover exists in Steam/Heroic caches.
 - **Private permissions:** local data in `~/.local/share/linux-clean-space` uses `0700`/`0600` permissions.
 - **No silent deletion:** personal folders are never deleted automatically; every cleanup requires explicit confirmation, and `--dry-run` (plus the **Simulate** button) lets you test without touching any file.
 - **Essential packages protected:** kernel, `systemd`, `pacman`, graphics drivers, desktop environment, and bootloader are blocked from removal.

@@ -113,6 +113,69 @@ class TestV160RustAndProjects(unittest.TestCase):
         src = (Path(__file__).resolve().parents[1] / "src" / "armazenamento.py").read_text(encoding="utf-8")
         self.assertNotIn('"-Rnsp"', src)
 
+    def test_parse_installed_games_native_and_proton(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            sapps = home / ".local" / "share" / "Steam" / "steamapps"
+            (sapps / "common" / "Outlast").mkdir(parents=True)
+            (sapps / "common" / "Outlast" / "outlast.bin").write_bytes(b"o" * 4096)
+            (sapps / "common" / "Tchia").mkdir(parents=True)
+            (sapps / "common" / "Tchia" / "tchia.pak").write_bytes(b"t" * 8192)
+            (sapps / "compatdata" / "1496590" / "pfx").mkdir(parents=True)
+            (sapps / "compatdata" / "1496590" / "pfx" / "user.reg").write_bytes(b"p" * 1024)
+            (sapps / "shadercache" / "1496590").mkdir(parents=True)
+            (sapps / "shadercache" / "1496590" / "s.bin").write_bytes(b"s" * 512)
+            (sapps / "common" / "Proton - Experimental").mkdir(parents=True)
+
+            (sapps / "appmanifest_238320.acf").write_text(
+                '"AppState"\n{\n\t"appid"\t\t"238320"\n\t"name"\t\t"Outlast"\n\t"installdir"\t\t"Outlast"\n\t"SizeOnDisk"\t\t"4096"\n\t"LastPlayed"\t\t"1700000000"\n}\n',
+                encoding="utf-8",
+            )
+            (sapps / "appmanifest_1496590.acf").write_text(
+                '"AppState"\n{\n\t"appid"\t\t"1496590"\n\t"name"\t\t"Tchia"\n\t"installdir"\t\t"Tchia"\n\t"SizeOnDisk"\t\t"8192"\n\t"LastPlayed"\t\t"1700001000"\n}\n',
+                encoding="utf-8",
+            )
+            (sapps / "appmanifest_1493710.acf").write_text(
+                '"AppState"\n{\n\t"appid"\t\t"1493710"\n\t"name"\t\t"Proton Experimental"\n\t"installdir"\t\t"Proton - Experimental"\n\t"SizeOnDisk"\t\t"2048"\n}\n',
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(A, "HOME", home), \
+                 mock.patch.object(A, "steam_bibliotecas", return_value=[sapps.parent]), \
+                 mock.patch.object(A, "_agendar_capas", return_value=None):
+                games = A.parse_installed_games()
+                names = {g["name"]: g for g in games}
+                self.assertIn("Outlast", names)
+                self.assertIn("Tchia", names)
+                self.assertNotIn("Proton Experimental", names)
+                self.assertEqual(names["Outlast"]["source"], "Steam Nativo")
+                self.assertEqual(names["Tchia"]["source"], "Steam Proton")
+                self.assertEqual(names["Tchia"]["size"], 8192 + 1024 + 512)
+                self.assertEqual(names["Outlast"]["size"], 4096)
+
+    def test_app_cache_includes_and_clears_game_covers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            data_dir.mkdir(parents=True)
+            cfg_path = data_dir / "config.json"
+            cfg_path.write_text('{"idioma":"pt"}', encoding="utf-8")
+            cover_dir = data_dir / "capas"
+            cover_dir.mkdir(parents=True)
+            (cover_dir / "1496590.jpg").write_bytes(b"x" * 2048)
+
+            with mock.patch.object(A, "DATA_DIR", data_dir), \
+                 mock.patch.object(A, "CONFIG_PATH", cfg_path), \
+                 mock.patch.object(A, "_capa_dir", return_value=cover_dir):
+                res = A.app_cache_resumo()
+                self.assertEqual(res["covers"]["bytes"], 2048)
+                self.assertEqual(res["covers"]["files"], 1)
+
+                clr = A.limpar_app_cache("covers")
+                self.assertTrue(clr["ok"])
+                self.assertEqual(clr["removed"], 1)
+                self.assertEqual(A.app_cache_resumo()["covers"]["bytes"], 0)
+                self.assertTrue(cfg_path.exists())
+
     def test_frontend_v160_markers(self):
         html = A.HTML
         self.assertIn("openProjectsModal", html)
@@ -121,6 +184,9 @@ class TestV160RustAndProjects(unittest.TestCase):
         self.assertIn("/api/projects/clean-build", html)
         self.assertIn("/api/projects/trash", html)
         self.assertIn("/api/projects/add-root", html)
+        self.assertIn('["games","Jogos"]', html)
+        self.assertIn("Cache de capas de jogos", html)
+        self.assertIn("Steam Nativo", html)
 
 
 if __name__ == "__main__":

@@ -2579,9 +2579,10 @@ def coletar_apps(forcar=False):
         flat = parse_flatpak() if tem("flatpak") else []
         manual = parse_manual()
         game_runners = parse_game_runners()
+        installed_games = parse_installed_games()
         apps = [p for p in pkgs if p.get("app")]
         deps = [p for p in pkgs if not p.get("app")]
-        data = {"pacman": pkgs, "flatpak": flat, "manual": manual, "game_runners": game_runners, "auditoria": auditoria,
+        data = {"pacman": pkgs, "flatpak": flat, "manual": manual, "games": installed_games, "game_runners": game_runners, "auditoria": auditoria,
                 "home": str(HOME),
                 "pacman_total": sum(p["size"] for p in pkgs),
                 "flatpak_total": sum(f["size"] for f in flat),
@@ -2641,14 +2642,110 @@ def _steam_manifestos():
                     state = int(campo("StateFlags") or 0)
                 except ValueError:
                     state = 0
+                try:
+                    sz_disk = int(campo("SizeOnDisk") or 0)
+                except ValueError:
+                    sz_disk = 0
+                try:
+                    last_played = int(campo("LastPlayed") or 0)
+                except ValueError:
+                    last_played = 0
                 manifestos[appid] = {
                     "name": nome,
                     "install_path": str(sa / "common" / installdir) if installdir else "",
+                    "steamapps": str(sa),
                     "state": state,
+                    "size_on_disk": sz_disk,
+                    "last_played": last_played,
                 }
         except OSError:
             continue
     return manifestos
+
+
+_STEAM_TOOL_APPIDS = {"228980", "1070560", "1391110", "1493710", "1628350", "1826330", "1161040"}
+_STEAM_TOOL_NAME_RE = re.compile(r"^(Proton\b|Steam Linux Runtime|Steamworks Common)", re.I)
+
+
+def parse_installed_games():
+    """Lista jogos instalados (Steam nativos + Proton) com capa, tamanho real e última vez jogado."""
+    manifestos = _steam_manifestos()
+    itens = []
+    fila_capas = []
+    need_du = []
+    brutos = []
+    for appid, m in manifestos.items():
+        nome = m.get("name") or ""
+        if appid in _STEAM_TOOL_APPIDS or _STEAM_TOOL_NAME_RE.match(nome):
+            continue
+        inst = m.get("install_path") or ""
+        if not inst or not os.path.isdir(inst):
+            continue
+        p_real = os.path.realpath(inst)
+        sa = Path(m.get("steamapps") or "")
+        pref = sa / "compatdata" / appid
+        shd = sa / "shadercache" / appid
+        has_pref = pref.is_dir()
+        sz_disk = int(m.get("size_on_disk") or 0)
+        if sz_disk <= 0:
+            need_du.append(p_real)
+        if has_pref:
+            need_du.append(str(pref))
+        if shd.is_dir():
+            need_du.append(str(shd))
+        brutos.append((appid, m, p_real, str(pref) if has_pref else "", str(shd) if shd.is_dir() else ""))
+
+    rust_sz = _rust_du_batch(need_du) if need_du else {}
+    def _du(p):
+        if isinstance(rust_sz, dict) and p in rust_sz:
+            return int(rust_sz[p])
+        return tamanho_dir(p)
+
+    for appid, m, p_real, pref_p, shd_p in brutos:
+        nome = m["name"]
+        game_sz = int(m.get("size_on_disk") or 0) or _du(p_real)
+        pref_sz = _du(pref_p) if pref_p else 0
+        shd_sz = _du(shd_p) if shd_p else 0
+        total_sz = game_sz + pref_sz + shd_sz
+        chave = f"steam:{appid}"
+        local = _capa_local_steam(appid)
+        job = {"chave": chave, "appid": appid, "nome": nome, "caminho_jogo": p_real}
+        capa_path = _capa_do_prefixo(chave, local, job, fila_capas, caminho_jogo=p_real)
+        lp = int(m.get("last_played") or 0)
+        dt_str = datetime.fromtimestamp(lp).strftime("%Y-%m-%d") if lp > 0 else ""
+        origem = "Steam Proton" if pref_p else "Steam Nativo"
+        det_partes = [f"Jogo: {_fmt_bytes(game_sz)}"]
+        if pref_sz > 0:
+            det_partes.append(f"Prefixo Proton: {_fmt_bytes(pref_sz)}")
+        if shd_sz > 0:
+            det_partes.append(f"Shaders: {_fmt_bytes(shd_sz)}")
+        prot = _app_protegido("gamerunner", p_real)
+        itens.append({
+            "id": p_real,
+            "name": nome,
+            "path": p_real,
+            "source": origem,
+            "size": total_sz,
+            "date": dt_str,
+            "used_by": [],
+            "used_label": " · ".join(det_partes),
+            "used_cls": "okb",
+            "older": False,
+            "duplicate": False,
+            "incomplete": False,
+            "prefixo": False,
+            "is_game": True,
+            "appid": appid,
+            "jogo_path": p_real,
+            "jogo_status": "instalado",
+            "capa": f"/api/capa?k={quote(chave, safe='')}" if capa_path else "",
+            "protected": bool(prot),
+            "protect_why": "voce" if prot else "",
+        })
+    if fila_capas:
+        _agendar_capas(fila_capas)
+    itens.sort(key=lambda x: (-x["size"], x["name"].lower()))
+    return itens
 
 
 def _steam_app_names():
@@ -3464,15 +3561,19 @@ def _agendar_capas(jobs):
 
     def _trabalho():
         achou = False
-        for job in pendentes:
+        def _um(job):
             try:
-                if _resolver_capa_internet(job):
-                    achou = True
+                return bool(_resolver_capa_internet(job))
             except Exception:
-                pass
+                return False
             finally:
                 with _capa_lock:
                     _capa_buscando.discard(str(job.get("chave") or ""))
+        max_w = min(4, max(1, len(pendentes)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_w) as pool:
+            for ok in pool.map(_um, pendentes):
+                if ok:
+                    achou = True
         if achou:
             APPS_CACHE["data"] = None
 
@@ -4573,6 +4674,13 @@ def _gamerunner_permitido(caminho: str):
                 return (alvo, f"Heroic · {jogo['runner']}", None,
                         jogo["title"] or alvo.name)
             return (alvo, "Heroic · Prefixo", None, (jogo or {}).get("title") or alvo.name)
+    for lib in steam_bibliotecas():
+        try:
+            com = (Path(lib) / "steamapps" / "common").resolve()
+        except OSError:
+            continue
+        if alvo.parent == com:
+            return (alvo, "Steam", None, alvo.name)
     for cd in _steam_compatdata_roots():
         try:
             cd_real = cd.resolve()
@@ -8309,27 +8417,33 @@ def app_cache_resumo():
     scan_files = list(DATA_DIR.glob("last-*.json")) + [HASH_CACHE_PATH, HIST_PATH]
     hd_files = [HD_HIST, SMART_HIST]
     hist_files = [HIST_LIMP]
+    capa_d = _capa_dir()
+    cover_files = [p for p in capa_d.iterdir() if p.is_file()] if capa_d.is_dir() else []
     s_b, s_f = _tam_arquivos(scan_files)
     h_b, h_f = _tam_arquivos(hd_files)
     l_b, l_f = _tam_arquivos(hist_files)
+    c_b, c_f = _tam_arquivos(cover_files)
+    tot = s_b + h_b + l_b + c_b
     return {
         "ok": True,
         "dir": str(DATA_DIR),
         "scan": {"bytes": s_b, "files": len(s_f)},
         "hd": {"bytes": h_b, "files": len(h_f)},
         "history": {"bytes": l_b, "files": len(l_f)},
+        "covers": {"bytes": c_b, "files": len(c_f)},
         "scan_bytes": s_b,
         "hd_bytes": h_b,
         "history_bytes": l_b,
-        "total": s_b + h_b + l_b,
-        "total_bytes": s_b + h_b + l_b,
+        "covers_bytes": c_b,
+        "total": tot,
+        "total_bytes": tot,
     }
 
 
 def limpar_app_cache(alvo="all"):
     """Apaga caches internos do próprio Linux Clean Space (nunca apaga config.json nem proteções)."""
     alvo = str(alvo or "all").strip().lower()
-    if alvo not in ("scan", "hd", "history", "all"):
+    if alvo not in ("scan", "hd", "history", "covers", "all"):
         return {"ok": False, "error": "Alvo de cache inválido."}
     alvos = []
     if alvo in ("scan", "all"):
@@ -8338,6 +8452,10 @@ def limpar_app_cache(alvo="all"):
         alvos += [HD_HIST, SMART_HIST]
     if alvo in ("history", "all"):
         alvos += [HIST_LIMP]
+    if alvo in ("covers", "all"):
+        capa_d = _capa_dir()
+        if capa_d.is_dir():
+            alvos += [p for p in capa_d.iterdir() if p.is_file()]
     freed, exist = _tam_arquivos(alvos)
     if DRY:
         return {"ok": True, "dry": True, "freed": freed, "removed": len(exist), "resumo": app_cache_resumo()}
@@ -14549,6 +14667,7 @@ I18N_RE.push(
  [/^Lixeira do PC · (.+)$/,(m,a)=>"PC trash · "+a],
  [/^Cache da Verificação profunda · (.+)$/,(m,a)=>"Deep Scan cache · "+a],
  [/^Cache da Integridade do disco · (.+)$/,(m,a)=>"Disk Health cache · "+a],
+ [/^Cache de capas de jogos · (.+)$/,(m,a)=>"Game covers cache · "+a],
  [/^Histórico de limpezas · (.+)$/,(m,a)=>"Cleanup history · "+a]
 );
 I18N_RE_ES.push(
@@ -14586,6 +14705,7 @@ I18N_RE_ES.push(
  [/^Lixeira do PC · (.+)$/,(m,a)=>"Papelera del PC · "+a],
  [/^Cache da Verificação profunda · (.+)$/,(m,a)=>"Caché del Análisis profundo · "+a],
  [/^Cache da Integridade do disco · (.+)$/,(m,a)=>"Caché de Salud del disco · "+a],
+ [/^Cache de capas de jogos · (.+)$/,(m,a)=>"Caché de portadas de juegos · "+a],
  [/^Histórico de limpezas · (.+)$/,(m,a)=>"Historial de limpiezas · "+a]
 );
 
@@ -14661,6 +14781,7 @@ Object.assign(I18N,{
  "Projetos":"Projects","Projetos (Antigravity & Dev)":"Projects (Antigravity & Dev)","Ver Projetos (Antigravity & Dev)":"View Projects (Antigravity & Dev)","⚡ Motor Rust":"⚡ Rust Engine","Git não salvo":"Unsaved Git","Commits pendentes":"Unpushed commits","Voltar aos projetos":"Back to projects","Mover build para Lixeira":"Move build to Trash","Mover para a Lixeira":"Move to Trash",
  "Adicionar pasta":"Add folder","Adicionar pasta de projetos (ex: ~/MeusCodigos)":"Add projects folder (e.g. ~/MyCode)","Caches de ferramentas de IA":"AI tool caches","Modelos em cache e arquivos recriáveis de ferramentas de IA (~/.cache/huggingface, torch, whisper, etc.)":"Cached models and recreatable AI tool files (~/.cache/huggingface, torch, whisper, etc.)",
  "Protegido por você":"Protected by you","Apenas pastas de build/dependências recriáveis serão movidas para a Lixeira. ":"Only recreatable build/dependency folders will be moved to Trash. ","Seu código-fonte fica intacto.":"Your source code stays intact.","Limpar build":"Clean build","Limpando build…":"Cleaning build…","Movendo caches de build para a Lixeira.":"Moving build caches to Trash.","Build movido para a Lixeira":"Build moved to Trash","Projeto movido para a Lixeira":"Project moved to Trash","Movendo projeto para a Lixeira…":"Moving project to Trash…","Voltar":"Back",
+ "Jogos":"Games","Steam Nativo":"Steam Native","Steam Proton":"Steam Proton","Cache de capas de jogos":"Game covers cache","Jogo instalado:":"Installed game:","Jogo desinstalado:":"Uninstalled game:","Remover jogo":"Remove game","Remover só o prefixo":"Remove prefix only",
  "✓ Tudo atualizado":"✓ Up to date","Você já está na versão mais recente do aplicativo.":"You are already on the latest version of the app.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Downloading and building the new version (may ask for your password to install)...",
  "Apagar caches do PC?":"Clear PC caches?","Apagar temporários do PC?":"Clear PC temp files?","Apagar caches de jogos?":"Clear game caches?","Apagar caches de desenvolvimento?":"Clear dev caches?","Apagar downloads incompletos?":"Clear incomplete downloads?","Apagar caches e temporários do PC?":"Clear PC caches and temp files?",
  "Apenas arquivos recriáveis destas categorias do sistema serão limpos. Nenhum documento pessoal é apagado.":"Only regenerable files from these system categories will be cleaned. No personal documents are deleted.",
@@ -14737,6 +14858,7 @@ Object.assign(I18N_ES,{
  "Projetos":"Proyectos","Projetos (Antigravity & Dev)":"Proyectos (Antigravity y Dev)","Ver Projetos (Antigravity & Dev)":"Ver Proyectos (Antigravity y Dev)","⚡ Motor Rust":"⚡ Motor Rust","Git não salvo":"Git sin guardar","Commits pendentes":"Commits pendientes","Voltar aos projetos":"Volver a proyectos","Mover build para Lixeira":"Mover build a Papelera","Mover para a Lixeira":"Mover a la Papelera",
  "Adicionar pasta":"Añadir carpeta","Adicionar pasta de projetos (ex: ~/MeusCodigos)":"Añadir carpeta de proyectos (ej.: ~/MiCodigo)","Caches de ferramentas de IA":"Cachés de herramientas de IA","Modelos em cache e arquivos recriáveis de ferramentas de IA (~/.cache/huggingface, torch, whisper, etc.)":"Modelos en caché y archivos recreables de herramientas de IA (~/.cache/huggingface, torch, whisper, etc.)",
  "Protegido por você":"Protegido por ti","Apenas pastas de build/dependências recriáveis serão movidas para a Lixeira. ":"Solo las carpetas recreables de build/dependencias se moverán a la Papelera. ","Seu código-fonte fica intacto.":"Tu código fuente queda intacto.","Limpar build":"Limpiar build","Limpando build…":"Limpiando build…","Movendo caches de build para a Lixeira.":"Moviendo cachés de build a la Papelera.","Build movido para a Lixeira":"Build movido a la Papelera","Projeto movido para a Lixeira":"Proyecto movido a la Papelera","Movendo projeto para a Lixeira…":"Moviendo proyecto a la Papelera…","Voltar":"Volver",
+ "Jogos":"Juegos","Steam Nativo":"Steam Nativo","Steam Proton":"Steam Proton","Cache de capas de jogos":"Caché de portadas de juegos","Jogo instalado:":"Juego instalado:","Jogo desinstalado:":"Juego desinstalado:","Remover jogo":"Eliminar juego","Remover só o prefixo":"Eliminar solo el prefijo",
  "✓ Tudo atualizado":"✓ Todo actualizado","Você já está na versão mais recente do aplicativo.":"Ya tienes la versión más reciente de la aplicación.","Baixando e compilando a nova versão (pode pedir sua senha para instalar)...":"Descargando y compilando la nueva versión (puede pedir tu contraseña para instalar)...",
  "Minha pasta pessoal tem ":"Mi carpeta personal tiene ",". Dá para recuperar cerca de ":". Se puede recuperar cerca de "," com ":" con ","duplicados, arquivos antigos":"duplicados, archivos antiguos","arquivos antigos":"archivos antiguos","lixo provável, duplicados, arquivos antigos":"basura probable, duplicados, archivos antiguos",
  "Apagar caches do PC?":"¿Borrar cachés del PC?","Apagar temporários do PC?":"¿Borrar temporales del PC?","Apagar caches de jogos?":"¿Borrar cachés de juegos?","Apagar caches de desenvolvimento?":"¿Borrar cachés de desarrollo?","Apagar downloads incompletos?":"¿Borrar descargas incompletas?","Apagar caches e temporários do PC?":"¿Borrar cachés y temporales del PC?",
@@ -15575,8 +15697,9 @@ function buildRows(applyUsage){
     actionLabel:"Desinstalar",
     lock:f.kind==="runtime"?{l:(f.used_by&&f.used_by.length)?("Compartilhado · "+f.used_by.length+" app"+(f.used_by.length>1?"s":"")):"Runtime",t:(f.used_by&&f.used_by.length)?("Runtime compartilhado (contado uma vez em Flatpak) — usado por: "+f.used_by.join(", ")+(f.extension_of&&f.extension_of.length?" · extensão do runtime "+f.extension_of.join(", "):"")):"Runtime/extensão gerenciada pelo Flatpak. A falta de referência direta não prova que está sobrando.",cls:"okb"}:null}};
   const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:m.shortcut?"Instalado manualmente. Atalho: "+m.shortcut:"AppImage sem atalho no menu.",size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:m.protect_why||"",canProtect:true,dataSize:0,icon:m.icon||m.id,kind:"manual",path:m.path||m.shortcut||"",id:m.id,canOpen:true,ukey:"manual:"+m.id,actionLabel:"Desinstalar",lock:m.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
-  const gr=g=>({title:g.name,sub:prettyPath(g.path),desc:g.incomplete?"Download interrompido/parcial deixado pelo launcher ("+g.source+"). Seguro mover para a Lixeira.":"Camada opcional de compatibilidade para jogos ("+g.source+"). Vai para a Lixeira ao remover.",size:g.size,date:g.date||"",badge:g.source||"Proton / Runner",source:g.source||"Proton / Runner",usedBy:g.used_by||[],usedLabel:g.used_label||"",usedCls:g.used_cls||"nada",older:!!g.older,duplicate:!!g.duplicate,incomplete:!!g.incomplete,prefixo:!!g.prefixo,appid:g.appid||"",nomeFonte:g.nome_fonte||"",dicaNome:g.dica_nome||"",jogoPath:g.jogo_path||"",grupoPrefixo:g.grupo_prefixo||"",jogoStatus:g.jogo_status||"",capa:g.capa||"",semNome:!!g.sem_nome,isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:g.protect_why||"",canProtect:true,dataSize:0,icon:g.icon||"",kind:"gamerunner",path:g.path,id:g.id,canOpen:false,ukey:"",actionLabel:"Remover",lock:g.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
+  const gr=g=>({title:g.name,sub:prettyPath(g.path),desc:g.is_game?"Jogo instalado ("+g.source+"). Remover move a pasta do jogo para a Lixeira restaurável.":g.incomplete?"Download interrompido/parcial deixado pelo launcher ("+g.source+"). Seguro mover para a Lixeira.":"Camada opcional de compatibilidade para jogos ("+g.source+"). Vai para a Lixeira ao remover.",size:g.size,date:g.date||"",badge:g.source||"Proton / Runner",source:g.source||"Proton / Runner",usedBy:g.used_by||[],usedLabel:g.used_label||"",usedCls:g.used_cls||"nada",older:!!g.older,duplicate:!!g.duplicate,incomplete:!!g.incomplete,prefixo:!!g.prefixo,isGame:!!g.is_game,appid:g.appid||"",nomeFonte:g.nome_fonte||"",dicaNome:g.dica_nome||"",jogoPath:g.jogo_path||"",grupoPrefixo:g.grupo_prefixo||"",jogoStatus:g.jogo_status||"",capa:g.capa||"",semNome:!!g.sem_nome,isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:g.protect_why||"",canProtect:true,dataSize:0,icon:g.icon||"",kind:"gamerunner",path:g.path,id:g.id,canOpen:false,ukey:"",actionLabel:"Remover",lock:g.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
   if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp),(A.manual||[]).map(mn));
+  else if(S.tab==="games")rows=(A.games||[]).map(gr);
   else if(S.tab==="gamedeps"){
     const rList=(A.game_runners||[]).map(gr);
     const sList=A.pacman.filter(isGameDepPkg).map(pk).concat(A.flatpak.filter(isGameDepFp).map(fp));
@@ -15665,14 +15788,14 @@ function renderApps(keepFocus){syncSide();
   let h=`<div class="crumb">Aplicativos instalados</div>`;
   if(!S.apps){$("#app").innerHTML=h+`<div class="card"><div class="empty"><span class="spin"></span> Lendo os aplicativos instalados...</div></div>`;return}
   const av=false; /* Aplicativos: tela unica no visual simples; Simples/Avancado so na Verificacao profunda */
-  const tabs=[["apps","Aplicativos"],["flatpak","Flatpak"],["gamedeps","Dependências de jogos"],["deps","Dependências"],["all","Pacotes"]];
+  const tabs=[["apps","Aplicativos"],["flatpak","Flatpak"],["games","Jogos"],["gamedeps","Dependências de jogos"],["deps","Dependências"],["all","Pacotes"]];
   const base=buildRows(false),thr=S.usoDias||S.cfg.dias_sem_uso;
   const counts={all:base.length,now:0,old:0,none:0};
   if(S.use.state==="done")base.forEach(r=>{if(!r.ukey)return;const u=usageOf(r);if(u&&u.now)counts.now++;else if(u&&u.ts&&daysSince(u.ts)>=thr)counts.old++;else if(!(u&&u.ts)&&!(u&&u.now))counts.none++});
   S.rows=S.uf!=="all"&&S.use.state==="done"?base.filter(r=>{if(!r.ukey)return false;const u=usageOf(r);if(S.uf==="now")return !!(u&&u.now);if(S.uf==="old")return !!(u&&u.ts&&!u.now&&daysSince(u.ts)>=thr);if(S.uf==="none")return !(u&&u.ts)&&!(u&&u.now);return true}):base;
   const visibleRows=S.rows.slice(0,Math.max(50,S.appsLimit||100));
   const total=S.rows.reduce((a,r)=>a+r.size,0),lockedTotal=S.rows.filter(r=>r.lock).reduce((a,r)=>a+r.size,0),A=S.apps;
-  const nPk=A.pacman.filter(p=>p.app).length,nGd=(A.game_runners||[]).length+A.pacman.filter(isGameDepPkg).length+A.flatpak.filter(isGameDepFp).length,tabN={apps:nPk+A.flatpak.filter(f=>f.kind==="app").length+(A.manual||[]).length,gamedeps:nGd,deps:A.pacman.length-nPk,all:A.pacman.length,flatpak:A.flatpak.length};
+  const nPk=A.pacman.filter(p=>p.app).length,nGd=(A.game_runners||[]).length+A.pacman.filter(isGameDepPkg).length+A.flatpak.filter(isGameDepFp).length,tabN={apps:nPk+A.flatpak.filter(f=>f.kind==="app").length+(A.manual||[]).length,games:(A.games||[]).length,gamedeps:nGd,deps:A.pacman.length-nPk,all:A.pacman.length,flatpak:A.flatpak.length};
   const manualSum=(A.manual||[]).reduce((a,m)=>a+(m.size||0),0);
   const totalAll=A.pacman_total+A.flatpak_total+manualSum;
   const appsSum=(A.apps_total||0)+A.flatpak.filter(f=>f.kind==="app").reduce((a,f)=>a+(f.size||0),0)+manualSum;
@@ -17072,7 +17195,7 @@ function renderSettings(){syncSide();
   const trSz=(S.trash&&S.trash.total)||0;
   const qBtn=(mode,label,ic)=>`<button type="button" class="btn btn-ic" data-a="sysquickclean" data-v="${mode}">${svg(ic||"trash")}<span>${label}${szOf(mode)>0?" · "+fmt(szOf(mode)):""}</span></button>`;
   h+=`<h3>Limpeza rápida do PC</h3><div class="card"><div class="top" style="align-items:center;gap:10px;flex-wrap:wrap"><span class="sethead"><span class="setic">${setSymbol("grade")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Limpeza rápida do PC</span><span class="maint-badge" style="margin-left:4px">Sistema Linux</span></span><button type="button" class="btn pri sm btn-ic" data-a="sysquickclean" data-v="both">${svg("shield")}<span>Limpar caches + temporários${szOf("both")>0?" · "+fmt(szOf("both")):""}</span></button></div><div class="desc" style="margin-top:6px">Limpa apenas caches e arquivos temporários recriáveis do seu computador (como <code>/tmp</code>, caches de pacotes, shaders e ferramentas de desenvolvimento). <b>Sempre pede confirmação</b> e nunca apaga documentos pessoais.</div><div class="maint-grid">${qBtn("cache","Caches do PC","package")}${qBtn("temp","Temporários do PC","clock")}${qBtn("games","Caches de jogos","gamepad")}${qBtn("dev","Caches de dev","code")}${qBtn("incompletos","Downloads incompletos","download")}<button type="button" class="btn btn-ic" data-a="view" data-v="trash">${svg("trash")}<span>Lixeira do PC${trSz>0?" · "+fmt(trSz):""}</span></button></div></div>`;
-  h+=`<h3>Dados e caches do aplicativo</h3><div class="card"><div class="top" style="align-items:center;gap:10px;flex-wrap:wrap"><span class="sethead"><span class="setic">${setSymbol("arquivo")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Dados e caches do aplicativo</span><span class="maint-badge app" style="margin-left:4px">Só o Linux Clean Space</span></span><button type="button" class="btn danger-soft sm btn-ic" data-a="appcacheclear" data-v="all">${svg("trash")}<span>Limpar todos os caches do app</span></button></div><div class="desc" style="margin-top:6px">Arquivos internos salvos em <code>~/.local/share/linux-clean-space</code> (total de cache: <b>${ac.total!=null?fmt(ac.total):"…"}</b>). Suas configurações e itens protegidos <b>nunca</b> são apagados aqui.</div><div class="maint-grid"><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="scan">${svg("deepscan")}<span>Cache da Verificação profunda${ac.scan_bytes>0?" · "+fmt(ac.scan_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="hd">${svg("pulse")}<span>Cache da Integridade do disco${ac.hd_bytes>0?" · "+fmt(ac.hd_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="history">${svg("clock")}<span>Histórico de limpezas${ac.history_bytes>0?" · "+fmt(ac.history_bytes):""}</span></button></div></div>`;
+  h+=`<h3>Dados e caches do aplicativo</h3><div class="card"><div class="top" style="align-items:center;gap:10px;flex-wrap:wrap"><span class="sethead"><span class="setic">${setSymbol("arquivo")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Dados e caches do aplicativo</span><span class="maint-badge app" style="margin-left:4px">Só o Linux Clean Space</span></span><button type="button" class="btn danger-soft sm btn-ic" data-a="appcacheclear" data-v="all">${svg("trash")}<span>Limpar todos os caches do app</span></button></div><div class="desc" style="margin-top:6px">Arquivos internos salvos em <code>~/.local/share/linux-clean-space</code> (total de cache: <b>${ac.total!=null?fmt(ac.total):"…"}</b>). Suas configurações e itens protegidos <b>nunca</b> são apagados aqui.</div><div class="maint-grid"><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="scan">${svg("deepscan")}<span>Cache da Verificação profunda${ac.scan_bytes>0?" · "+fmt(ac.scan_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="hd">${svg("pulse")}<span>Cache da Integridade do disco${ac.hd_bytes>0?" · "+fmt(ac.hd_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="covers">${svg("image")}<span>Cache de capas de jogos${ac.covers_bytes>0?" · "+fmt(ac.covers_bytes):""}</span></button><button type="button" class="btn btn-ic" data-a="appcacheclear" data-v="history">${svg("clock")}<span>Histórico de limpezas${ac.history_bytes>0?" · "+fmt(ac.history_bytes):""}</span></button></div></div>`;
   h+=`<h3>Desinstalar</h3><div class="card"><div class="top" style="align-items:center"><span class="sethead"><span class="setic danger">${setSymbol("saida")}</span><span class="nm" style="font-size:14.5px;font-weight:600">Desinstalar Linux Clean Space</span></span><button class="btn danger btn-ic" data-a="selfuninstall">${svg("trash")}<span>Desinstalar…</span></button></div><div class="desc" style="margin-top:6px">Remove atalho, programa instalado e dados do aplicativo. Nenhum arquivo pessoal é apagado.</div></div>`;
   h+=`<h3>Sobre</h3><div class="card about">
   <div class="about-hero">
@@ -17131,7 +17254,7 @@ async function loadAppCache(){
   if(S.view==="settings")renderSettings();
 }
 function appCacheClearModal(alvo){
-  const nomes={scan:"Cache da Verificação profunda",hd:"Cache da Integridade do disco",history:"Histórico de limpezas",all:"Todos os caches do Linux Clean Space"};
+  const nomes={scan:"Cache da Verificação profunda",hd:"Cache da Integridade do disco",covers:"Cache de capas de jogos",history:"Histórico de limpezas",all:"Todos os caches do Linux Clean Space"};
   const tit=nomes[alvo]||"Limpar cache do aplicativo";
   modal(`<h4>${tit}?</h4><div class="mut">Isto remove apenas arquivos internos salvos em <code>~/.local/share/linux-clean-space</code>. Suas configurações e itens protegidos permanecem intactos.${S.dry?" Modo simulação: nada será apagado.":""}</div><div class="btns" style="margin-top:14px"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmappcacheclear" data-v="${esc(alvo)}">Confirmar</button></div>`);
 }
@@ -17291,6 +17414,7 @@ function qkItems(q){
     {t:"Visão geral",s:"Espaço, discos e limpeza rápida",b:"Tela",go:()=>{S.view="home";render()}},
     {t:"Aplicativos instalados",s:"Pacotes, Flatpaks e manuais",b:"Tela",go:()=>{S.view="apps";S.tab="apps";render();if(!S.apps)loadApps();loadUse()}},
     {t:"Dependências de jogos",s:"Proton-GE, runners, Vulkan, lib32 e prefixos órfãos",b:"Tela",go:()=>{S.view="apps";S.tab="gamedeps";render();if(!S.apps)loadApps();loadUse()}},
+    {t:"Jogos",s:"Jogos instalados na Steam (nativos e Proton) com capas e tamanho real",b:"Tela",go:()=>{S.view="apps";S.tab="games";render();if(!S.apps)loadApps();loadUse()}},
     {t:"Verificação profunda",s:"Arquivos grandes, duplicados e lixo provável",b:"Tela",go:()=>{S.view="scan";render()}},
     {t:"Lixeira",s:"Restaurar ou esvaziar itens do PC",b:"Tela",go:()=>{S.view="trash";render();loadTrash()}},
     {t:"Integridade do disco",s:"SMART, temperatura e teste de superfície",b:"Tela",go:()=>{S.view="hd";render();hdInit()}},

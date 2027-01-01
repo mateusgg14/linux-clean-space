@@ -43,7 +43,7 @@ O **Linux Clean Space** reúne, em uma janela nativa, as ferramentas que você p
 - quais arquivos são grandes, antigos ou duplicados;
 - como está a saúde do HD/SSD e o que a lixeira ainda guarda.
 
-A interface é local, executada dentro de uma janela PyWebView/WebKitGTK. Nenhum dado pessoal ou telemetria é enviado para a internet — as únicas conexões externas são consultas pontuais à API oficial do GitHub (ao verificar/baixar atualizações e componentes opcionais, sempre com verificação SHA-256). Nenhum documento pessoal é apagado automaticamente.
+A interface é local, executada dentro de uma janela PyWebView/WebKitGTK. Nenhum dado pessoal ou telemetria é enviado para a internet — as únicas conexões externas são consultas pontuais à API oficial do GitHub (ao verificar/baixar atualizações e componentes opcionais, sempre com verificação SHA-256) e busca opcional de capa de jogo na Steam/Itch.io apenas quando não há capa local nos caches da Steam/Heroic (gerenciável em *Configurações › Limpeza e dados*). Nenhum documento pessoal é apagado automaticamente.
 
 ## Recursos
 
@@ -66,7 +66,7 @@ Categorias que exigem revisão (como pacotes órfãos) aparecem separadas e nunc
 ![Confirmação de limpeza](assets/screenshots/cleanup.png)
 
 ### Aplicativos instalados
-Lista pacotes do pacman, aplicativos Flatpak, aplicativos instalados manualmente e uma aba dedicada a **Dependências de jogos** (Proton-GE e runners da Steam, Bottles, Heroic e Lutris, além de prefixos Steam `compatdata` órfãos) com nome, versão, tamanho, origem e último uso estimado. Suporta seleção múltipla em lote, mostra as dependências que serão removidas, permite optar (desmarcado por padrão) por mover dados/runners para a Lixeira e bloqueia pacotes essenciais do sistema (kernel, systemd, drivers, ambiente gráfico etc.).
+Lista pacotes do pacman, aplicativos Flatpak, aplicativos instalados manualmente, uma aba dedicada de **Jogos** (jogos instalados na Steam — tanto **Steam Nativo** quanto **Steam Proton** — com capa, tamanho real incluindo prefixo e shaders, proteção e remoção segura para a Lixeira) e uma aba de **Dependências de jogos** (Proton-GE e runners da Steam, Bottles, Heroic e Lutris, além de prefixos Steam `compatdata` com nome real, capa e status) com nome, versão, tamanho, origem e último uso estimado. Suporta seleção múltipla em lote, mostra as dependências que serão removidas, permite optar (desmarcado por padrão) por mover dados/runners para a Lixeira e bloqueia pacotes essenciais do sistema (kernel, systemd, drivers, ambiente gráfico etc.).
 
 ### Verificação profunda
 Analisa a pasta pessoal ou um disco inteiro em busca de:
@@ -112,7 +112,7 @@ Dentro de **Configurações › Dependências**, uma órbita 3D interativa mostr
 - **Desinstalação com prévia:** antes de remover um app, mostra quais dependências exclusivas saem junto, quais ficam e permite optar (desmarcado por padrão) por mover também os dados, caches e runners do aplicativo para a Lixeira.
 - **Dependências de jogos (Proton-GE, Wine, Vulkan, lib32):** aba dedicada em *Aplicativos instalados* com seleção múltipla em lote, botão **Selecionar sem uso**, detecção de **prefixos Steam `compatdata` órfãos** e detecção automática de Proton-GE e runners opcionais (Steam, Bottles, Heroic, Lutris) com origem, uso real por launcher, versões antigas/duplicadas e downloads incompletos.
 - **Downloads incompletos e Itens protegidos:** categoria na Visão geral para downloads parados há mais de 24h (indo para a Lixeira) e modal **Protegidos** na Visão geral e em Configurações para gerenciar proteções em um clique.
-- **Modos Simples e Avançado** na lista de aplicativos, com busca (incluindo tokens como `tamanho:>100mb` e `estado:orfao`) e filtros recolhidos atrás do botão **Filtros**.
+- **Busca e filtros avançados** na lista unificada de aplicativos (incluindo tokens como `tamanho:>100mb` e `estado:orfao`) e filtros recolhidos atrás do botão **Filtros**.
 
 ## Segurança por padrão
 

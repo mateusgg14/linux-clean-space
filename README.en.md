@@ -43,7 +43,7 @@
 - which files are large, old, or duplicated;
 - how healthy your HDD/SSD is and what the trash still holds.
 
-The interface is local, running inside a PyWebView/WebKitGTK window. No personal data or telemetry is sent over the internet — the only external requests are explicit calls to the official GitHub API when checking/downloading updates or optional components (always verified with SHA-256). No personal document is ever deleted automatically.
+The interface is local, running inside a PyWebView/WebKitGTK window. No personal data or telemetry is sent over the internet — the only external requests are explicit calls to the official GitHub API when checking/downloading updates or optional components (always verified with SHA-256), plus an optional Steam/Itch.io game cover art fallback only when no local cover exists in Steam/Heroic caches (clearable under *Settings › Cleanup & data*). No personal document is ever deleted automatically.
 
 ## Features
 
@@ -66,7 +66,7 @@ Categories that require review (such as orphan packages) appear separately and a
 ![Cleanup confirmation](assets/screenshots/en/cleanup.png)
 
 ### Installed applications
-Lists pacman packages, Flatpak applications, manually installed apps, and a dedicated **Gaming dependencies** tab (Proton-GE and Steam/Bottles/Heroic/Lutris runners, plus orphan Steam `compatdata` prefixes) with name, version, size, source, and estimated last use. Supports multi-select batch removal, previews the dependencies that will be removed, lets you opt in (unchecked by default) to move app data/runners to Trash, and blocks essential system packages (kernel, systemd, drivers, desktop environment, etc.).
+Lists pacman packages, Flatpak applications, manually installed apps, a dedicated **Games** tab (installed Steam games — both **Steam Native** and **Steam Proton** — with cover art, real total size including prefix and shaders, protection, and safe removal to Trash), and a **Gaming dependencies** tab (Proton-GE and Steam/Bottles/Heroic/Lutris runners, plus Steam `compatdata` prefixes with real game names, cover art, and install status) with name, version, size, source, and estimated last use. Supports multi-select batch removal, previews the dependencies that will be removed, lets you opt in (unchecked by default) to move app data/runners to Trash, and blocks essential system packages (kernel, systemd, drivers, desktop environment, etc.).
 
 ### Deep scan
 Analyzes your home folder or an entire disk looking for:
@@ -112,7 +112,7 @@ Under **Settings › Dependencies**, an interactive 3D orbit shows the live stat
 - **Uninstall preview:** before removing an app, Linux Clean Space shows which exclusive dependencies leave with it, which ones stay, and lets you opt in (unchecked by default) to also move the app's data, caches, and runners to Trash.
 - **Gaming Dependencies (Proton-GE, Wine, Vulkan, lib32):** dedicated tab under *Installed apps* with multi-select batch removal, **Select unused** shortcut, **orphan Steam `compatdata` prefix detection**, and auto-detection of Proton-GE and optional runners (Steam, Bottles, Heroic, Lutris) with source, real usage per launcher, older/duplicate versions, and incomplete downloads.
 - **Incomplete Downloads & Protected Items:** Overview category for stalled downloads (>24h, moved to Trash) and a unified **Protected** modal in Overview and Settings to manage protections in one click.
-- **Simple and Advanced modes** in the application list, with search (including tokens such as `tamanho:>100mb` and `estado:orfao`) and filters tucked behind the **Filters** button.
+- **Search and advanced filters** in the unified application list (including tokens such as `tamanho:>100mb` and `estado:orfao`) with filters tucked behind the **Filters** button.
 
 ## Safety by default
 

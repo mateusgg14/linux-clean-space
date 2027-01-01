@@ -202,7 +202,8 @@ class Etapa3Tests(unittest.TestCase):
         html = backend.HTML
         # mover jogo foi cancelado pelo Mateus: não existe botão nem recurso
         self.assertNotIn("Mover pro outro disco", html)
-        self.assertNotIn("mover jogo", html.lower())
+        import re as _re
+        self.assertIsNone(_re.search(r"\bmover jogo\b", html.lower()))
         # lixeira: confirmação direta e clara (sem digitar ESVAZIAR nem segurar botão)
         for trecho in ("Esvaziar toda a lixeira?",
                        'data-a="confirmempty"',

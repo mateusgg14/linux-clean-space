@@ -43,7 +43,7 @@
 - qué archivos son grandes, antiguos o duplicados;
 - cómo está la salud del HDD/SSD y qué guarda todavía la papelera.
 
-La interfaz es local y se ejecuta dentro de una ventana PyWebView/WebKitGTK. Ningún dato personal ni telemetría se envía a internet — las únicas conexiones externas son consultas puntuales a la API oficial de GitHub al comprobar/descargar actualizaciones o componentes opcionales (siempre verificados con SHA-256). Ningún documento personal se borra automáticamente.
+La interfaz es local y se ejecuta dentro de una ventana PyWebView/WebKitGTK. Ningún dato personal ni telemetría se envía a internet — las únicas conexiones externas son consultas puntuales a la API oficial de GitHub al comprobar/descargar actualizaciones o componentes opcionales (siempre verificados con SHA-256) y la búsqueda opcional de portadas de juegos en Steam/Itch.io solo cuando no existe portada local en las cachés de Steam/Heroic (limpiable en *Configuración › Limpieza y datos*). Ningún documento personal se borra automáticamente.
 
 ## Funciones
 
@@ -66,7 +66,7 @@ Las categorías que exigen revisión (como los paquetes huérfanos) aparecen sep
 ![Confirmación de limpieza](assets/screenshots/es/cleanup.png)
 
 ### Aplicaciones instaladas
-Lista paquetes de pacman, aplicaciones Flatpak, aplicaciones instaladas manualmente y una pestaña dedicada a **Dependencias de juegos** (Proton-GE y runners de Steam, Bottles, Heroic y Lutris, además de prefijos Steam `compatdata` huérfanos) con nombre, versión, tamaño, origen y último uso estimado. Admite selección múltiple por lote, muestra las dependencias que se eliminarán, permite optar (desmarcado por defecto) por mover datos/runners a la Papelera y bloquea paquetes esenciales del sistema (kernel, systemd, controladores, entorno gráfico, etc.).
+Lista paquetes de pacman, aplicaciones Flatpak, aplicaciones instaladas manualmente, una pestaña dedicada de **Juegos** (juegos instalados de Steam — tanto **Steam Nativo** como **Steam Proton** — con portada, tamaño real incluyendo prefijo y shaders, protección y eliminación segura a la Papelera) y una pestaña de **Dependencias de juegos** (Proton-GE y runners de Steam, Bottles, Heroic y Lutris, además de prefijos Steam `compatdata` con nombre real, portada y estado) con nombre, versión, tamaño, origen y último uso estimado. Admite selección múltiple por lote, muestra las dependencias que se eliminarán, permite optar (desmarcado por defecto) por mover datos/runners a la Papelera y bloquea paquetes esenciales del sistema (kernel, systemd, controladores, entorno gráfico, etc.).
 
 ### Verificación profunda
 Analiza la carpeta personal o un disco entero en busca de:
@@ -112,7 +112,7 @@ En **Configuración › Dependencias**, una órbita 3D interactiva muestra de un
 - **Desinstalación con vista previa:** antes de eliminar una app, muestra qué dependencias exclusivas salen con ella, cuáles se quedan y permite optar (desmarcado por defecto) por mover también los datos, cachés y runners de la app a la Papelera.
 - **Dependencias de juegos (Proton-GE, Wine, Vulkan, lib32):** pestaña dedicada en *Aplicaciones instaladas* con selección múltiple por lote, botón **Seleccionar sin uso**, detección de **prefijos Steam `compatdata` huérfanos** y detección automática de Proton-GE y runners opcionales (Steam, Bottles, Heroic, Lutris) con origen, uso real por launcher, versiones antiguas/duplicadas y descargas incompletas.
 - **Descargas incompletas y Elementos protegidos:** categoría en Vista general para descargas detenidas por más de 24h (movidas a la Papelera) y modal **Protegidos** en Vista general y Configuración para gestionar protecciones en un clic.
-- **Modos Simple y Avanzado** en la lista de aplicaciones, con búsqueda (incluidos tokens como `tamanho:>100mb` y `estado:orfao`) y filtros recogidos detrás del botón **Filtros**.
+- **Búsqueda y filtros avanzados** en la lista unificada de aplicaciones (incluidos tokens como `tamanho:>100mb` y `estado:orfao`) con filtros recogidos detrás del botón **Filtros**.
 
 ## Seguridad por defecto
 
