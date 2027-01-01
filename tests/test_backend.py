@@ -1229,10 +1229,16 @@ class SecurityHardeningTests(unittest.TestCase):
         # fmt usa base 1024 padronizada (KiB/MiB/GiB/TiB) com vírgula pt-BR
         self.assertIn("n>=1024", html)
         self.assertIn('.replace(".",",")', html)
-        # Modo Simples por padrão + alternância Simples/Avançado
+        # Simples por padrão; alternância só na Verificação profunda.
+        # Aplicativos é tela única: sem alternador, filtros fechados por
+        # padrão e selo com a quantidade de filtros ativos.
         self.assertIn('modo:"simples"', html)
         self.assertIn('tab:"apps"', html)
         self.assertIn("setmodo", html)
+        self.assertIn("const av=false", html)
+        self.assertIn("const mostrarFiltros=!!S.filtersOpen", html)
+        self.assertIn("filt-badge", html)
+        self.assertIn("apps-filter-summary", html)
         # Verificação profunda: resumo simples, espaço livre no topo, maiores pastas e sem rosca cinza
         self.assertIn("Dá para recuperar cerca de", html)
         self.assertIn("scan-hero-free", html)
