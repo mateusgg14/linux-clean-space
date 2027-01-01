@@ -193,6 +193,19 @@ class TestV160RustAndProjects(unittest.TestCase):
                 self.assertEqual(A.app_cache_resumo()["covers"]["bytes"], 0)
                 self.assertTrue(cfg_path.exists())
 
+    def test_sync_kde_trashrc_updates_empty_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            cfg = home / ".config"
+            cfg.mkdir(parents=True)
+            rc = cfg / "trashrc"
+            rc.write_text("[Status]\nEmpty=true\n", encoding="utf-8")
+            with mock.patch.object(A, "HOME", home):
+                A._sync_kde_trashrc(vazia=False)
+                self.assertIn("Empty=false", rc.read_text(encoding="utf-8"))
+                A._sync_kde_trashrc(vazia=True)
+                self.assertIn("Empty=true", rc.read_text(encoding="utf-8"))
+
     def test_frontend_v160_markers(self):
         html = A.HTML
         self.assertIn("openProjectsModal", html)

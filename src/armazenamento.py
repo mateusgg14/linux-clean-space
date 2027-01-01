@@ -8834,7 +8834,41 @@ def _executar_envio_lixeira(path, forcar_home=False):
             except OSError:
                 pass
         raise
+    _sync_kde_trashrc(vazia=False)
     return dest, inf
+
+
+def _sync_kde_trashrc(vazia=None):
+    """Sincroniza ~/.config/trashrc do KDE/Dolphin (Empty=true/false) quando o arquivo já existe."""
+    try:
+        rc = HOME / ".config" / "trashrc"
+        if not rc.is_file():
+            return
+        if vazia is None:
+            vazia = True
+            for base in _trash_bases():
+                fdir = base / "files"
+                try:
+                    if fdir.is_dir() and any(fdir.iterdir()):
+                        vazia = False
+                        break
+                except OSError:
+                    continue
+        val = "true" if vazia else "false"
+        txt = rc.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"(?m)^Empty\s*=", txt):
+            novo = re.sub(r"(?m)^Empty\s*=.*$", f"Empty={val}", txt)
+        elif re.search(r"(?m)^\[Status\]\s*$", txt):
+            novo = re.sub(r"(?m)^\[Status\]\s*$", f"[Status]\nEmpty={val}", txt, count=1)
+        else:
+            sep = "" if (not txt or txt.endswith("\n")) else "\n"
+            novo = f"{txt}{sep}[Status]\nEmpty={val}\n"
+        if novo != txt:
+            tmp = rc.with_name(rc.name + ".lcs.tmp")
+            tmp.write_text(novo, encoding="utf-8")
+            os.replace(tmp, rc)
+    except OSError:
+        pass
 
 
 def mover_limpeza_para_lixeira(path, forcar_home=False):
@@ -8987,6 +9021,7 @@ def restaurar_lixeira(item_id, _entradas=None):
             _gravar_json(TRASH_HIST, h[-2000:])
         except OSError:
             pass
+    _sync_kde_trashrc()
     return {"ok": True, "path": orig}
 
 
@@ -9018,6 +9053,8 @@ def esvaziar_lixeira(ids=None, confirmacao=None):
                 inf.unlink()
             except OSError:
                 pass
+        if not DRY:
+            _sync_kde_trashrc()
         return {"freed": total, "erros": erros}
     for base in _trash_bases():
         files, info = base / "files", base / "info"
@@ -9042,6 +9079,8 @@ def esvaziar_lixeira(ids=None, confirmacao=None):
                 (info / (e.name + ".trashinfo")).unlink()
             except OSError:
                 pass
+    if not DRY:
+        _sync_kde_trashrc()
     return {"freed": total, "erros": erros}
 def scan_abrir(path):
     dados = RESULTADO["dados"]
