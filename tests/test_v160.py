@@ -259,6 +259,15 @@ class TestV160RustAndProjects(unittest.TestCase):
                 self.assertFalse(res2["protected"])
                 self.assertFalse(A._app_protegido("gamerunner", game_path))
 
+    def test_steam_pending_and_fallback_trash_and_btrfs_markers(self):
+        html = A.HTML
+        self.assertIn("Aguardando confirmação na Steam", html)
+        self.assertIn("unforcegametrash", html)
+        self.assertIn("Nada foi removido", html)
+        src = (Path(__file__).resolve().parents[1] / "src" / "armazenamento.py").read_text(encoding="utf-8")
+        self.assertIn("--reflink=auto", src)
+        self.assertIn("def _checar_dono_pasta", src)
+
     def test_main_does_not_hide_without_tray_icon(self):
         main_src = (Path(__file__).resolve().parents[1] / "src" / "main.py").read_text(encoding="utf-8")
         self.assertIn("_tray_ref is not None", main_src)

@@ -5056,6 +5056,32 @@ def _info_jogo_instalado_steam(alvo: Path):
     return None, ""
 
 
+def _checar_dono_pasta(raiz, limite=250):
+    """Checagem rápida se a pasta ou subitens pertencem a outro usuário (ex.: root em /mnt/hd2)."""
+    try:
+        rp = str(raiz)
+        if not rp or not os.path.lexists(rp):
+            return ""
+        if os.lstat(rp).st_uid != UID:
+            return f"A pasta pertence a outro usuário ({rp}). Pode falhar ao mover para a Lixeira sem ajuste de permissão."
+        if os.path.isdir(rp) and not os.path.islink(rp):
+            vistos = 0
+            for d, ds, fs in os.walk(rp):
+                for nome in ds + fs:
+                    vistos += 1
+                    cand = os.path.join(d, nome)
+                    try:
+                        if os.lstat(cand).st_uid != UID:
+                            return f"Há arquivos de outro usuário dentro da pasta (ex.: {cand}). Pode falhar ao mover para a Lixeira."
+                    except OSError:
+                        pass
+                    if vistos >= limite:
+                        return ""
+    except OSError:
+        pass
+    return ""
+
+
 def pre_remover_gamerunner(caminho: str):
     ok = _gamerunner_permitido(caminho)
     if not ok:
@@ -5069,6 +5095,7 @@ def pre_remover_gamerunner(caminho: str):
                 "source": label, "path": str(alvo), "lixeira": True, "incomplete": True}
     resp = {"ok": True, "size": tamanho_dir(alvo), "nome": nome, "source": label,
             "path": str(alvo), "lixeira": True}
+    err_perm = _checar_dono_pasta(alvo)
     jogo = _info_jogo_do_prefixo(alvo)
     if jogo is not None:
         # prefixo de jogo: a confirmação mostra jogo e dados separados
@@ -5089,20 +5116,25 @@ def pre_remover_gamerunner(caminho: str):
                 resp["path"] = pref_p
                 resp["size"] = pref_sz
                 resp["dados_size"] = pref_sz
+                if not err_perm:
+                    err_perm = _checar_dono_pasta(pref_p)
             else:
                 resp["path"] = ""
                 resp["size"] = 0
                 resp["dados_size"] = 0
+    if err_perm:
+        resp["erro_permissao"] = err_perm
     return resp
 
 
-def remover_gamerunner(caminho: str, remover_jogo=False, remover_dados=True):
+def remover_gamerunner(caminho: str, remover_jogo=False, remover_dados=True, forcar_lixeira_jogo=False):
     """Remove runner/prefixo. Num prefixo, remover_jogo e remover_dados
     são as opções marcadas na confirmação: jogo instalado (Lixeira, ou
     desinstalação pela Steam) e dados (prefixo + saves fora dele).
     Falha parcial nunca é silenciosa: fica em remover_gamerunner.ultimo_aviso.
     """
     remover_gamerunner.ultimo_aviso = ""
+    remover_gamerunner.ultimo_estado = {}
     ok = _gamerunner_permitido(caminho)
     if not ok:
         raise RuntimeError("Runner de jogo não encontrado ou fora das pastas conhecidas.")
@@ -5173,27 +5205,37 @@ def remover_gamerunner(caminho: str, remover_jogo=False, remover_dados=True):
                 total += int(tam)
             except (RuntimeError, OSError) as e:
                 avisos.append(f"Save fora do prefixo não saiu ({x['path']}): {e}")
-    # 3) jogo da loja: quem desinstala é a Steam, com a confirmação dela
+    # 3) jogo da loja: por padrão quem desinstala é a Steam, com opção de fallback para a Lixeira
     if remover_jogo and jogo.get("acao") == "steam":
-        url = f"steam://uninstall/{jogo['appid']}"
-        if not tem("xdg-open"):
-            avisos.append("Não consegui abrir a desinstalação na Steam (xdg-open não encontrado); "
-                          "o jogo continua instalado.")
+        if forcar_lixeira_jogo and jogo.get("path") and os.path.exists(jogo["path"]):
+            dest, inf, tam = mover_limpeza_para_lixeira(jogo["path"])
+            movidos.append((jogo["path"], dest, inf, tam, "", None))
+            total += int(tam)
+            remover_gamerunner.ultimo_estado = {"steam_pendente": False, "steam_fallback_path": ""}
         else:
-            try:
-                subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL)
-                avisos.append("A Steam foi aberta para desinstalar o jogo: confirme lá. "
-                              "O jogo não vai para a Lixeira, a Steam apaga de vez.")
-            except OSError as e:
-                avisos.append(f"Não consegui abrir a desinstalação na Steam ({e}); "
+            url = f"steam://uninstall/{jogo['appid']}"
+            remover_gamerunner.ultimo_estado = {
+                "steam_pendente": True,
+                "steam_fallback_path": jogo.get("path") or "",
+            }
+            if not tem("xdg-open"):
+                avisos.append("Não consegui abrir a desinstalação na Steam (xdg-open não encontrado); "
                               "o jogo continua instalado.")
+            else:
+                try:
+                    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+                    avisos.append("A Steam foi aberta para desinstalar o jogo: confirme lá. "
+                                  "O jogo não vai para a Lixeira, a Steam apaga de vez.")
+                except OSError as e:
+                    avisos.append(f"Não consegui abrir a desinstalação na Steam ({e}); "
+                                  "o jogo continua instalado.")
     if movidos:
         _historico_lixeira_add_muitos(movidos)
         partes = []
-        if remover_jogo and jogo.get("acao") == "lixeira":
+        if remover_jogo and (jogo.get("acao") == "lixeira" or forcar_lixeira_jogo):
             partes.append(f"jogo {jogo['nome']}")
-        if remover_dados:
+        if rem_dados_efetivo:
             partes.append(f"dados/prefixo de {pre['nome']}")
         registrar_limpeza("limpeza",
                           "Removeu " + " + ".join(partes or [pre["nome"]]) + " (para a lixeira)",
@@ -5206,6 +5248,7 @@ def remover_gamerunner(caminho: str, remover_jogo=False, remover_dados=True):
 
 
 remover_gamerunner.ultimo_aviso = ""
+remover_gamerunner.ultimo_estado = {}
 
 
 # ---------- desinstalar apps ----------
@@ -5540,7 +5583,8 @@ def desinstalar_app(corpo):
         liberado = remover_gamerunner(
             ident,
             remover_jogo=bool(corpo.get("remove_game")),
-            remover_dados=corpo.get("remove_prefix_data", True) is not False)
+            remover_dados=corpo.get("remove_prefix_data", True) is not False,
+            forcar_lixeira_jogo=bool(corpo.get("force_game_trash")))
     elif tipo == "flatpak":
         pre = pre_desinstalar_flatpak(ident)
         if not pre["ok"]:
@@ -7840,7 +7884,32 @@ def _renomear_liberando(path, dest):
             if os.path.isdir(path) and not os.path.islink(path):
                 _liberar_arvore(path, restaurar)
             _liberar_escrita(os.path.dirname(path), restaurar)
-            shutil.move(path, str(dest))
+            # Em subvolumes Btrfs no mesmo disco, cp --reflink=auto clona instantaneamente sem copiar GBs
+            reflink_ok = False
+            if tem("cp"):
+                cp_r = subprocess.run(
+                    ["cp", "-a", "--reflink=auto", "--", str(path), str(dest)],
+                    capture_output=True, text=True, env=ENV,
+                )
+                if cp_r.returncode == 0 and os.path.lexists(dest):
+                    try:
+                        if os.path.isdir(path) and not os.path.islink(path):
+                            shutil.rmtree(path)
+                        else:
+                            os.unlink(path)
+                        reflink_ok = True
+                    except OSError:
+                        pass
+                if not reflink_ok and os.path.lexists(dest) and os.path.lexists(path):
+                    try:
+                        if os.path.isdir(dest) and not os.path.islink(dest):
+                            shutil.rmtree(dest, ignore_errors=True)
+                        else:
+                            os.unlink(dest)
+                    except OSError:
+                        pass
+            if not reflink_ok:
+                shutil.move(path, str(dest))
     finally:
         for p, modo in reversed(restaurar):
             if p == path:
@@ -11529,6 +11598,10 @@ class H(BaseHTTPRequestHandler):
                     aviso = getattr(remover_gamerunner, "ultimo_aviso", "")
                     if aviso:
                         resp["aviso"] = aviso
+                    est = getattr(remover_gamerunner, "ultimo_estado", None) or {}
+                    if est.get("steam_pendente"):
+                        resp["steam_pendente"] = True
+                        resp["steam_fallback_path"] = est.get("steam_fallback_path") or ""
                 return self._send(200, resp)
             except Exception as e:  # noqa: BLE001
                 return self._send(200, {"ok": False, "error": str(e)})
@@ -16302,6 +16375,7 @@ function unModal(){
       +`<details class="un-sec" open><summary>Sai junto <span>${num(sai.length)} · ${fmt(total)}</span></summary>${unList(sai,"Nada marcado para sair.")}</details>`
       +`<details class="un-sec" open><summary>Fica no sistema <span>${num(fica.length)}</span></summary>${unList(fica,ficaVazioTexto({desinstalado:jogo.status==="desinstalado",naoConfirmado:jogo.status!=="instalado"&&jogo.status!=="desinstalado",remJogo,remDados}))}</details>`
       +`<div class="tip mt10">O que vai para a <b>Lixeira</b> dá para restaurar depois; o espaço só é liberado quando ela for esvaziada.${jogo.acao==="steam"&&remJogo?" O jogo da Steam é apagado pela Steam, sem Lixeira.":""}</div>`
+      +(u.erro_permissao?`<div class="warnbox mt10"><b>Permissão:</b> ${esc(u.erro_permissao)}</div>`:"")
       +`<div class="warnbox mt10"><b>Atenção:</b> ${remDados?"o save dentro do prefixo sai junto. ":""}${remJogo?"o jogo deixa de abrir até reinstalar/restaurar. ":""}Confira a lista acima antes de continuar.</div>`
       +`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmuninstall" ${sai.length?"":"disabled"}>Remover · ${fmt(total)}</button></div></div>`;
   }
@@ -16351,8 +16425,13 @@ function unModal(){
     h=`<div class="un-wrap">${unHead(r,"Desinstalando…","un-run-ic")}<div class="mut">Removendo ${num(itens.length)} ${itens.length===1?"pacote":"pacotes"} · cerca de <span class="fw600">${fmt(r.kind==="orfaos"||r.kind==="opcionais"?u.size:chosenSize)}</span>. Pode aparecer um pedido de senha — não feche o aplicativo.</div><div class="un-bar"><i></i></div><div class="un-sec"><summary>Removendo agora</summary><ul class="un-list un-run-list">${itens.slice(0,12).map((i,j)=>`<li style="animation-delay:${j*0.14}s"><span><span class="nm">${esc(i.display||i.name)}</span></span><em>${fmt(i.size||0)}</em></li>`).join("")}${itens.length>12?`<li><span class="mut">e mais ${itens.length-12} pacotes…</span></li>`:""}</ul></div></div>`;
   }
   else if(u.state==="done"){
-    const titulo=r.kind==="orfaos"?"Dependências órfãs removidas":r.kind==="opcionais"?"Pacotes opcionais removidos":esc(r.title)+" desinstalado";
-    h=`<div class="un-wrap un-done"><svg class="un-check" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M20 33l8 8 16-17"/></svg><h4>${titulo}${S.dry?" (simulação)":""}</h4><div class="mut">${S.dry?"Modo simulação: nada foi removido.":(r.kind==="manual"||r.kind==="gamerunner")?`Movido para a Lixeira: <span class="fw600">${fmt(u.freed||0)}</span>. O espaço é liberado ao esvaziá-la.`:`Foram liberados cerca de <span class="fw600">${fmt(u.freed!=null?u.freed:chosenSize)}</span>. A lista de aplicativos já foi atualizada.`}</div>${u.aviso?`<div class="warnbox mt10" style="text-align:left">${esc(u.aviso)}</div>`:""}<div class="btns" style="justify-content:center"><button class="btn pri" data-a="closemodal">Fechar</button></div></div>`;
+    const steamPend=!!u.steamPendente&&!S.dry;
+    const nadaRemovido=!S.dry&&!steamPend&&(u.freed||0)===0&&!!u.aviso;
+    const titulo=steamPend?"Aguardando confirmação na Steam":nadaRemovido?"Nada foi removido":r.kind==="orfaos"?"Dependências órfãs removidas":r.kind==="opcionais"?"Pacotes opcionais removidos":esc(r.title)+" desinstalado";
+    const icHtml=(steamPend||nadaRemovido)?`<div style="font-size:42px;color:var(--warn);margin-bottom:6px">${svg("alert")}</div>`:`<svg class="un-check" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M20 33l8 8 16-17"/></svg>`;
+    const fallBtn=(steamPend&&u.steamFallbackPath)?`<button class="btn dng" data-a="unforcegametrash">Steam não abriu? Mover pasta para a Lixeira</button>`:"";
+    const closeAct=steamPend?"unclosesteam":"closemodal";
+    h=`<div class="un-wrap un-done">${icHtml}<h4>${titulo}${S.dry?" (simulação)":""}</h4><div class="mut">${S.dry?"Modo simulação: nada foi removido.":(r.kind==="manual"||r.kind==="gamerunner")?`Movido para a Lixeira: <span class="fw600">${fmt(u.freed||0)}</span>. O espaço é liberado ao esvaziá-la.`:`Foram liberados cerca de <span class="fw600">${fmt(u.freed!=null?u.freed:chosenSize)}</span>. A lista de aplicativos já foi atualizada.`}</div>${u.aviso?`<div class="warnbox mt10" style="text-align:left">${esc(u.aviso)}</div>`:""}<div class="btns" style="justify-content:center;flex-wrap:wrap">${fallBtn}<button class="btn pri" data-a="${closeAct}">Fechar</button></div></div>`;
   }
   else if(u.aberto){
     const procs=(u.processos||[]).map(x=>`<li><span>${esc(x.nome)} <span class="mut">· PID ${x.pid}</span></span><span class="onde">${esc(x.onde)}</span></li>`).join("");
@@ -16378,15 +16457,24 @@ async function closeManual(forcar){
   S.un=Object.assign({},u,{state:"error",error:x.error||"erro",aberto:!!x.aberto,travado:!!x.travado,processos:x.processos||u.processos||[]});
   unModal();
 }
-async function runUninstall(){
-  const u=S.un;if(!u||u.state!=="ready")return;const r=u.r;
+async function runUninstall(opts){
+  const u=S.un;if(!u||(u.state!=="ready"&&!(opts&&opts.forceGameTrash)))return;const r=u.r;
+  const forceGameTrash=!!(opts&&opts.forceGameTrash);
   if(r.kind==="pacman"&&!(await pedirSenha())){unModal();return}
   S.un=Object.assign({},u,{state:"running"});unModal();
-  try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",extras:u.extras||[],confirmou_fora_home:!!u.confirmouFora,com_deps:(u.choice||"com")==="com",remove_data:!!u.removeData,remove_game:!!u.removeGame,remove_prefix_data:u.removePrefixData!==false});
-    S.un=x.ok?Object.assign({},u,{state:"done",freed:x.freed,aviso:x.aviso||""}):Object.assign({},u,{state:"error",error:x.error});
+  try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",extras:u.extras||[],confirmou_fora_home:!!u.confirmouFora,com_deps:(u.choice||"com")==="com",remove_data:!!u.removeData,remove_game:forceGameTrash?true:!!u.removeGame,remove_prefix_data:forceGameTrash?false:(u.removePrefixData!==false),force_game_trash:forceGameTrash});
+    S.un=x.ok?Object.assign({},u,{state:"done",freed:x.freed,aviso:x.aviso||"",steamPendente:!!x.steam_pendente,steamFallbackPath:x.steam_fallback_path||""}):Object.assign({},u,{state:"error",error:x.error});
   }catch(e){S.un=Object.assign({},u,{state:"error",error:String(e)})}
   unModal();
-  if(S.un&&S.un.state==="done"){await loadApps(true);S.use={state:"idle",data:{}};loadUse(true);loadTrash();loadHist();refreshDisks()}
+  if(S.un&&S.un.state==="done"){
+    if(!S.dry&&!S.un.steamPendente&&S.apps&&r.kind==="gamerunner"){
+      S.apps.games=(S.apps.games||[]).filter(g=>g.id!==r.id&&g.path!==r.path);
+      S.apps.game_runners=(S.apps.game_runners||[]).filter(g=>g.id!==r.id&&g.path!==r.path);
+      if(S.appSel)S.appSel.delete(r.kind+":"+r.id);
+      if(S.view==="apps")renderApps(true);
+    }
+    loadApps(true);S.use={state:"idle",data:{}};loadUse(true);loadTrash();loadHist();refreshDisks()
+  }
 }
 async function bulkUninstallModal(){
   const items=[...(S.appSel?S.appSel.values():[])];
@@ -18130,8 +18218,8 @@ Object.assign(I18N,{"Incluir o jogo instalado": "Include the installed game", "I
 Object.assign(I18N,{"Nada fica: o jogo já estava desinstalado e os dados saem.":"Nothing stays: the game was already uninstalled and the data is removed.","Nada fica: os jogos já estavam desinstalados e os dados saem.":"Nothing stays: the games were already uninstalled and the data is removed.","Nada fica dos dados: os dados saem e o jogo não foi confirmado.":"No data stays: the data is removed and the game was not confirmed.","Nada fica: jogo e dados saem.":"Nothing stays: game and data are removed.","Nada fica: jogos e dados saem.":"Nothing stays: games and data are removed.","Nada fica do que foi selecionado.":"Nothing from the selection stays.","Os jogos já estão desinstalados; restaram só os prefixos/saves.":"The games are already uninstalled; only the prefixes/saves remain.","Nenhum jogo instalado removível na seleção.":"No removable installed game in the selection.","Jogo instalado não entra:":"Installed game is not included:","Só os dados podem sair por aqui.":"Only the data can be removed here.","Remover":"Remove","itens selecionados":"selected items"});
 Object.assign(I18N_ES,{"Incluir o jogo instalado": "Incluir el juego instalado", "Incluir os jogos instalados": "Incluir los juegos instalados", "Incluir os dados do jogo (prefixo/save da Steam)": "Incluir los datos del juego (prefijo/partida de Steam)", "Incluir os dados dos jogos (prefixos/saves)": "Incluir los datos de los juegos (prefijos/partidas)", "Dados do jogo (prefixo/save)": "Datos del juego (prefijo/partida)", "Save fora do prefixo": "Partida fuera del prefijo", "Sai junto": "Sale junto", "Fica no sistema": "Queda en el sistema", "Continua instalado": "Sigue instalado", "Continua guardado": "Sigue guardado", "Nada marcado para sair.": "Nada marcado para salir.", "espaço liberado na opção escolhida": "espacio liberado con la opción elegida", "item sai": "elemento sale", "itens saem": "elementos salen", "item fica": "elemento queda", "itens ficam": "elementos quedan", "revisar antes de remover": "revisar antes de eliminar", "Só sai o que estiver marcado abaixo": "Solo sale lo que esté marcado abajo", "Desinstala pela Steam": "Se desinstala por Steam", "jogo instalado": "juego instalado", "jogo instalado só sai se marcar no próximo passo": "el juego instalado solo sale si lo marcas en el siguiente paso", "O jogo já está desinstalado; restou só o prefixo/save.": "El juego ya está desinstalado; solo queda el prefijo/partida."});
 Object.assign(I18N_ES,{"Nada fica: o jogo já estava desinstalado e os dados saem.":"No queda nada: el juego ya estaba desinstalado y los datos salen.","Nada fica: os jogos já estavam desinstalados e os dados saem.":"No queda nada: los juegos ya estaban desinstalados y los datos salen.","Nada fica dos dados: os dados saem e o jogo não foi confirmado.":"No quedan datos: los datos salen y el juego no fue confirmado.","Nada fica: jogo e dados saem.":"No queda nada: salen el juego y los datos.","Nada fica: jogos e dados saem.":"No queda nada: salen los juegos y los datos.","Nada fica do que foi selecionado.":"No queda nada de lo seleccionado.","Os jogos já estão desinstalados; restaram só os prefixos/saves.":"Los juegos ya están desinstalados; solo quedan los prefijos/partidas.","Nenhum jogo instalado removível na seleção.":"Ningún juego instalado eliminable en la selección.","Jogo instalado não entra:":"El juego instalado no entra:","Só os dados podem sair por aqui.":"Solo los datos pueden salir por aquí.","Remover":"Eliminar","itens selecionados":"elementos seleccionados"});
-Object.assign(I18N,{"Jogo instalado (Steam Proton). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Installed game (Steam Proton). Uninstalls through Steam; if there is a prefix/save, you choose in the confirmation.","Jogo instalado (Steam Nativo). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Installed game (Steam Native). Uninstalls through Steam; if there is a prefix/save, you choose in the confirmation."});
-Object.assign(I18N_ES,{"Jogo instalado (Steam Proton). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Juego instalado (Steam Proton). Se desinstala por Steam; si hay prefijo/partida, eliges en la confirmación.","Jogo instalado (Steam Nativo). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Juego instalado (Steam Nativo). Se desinstala por Steam; si hay prefijo/partida, eliges en la confirmación."});
+Object.assign(I18N,{"Jogo instalado (Steam Proton). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Installed game (Steam Proton). Uninstalls through Steam; if there is a prefix/save, you choose in the confirmation.","Jogo instalado (Steam Nativo). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Installed game (Steam Native). Uninstalls through Steam; if there is a prefix/save, you choose in the confirmation.","Aguardando confirmação na Steam":"Waiting for Steam confirmation","Steam não abriu? Mover pasta para a Lixeira":"Steam didn't open? Move folder to Trash","Nada foi removido":"Nothing was removed"});
+Object.assign(I18N_ES,{"Jogo instalado (Steam Proton). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Juego instalado (Steam Proton). Se desinstala por Steam; si hay prefijo/partida, eliges en la confirmación.","Jogo instalado (Steam Nativo). Desinstala pela Steam; se houver prefixo/save, você escolhe na confirmação.":"Juego instalado (Steam Nativo). Se desinstala por Steam; si hay prefijo/partida, eliges en la confirmación.","Aguardando confirmação na Steam":"Esperando confirmación en Steam","Steam não abriu? Mover pasta para a Lixeira":"¿Steam no abrió? Mover carpeta a la Papelera","Nada foi removido":"No se eliminó nada"});
 async function loadDeps(){try{S.deps=await api("/api/deps/status")}catch(e){S.deps=null}return S.deps}
 /* Símbolos autorais desta tela: traço 1.7, cantos vivos, um gesto por peça. */
 const DEPS_SYMBOLS={
@@ -18672,6 +18760,8 @@ document.addEventListener("click",async ev=>{
   else if(a==="unremjogo"){if(S.un&&S.un.state==="ready"){S.un.removeGame=!S.un.removeGame;unModal()}}
   else if(a==="unremdados"){if(S.un&&S.un.state==="ready"){S.un.removePrefixData=S.un.removePrefixData===false;unModal()}}
   else if(a==="confirmuninstall"){runUninstall()}
+  else if(a==="unforcegametrash"){runUninstall({forceGameTrash:true})}
+  else if(a==="unclosesteam"){modal("");loadApps(true);refreshDisks()}
   else if(a==="unclose"){closeManual(false)}
   else if(a==="unforceclose"){closeManual(true)}
   else if(a==="orphans"){startUninstall({title:"dependências inúteis",kind:"orfaos",id:"orfaos",size:0,sub:""})}
