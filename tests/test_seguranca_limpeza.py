@@ -148,6 +148,22 @@ class SegurancaLimpezaTests(unittest.TestCase):
         self.assertNotIn('"cache","thumbs","flatpakcache"', html)
         self.assertIn('data-a="appprotect"', html)
         self.assertIn('data-a="protectitem"', html)
+        # cadeado do Proteger: estado, animacao apos salvar e Desinstalar apagado
+        self.assertIn("btn-protect", html)
+        self.assertIn("lock-shackle", html)
+        self.assertIn("animateProtect(el,prot)", html)
+        self.assertIn("Protegido por você. Desproteja para desinstalar.", html)
+        # abas de Aplicativos grudadas junto da busca ao rolar
+        self.assertIn("stickybar apps-sticky", html)
+        # tooltip preso (2026-12-31): linha sem title nativo, guarda de scroll/clique
+        self.assertNotIn('title="Ver detalhes de', html)
+        self.assertIn('aria-label="Ver detalhes de', html)
+        self.assertIn("hideNativeTip", html)
+        self.assertIn('document.addEventListener("scroll",hideNativeTip', html)
+        # sticky sem vao: drybar escondido nao empurra a barra; fundo solido
+        self.assertIn("body:has(.drybar:not([hidden])) .apps-sticky{top:38px}", html)
+        self.assertIn(".apps-sticky{background:var(--bg)", html)
+        self.assertIn("${tabsRow}", html)
         self.assertIn("Perfil — confira", html)
         # traducoes novas depois das listas I18N
         self.assertGreater(html.index('Object.assign(I18N,{"Perfil — confira"'),

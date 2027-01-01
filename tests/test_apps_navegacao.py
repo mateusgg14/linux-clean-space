@@ -7,7 +7,8 @@ conteudo continuava na tela anterior (Verificacao profunda).
 
 Este teste carrega o script embutido no Node com dados de exemplo, simula os
 cliques da sidebar (todas as abas, incluindo scan -> apps) e exige que o
-conteudo de cada tela apareca, nos modos simples e avancado.
+conteudo de cada tela apareca. Aplicativos e tela unica (sem Simples/Avancado,
+filtros fechados por padrao, selo de filtros ativos); o modo so vale no scan.
 """
 import re
 import shutil
@@ -104,12 +105,20 @@ HARNESS = r"""
   let h=await click('scan');
   check('scan abre',S.view==='scan'&&h.includes('Verificação profunda'));
   h=await click('apps');
-  check('apps abre depois do scan (simples)',S.view==='apps'&&h.includes('Aplicativos instalados')&&h.includes('appum'));
-  check('apps simples tem barrinha de tamanho',h.includes('szbar'));
+  check('apps abre depois do scan',S.view==='apps'&&h.includes('Aplicativos instalados')&&h.includes('appum'));
+  check('apps tem barrinha de tamanho',h.includes('szbar'));
+  check('apps sem alternador Simples/Avancado',!h.includes('modo-sw')&&!h.includes('data-a="setmodo"'));
+  check('filtros fechados por padrao',!h.includes('fb-filters')&&!h.includes('Filtros de texto na busca'));
   S.modo='avancado';renderApps();
   h=document.querySelector('#app').innerHTML||'';
-  check('apps avancado renderiza',h.includes('apps-stats')&&h.includes('szbar'));
-  S.modo='simples';
+  check('modo avancado nao muda Aplicativos',!h.includes('modo-sw')&&!h.includes('adv-list')&&h.includes('appum'));
+  S.uf='now';renderApps();
+  h=document.querySelector('#app').innerHTML||'';
+  check('selo de filtro ativo com limpar visivel',h.includes('filt-badge')&&h.includes('data-a="clearfilters"')&&!h.includes('fb-filters'));
+  S.filtersOpen=true;renderApps();
+  h=document.querySelector('#app').innerHTML||'';
+  check('filtros abrem no clique com resumo',h.includes('fb-filters')&&h.includes('apps-filter-summary')&&h.includes('Filtros de texto na busca'));
+  S.uf='all';S.filtersOpen=false;S.modo='simples';renderApps();
   for(const [v,marca] of [['home','Visão geral'],['trash','Lixeira'],['hd','Integridade do disco'],
                           ['phone','Celular (Android)'],['settings','Configurações'],['apps','Aplicativos instalados'],
                           ['scan','Verificação profunda'],['apps','Aplicativos instalados']]){

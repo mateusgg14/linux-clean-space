@@ -612,6 +612,53 @@ def icone_flatpak(app_id):
     return _escolher_icone(cand)
 
 
+def _nome_icone_pacote(ident):
+    """(nome amigável, ícone) de um pacote pelo .desktop, se houver."""
+    for stem, (nome, wm) in _indice_desktop().items():
+        if stem == ident or (wm and wm.lower() == str(ident).lower()):
+            cand = [_DESKTOP_ICONE.get(stem, ""), ident]
+            return nome, _escolher_icone([c for c in cand if c])
+    return ident, _escolher_icone([ident])
+
+
+def info_protegidos(cfg):
+    """Nome amigável + ícone de cada item protegido, p/ o modal.
+
+    Chaves: a entrada de apps_protegidos ("flatpak:im.riot.Riot"),
+    "pacman:<pacote>" p/ protegidos_extra e o caminho p/ exclusoes.
+    Só leitura de .desktop/ícones locais; sem rede e sem tocar na config.
+    """
+    info = {}
+    for entrada in cfg.get("apps_protegidos", []) or []:
+        entrada = str(entrada)
+        kind, _, ident = entrada.partition(":")
+        if not ident:
+            kind, ident = "app", entrada
+        if kind == "flatpak":
+            nome, icone = nome_flatpak(ident), icone_flatpak(ident)
+        elif kind == "pacman":
+            nome, icone = _nome_icone_pacote(ident)
+        elif kind == "cache":
+            nome, icone = nome_amigavel_cache(ident), icone_de(ident)
+        else:  # manual/gamerunner: ident costuma ser caminho
+            base = os.path.basename(str(ident).rstrip("/")) or ident
+            nome, icone = base, icone_de(base)
+        info[entrada] = {"nome": nome, "icon": icone}
+    for pkg in cfg.get("protegidos_extra", []) or []:
+        nome, icone = _nome_icone_pacote(str(pkg))
+        info.setdefault("pacman:" + str(pkg), {"nome": nome, "icon": icone})
+    cache_home = str(HOME / ".cache") + "/"
+    for caminho in cfg.get("exclusoes", []) or []:
+        caminho = str(caminho)
+        base = os.path.basename(caminho.rstrip("/")) or caminho
+        if caminho.startswith(cache_home):
+            nome, icone = nome_amigavel_cache(base), icone_de(base)
+        else:
+            nome, icone = base, ""
+        info[caminho] = {"nome": nome, "icon": icone, "pasta": True}
+    return info
+
+
 class Cat:
     root = False
     restauravel = False  # True = a limpeza vai para a lixeira do sistema (dá para restaurar)
@@ -1339,6 +1386,7 @@ def steam_bibliotecas():
     """Pastas de biblioteca da Steam lidas do libraryfolders.vdf (além dos locais padrão)."""
     bases = [HOME / ".local/share/Steam", HOME / ".steam/steam",
              HOME / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+             HOME / "snap/steam/common/.local/share/Steam",
              HOME / ".steam/root"]
     libs = set(bases)
     for b in bases:
@@ -2553,9 +2601,14 @@ def _game_runner_roots():
     ]
 
 
-def _steam_app_names():
-    """Mapa appid -> nome real do jogo a partir dos appmanifest_*.acf da Steam."""
-    nomes = {}
+def _steam_manifestos():
+    """{appid: {name, install_path, state}} dos appmanifest_*.acf das bibliotecas.
+
+    install_path é steamapps/common/<installdir>; state é o StateFlags
+    (bit 4 = instalação completa). Manifesto presente é a prova de que a
+    Steam considera o jogo instalado naquela biblioteca.
+    """
+    manifestos = {}
     for lib in steam_bibliotecas():
         sa = Path(lib) / "steamapps"
         if not sa.is_dir():
@@ -2566,13 +2619,1745 @@ def _steam_app_names():
                     txt = acf.read_text(encoding="utf-8", errors="ignore")
                 except OSError:
                     continue
-                m_id = re.search(r'"appid"\s+"(\d+)"', txt)
-                m_nm = re.search(r'"name"\s+"([^"]+)"', txt)
-                if m_id and m_nm:
-                    nomes[m_id.group(1)] = m_nm.group(1)
+                def campo(chave):
+                    m = re.search(r'"%s"\s+"([^"]*)"' % chave, txt)
+                    return m.group(1) if m else ""
+                appid, nome = campo("appid"), campo("name")
+                if not (appid.isdigit() and nome):
+                    continue
+                installdir = campo("installdir")
+                try:
+                    state = int(campo("StateFlags") or 0)
+                except ValueError:
+                    state = 0
+                manifestos[appid] = {
+                    "name": nome,
+                    "install_path": str(sa / "common" / installdir) if installdir else "",
+                    "state": state,
+                }
+        except OSError:
+            continue
+    return manifestos
+
+
+def _steam_app_names():
+    """Mapa appid -> nome real do jogo a partir dos appmanifest_*.acf da Steam."""
+    return {appid: m["name"] for appid, m in _steam_manifestos().items()}
+
+
+
+# ---------- nome do jogo dos prefixos Steam (compatdata) ----------
+# Três verificações, nesta ordem, parando na primeira que resolver:
+# 1. Steam local: atalhos não-Steam (shortcuts.vdf) — jogo de fora adicionado na biblioteca.
+# 2. Steam local: jogos da loja (appmanifest_*.acf e, se existir, appcache/appinfo.vdf).
+# 3. Internet: API pública da loja, só para AppID em faixa normal, com cache local.
+_STEAM_ID_ATALHO_MIN = 1 << 31  # ids gerados de atalho não-Steam ficam acima disso
+_STEAM_NOME_NEG_VALIDADE = 30 * 86400      # "não achei" definitivo (jogo fora da loja)
+_STEAM_NOME_NEG_TRANSIENTE = 6 * 3600      # falha de rede: tenta de novo mais tarde
+_steam_nome_cache_mem = None
+_steam_nome_buscando = set()
+_steam_nome_lock = threading.Lock()
+
+
+def _limpar_nome_atalho(nome):
+    """Nome exibível do atalho: sem .exe/.sh e sem espaços/aspas das pontas. Não inventa nada."""
+    n = str(nome or "").strip().strip('"').strip()
+    n = re.sub(r"\.(exe|sh|bat|lnk)$", "", n, flags=re.I).strip()
+    return n
+
+
+def _parse_shortcuts_vdf(dados: bytes):
+    """Parseia o shortcuts.vdf binário da Steam. Retorna {appid_str: {name, exe, icon}}.
+
+    Formato: 0x00 nome\0 filhos 0x08 | 0x01 nome\0 valor\0 | 0x02 nome\0 int32 LE.
+    O appid do atalho é int32 com sinal; o compatdata usa o mesmo número sem sinal.
+    Qualquer erro de formato retorna {} — atalho ilegível nunca quebra a listagem.
+    """
+    def ler_str(i):
+        j = dados.find(b"\x00", i)
+        if j < 0:
+            raise ValueError("string sem fim")
+        return dados[i:j].decode("utf-8", "ignore"), j + 1
+
+    def ler_obj(i, profundidade):
+        if profundidade > 12:
+            raise ValueError("aninhado demais")
+        obj = {}
+        while i < len(dados):
+            tipo = dados[i]
+            i += 1
+            if tipo == 0x08:
+                return obj, i
+            nome, i = ler_str(i)
+            if tipo == 0x00:
+                filho, i = ler_obj(i, profundidade + 1)
+                obj[nome] = filho
+            elif tipo == 0x01:
+                valor, i = ler_str(i)
+                obj[nome] = valor
+            elif tipo == 0x02:
+                if i + 4 > len(dados):
+                    raise ValueError("int truncado")
+                obj[nome] = struct.unpack_from("<i", dados, i)[0]
+                i += 4
+            elif tipo == 0x07:
+                if i + 8 > len(dados):
+                    raise ValueError("uint64 truncado")
+                obj[nome] = struct.unpack_from("<Q", dados, i)[0]
+                i += 8
+            else:
+                raise ValueError(f"tipo desconhecido {tipo}")
+        return obj, i
+
+    try:
+        raiz, _ = ler_obj(0, 0)
+    except Exception:
+        return {}
+    atalhos = raiz.get("shortcuts") if isinstance(raiz, dict) else None
+    if not isinstance(atalhos, dict):
+        return {}
+    saida = {}
+    for ent in atalhos.values():
+        if not isinstance(ent, dict):
+            continue
+        baixo = {str(k).lower(): v for k, v in ent.items()}
+        appid = baixo.get("appid")
+        nome = _limpar_nome_atalho(baixo.get("appname"))
+        if isinstance(appid, int):
+            saida[str(appid & 0xFFFFFFFF)] = {
+                "name": nome,
+                "exe": str(baixo.get("exe") or ""),
+                "icon": str(baixo.get("icon") or ""),
+                "startdir": str(baixo.get("startdir") or ""),
+            }
+    return saida
+
+
+def _steam_atalhos():
+    """Mapa appid -> atalho não-Steam, de todas as contas das bibliotecas conhecidas."""
+    mapa = {}
+    for lib in steam_bibliotecas():
+        userdata = Path(lib) / "userdata"
+        try:
+            contas = list(userdata.iterdir())
+        except OSError:
+            continue
+        for conta in contas:
+            arq = conta / "config" / "shortcuts.vdf"
+            try:
+                if not arq.is_file() or arq.stat().st_size > (8 << 20):
+                    continue
+                for appid, atalho in _parse_shortcuts_vdf(arq.read_bytes()).items():
+                    mapa.setdefault(appid, atalho)
+            except OSError:
+                continue
+    return mapa
+
+
+def _parse_appinfo_vdf(dados: bytes):
+    """Melhor esforço: {appid_str: nome} do appcache/appinfo.vdf (apps já vistos pela Steam).
+
+    Percorre as entradas (appid u32 + tamanho u32 + bloco) e procura o primeiro
+    campo de texto "name" dentro do bloco. Formatos com chaves indexadas ou
+    qualquer erro retornam o que deu pra ler (ou {}), sem quebrar a listagem.
+    """
+    nomes = {}
+    try:
+        if len(dados) < 8:
+            return nomes
+        magic = struct.unpack_from("<I", dados, 0)[0]
+        if magic not in (0x07564428, 0x07564429):
+            return nomes
+        i = 8  # magic + universe
+        if magic == 0x07564429:
+            i += 8  # offset da tabela de strings (formato novo)
+        while i + 8 <= len(dados):
+            appid, tamanho = struct.unpack_from("<II", dados, i)
+            i += 8
+            if appid == 0:
+                break
+            if tamanho <= 0 or i + tamanho > len(dados):
+                break
+            bloco = dados[i:i + tamanho]
+            i += tamanho
+            m = re.search(rb"\x01name\x00([^\x00]{1,200})\x00", bloco)
+            if m:
+                nome = m.group(1).decode("utf-8", "ignore").strip()
+                if nome:
+                    nomes[str(appid)] = nome
+    except Exception:
+        pass
+    return nomes
+
+
+def _steam_appinfo_nomes():
+    """Nomes do appinfo.vdf local, se existir. Ausência é normal e retorna {}."""
+    nomes = {}
+    for lib in steam_bibliotecas():
+        arq = Path(lib) / "appcache" / "appinfo.vdf"
+        try:
+            if not arq.is_file() or arq.stat().st_size > (256 << 20):
+                continue
+            nomes.update(_parse_appinfo_vdf(arq.read_bytes()))
         except OSError:
             continue
     return nomes
+
+
+def _steam_nome_cache_path():
+    return DATA_DIR / "cache" / "steam-nomes.json"
+
+
+def _steam_nome_cache():
+    global _steam_nome_cache_mem
+    if _steam_nome_cache_mem is None:
+        d = _ler_json(_steam_nome_cache_path(), {})
+        _steam_nome_cache_mem = d if isinstance(d, dict) else {}
+    return _steam_nome_cache_mem
+
+
+def _steam_nome_cache_salvar():
+    try:
+        caminho = _steam_nome_cache_path()
+        _garantir_dir_privado(caminho.parent)
+        tmp = caminho.with_suffix(".tmp")
+        tmp.write_text(json.dumps(_steam_nome_cache(), ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, caminho)
+    except OSError:
+        pass
+
+
+def _steam_nome_do_cache(appid):
+    """(nome_ou_None, precisa_buscar) a partir do cache local da API da loja."""
+    ent = _steam_nome_cache().get(str(appid))
+    if not isinstance(ent, dict):
+        return None, True
+    nome = ent.get("nome")
+    if nome:
+        return str(nome), False  # nome de jogo não muda: cache permanente
+    ts = ent.get("ts") or 0
+    validade = ent.get("validade") or _STEAM_NOME_NEG_VALIDADE
+    if time.time() - ts < validade:
+        return None, False
+    return None, True
+
+
+def _steam_buscar_nome_loja(appid):
+    """Consulta a API pública da loja. Retorna (nome, definitivo).
+
+    definitivo=True quando a loja respondeu (achou ou não existe lá);
+    False em falha de rede/HTTP, para o cache negativo durar pouco.
+    """
+    import urllib.request
+    url = f"https://store.steampowered.com/api/appdetails?appids={int(appid)}&filters=basic"
+    req = urllib.request.Request(url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+    try:
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            dados = json.loads(resp.read(1 << 20).decode("utf-8", "ignore"))
+    except Exception:
+        return None, False
+    ent = dados.get(str(appid)) if isinstance(dados, dict) else None
+    if not isinstance(ent, dict):
+        return None, False
+    if not ent.get("success"):
+        return None, True  # fora da loja (delistado ou nunca existiu)
+    nome = str((ent.get("data") or {}).get("name") or "").strip()
+    return (nome or None), True
+
+
+def _steam_resolver_nome_internet(appid, buscar=None):
+    """Verificação 3 (internet), com cache. Só AppID em faixa normal da loja."""
+    appid = str(appid)
+    if not appid.isdigit() or not (0 < int(appid) < _STEAM_ID_ATALHO_MIN):
+        return None
+    nome, precisa = _steam_nome_do_cache(appid)
+    if not precisa:
+        return nome
+    nome, definitivo = (buscar or _steam_buscar_nome_loja)(appid)
+    with _steam_nome_lock:
+        _steam_nome_cache()[appid] = {
+            "nome": nome,
+            "ts": int(time.time()),
+            "validade": _STEAM_NOME_NEG_VALIDADE if definitivo else _STEAM_NOME_NEG_TRANSIENTE,
+        }
+        _steam_nome_cache_salvar()
+    return nome
+
+
+def _steam_agendar_busca_nomes(appids):
+    """Busca nomes na internet em segundo plano, sem travar a tela.
+
+    Só é chamado quando a lista de Dependências de jogos é montada (tela
+    aberta/atualizada). Quando a resposta chega, o cache de apps é limpo e o
+    nome aparece na próxima atualização da lista.
+    """
+    pendentes = []
+    with _steam_nome_lock:
+        for appid in appids:
+            appid = str(appid)
+            if appid in _steam_nome_buscando:
+                continue
+            _nome, precisa = _steam_nome_do_cache(appid)
+            if precisa:
+                _steam_nome_buscando.add(appid)
+                pendentes.append(appid)
+    if not pendentes:
+        return
+
+    def _trabalho():
+        achou = False
+        for appid in pendentes:
+            try:
+                if _steam_resolver_nome_internet(appid):
+                    achou = True
+            except Exception:
+                pass
+            finally:
+                with _steam_nome_lock:
+                    _steam_nome_buscando.discard(appid)
+        if achou:
+            APPS_CACHE["data"] = None
+
+    threading.Thread(target=_trabalho, daemon=True, name="steam-nomes").start()
+
+
+# ---------- capa/foto do jogo dos prefixos (Steam e Heroic) ----------
+# Fontes, nesta ordem, genérico pra qualquer PC:
+# 1. Local Steam: grid personalizado, librarycache e ícone do atalho.
+# 2. Local Heroic: images-cache (sha256 da URL da arte) e icons/<app>.
+# 3. Internet em segundo plano, sem chave: CDN pública da Steam pelo appid,
+#    URL de arte que o Heroic já guardou, e — só para atalho não-Steam —
+#    busca pública da loja com match exato e inequívoco pelo nome.
+# Baixa uma vez, cacheia a miniatura fora do repositório e, sem foto,
+# a tela mantém a letra. Só appid/URL pública sai da máquina.
+_CAPA_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+_CAPA_NEG_VALIDADE = 30 * 86400
+_CAPA_NEG_TRANSIENTE = 6 * 3600
+_CAPA_VERSAO = 5  # subiu: positivo velho (poster) rebusca imagem larga em segundo plano
+_capa_cache_mem = None
+_capa_buscando = set()
+_capa_lock = threading.Lock()
+_NOMES_BUSCA_GENERICOS = {"alien", "game", "jogo", "play", "test", "teste", "launcher"}
+
+
+def _capa_dir():
+    return DATA_DIR / "cache" / "capas"
+
+
+def _imagem_valida(caminho):
+    """Arquivo de imagem de verdade (extensão ou magic bytes), tamanho são."""
+    try:
+        p = Path(caminho)
+        if not p.is_file():
+            return False
+        tam = p.stat().st_size
+        if tam < 512 or tam > (16 << 20):
+            return False
+        with p.open("rb") as f:
+            cab = f.read(16)
+    except OSError:
+        return False
+    return (cab.startswith(b"\xff\xd8\xff") or cab.startswith(b"\x89PNG")
+            or (cab[:4] == b"RIFF" and cab[8:12] == b"WEBP")
+            or cab.startswith((b"GIF87a", b"GIF89a")))
+
+
+def _capa_local_steam(appid, atalho=None):
+    """Capa já no PC: grid do usuário, librarycache da Steam, ícone do atalho."""
+    appid = str(appid)
+    for lib in steam_bibliotecas():
+        base = Path(lib)
+        # grid personalizado (capa que o usuário pôs na biblioteca)
+        try:
+            contas = list((base / "userdata").iterdir())[:20]
+        except OSError:
+            contas = []
+        for conta in contas:
+            grid = conta / "config" / "grid"
+            for nome in (f"{appid}_hero", appid, f"{appid}p"):
+                for ext in _CAPA_EXTS:
+                    cand = grid / f"{nome}{ext}"
+                    if _imagem_valida(cand):
+                        return str(cand)
+        # capas que a própria Steam baixou
+        cache = base / "appcache" / "librarycache" / appid
+        for nome in ("header.jpg", "capsule_616x353.jpg", "library_hero.jpg",
+                     "library_600x900.jpg", "capsule_231x87.jpg"):
+            cand = cache / nome
+            if _imagem_valida(cand):
+                return str(cand)
+    icone = str((atalho or {}).get("icon") or "").strip().strip('"')
+    if icone:
+        p = Path(os.path.expanduser(icone))
+        if p.suffix.lower() in _CAPA_EXTS and _imagem_valida(p):
+            return str(p)
+    return ""
+
+
+def _capa_local_heroic(chave, jogo=None):
+    """Capa já no PC pelo Heroic: icons/<app> e images-cache (sha256 da URL)."""
+    art = str((jogo or {}).get("art") or "")
+    for base in _heroic_bases():
+        for ext in _CAPA_EXTS:
+            cand = base / "icons" / f"{chave}{ext}"
+            if _imagem_valida(cand):
+                return str(cand)
+        if art.startswith(("http://", "https://")):
+            import hashlib
+            cand = base / "images-cache" / hashlib.sha256(art.encode()).hexdigest()
+            if _imagem_valida(cand):
+                return str(cand)
+    return ""
+
+
+def _capa_index():
+    global _capa_cache_mem
+    if _capa_cache_mem is None:
+        d = _ler_json(_capa_dir() / "capas.json", {})
+        _capa_cache_mem = d if isinstance(d, dict) else {}
+    return _capa_cache_mem
+
+
+def _capa_index_salvar():
+    try:
+        _garantir_dir_privado(_capa_dir())
+        caminho = _capa_dir() / "capas.json"
+        tmp = caminho.with_suffix(".tmp")
+        tmp.write_text(json.dumps(_capa_index(), ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, caminho)
+    except OSError:
+        pass
+
+
+def _capa_do_cache(chave):
+    """(caminho_ou_None, precisa_buscar) do cache local de capas baixadas."""
+    ent = _capa_index().get(str(chave))
+    if not isinstance(ent, dict):
+        return None, True
+    arquivo = ent.get("arquivo")
+    if arquivo:
+        cand = _capa_dir() / str(arquivo)
+        if _imagem_valida(cand):
+            # capa de versao antiga pode ser poster cortado: mostra ela,
+            # mas pede rebusca da imagem larga em segundo plano
+            return str(cand), int(ent.get("v") or 1) < _CAPA_VERSAO
+        return None, True
+    if int(ent.get("v") or 1) < _CAPA_VERSAO:
+        return None, True
+    ts = ent.get("ts") or 0
+    validade = ent.get("validade") or _CAPA_NEG_VALIDADE
+    if time.time() - ts < validade:
+        return None, False
+    return None, True
+
+
+def _baixar_imagem(url, timeout=4):
+    """Baixa uma imagem pública. Retorna (bytes, ext, definitivo).
+
+    definitivo=True quando o servidor respondeu que não há (404 etc.);
+    False em falha de rede, pro cache negativo durar pouco.
+    """
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            dados = resp.read(3 << 20)
+    except urllib.error.HTTPError:
+        return None, "", True
+    except Exception:
+        return None, "", False
+    if len(dados) < 512:
+        return None, "", True
+    if dados.startswith(b"\xff\xd8\xff"):
+        return dados, ".jpg", True
+    if dados.startswith(b"\x89PNG"):
+        return dados, ".png", True
+    if dados[:4] == b"RIFF" and dados[8:12] == b"WEBP":
+        return dados, ".webp", True
+    return None, "", True
+
+
+def _salvar_miniatura(chave, dados, ext):
+    """Grava a capa no cache do usuário (miniatura se der, senão o original)."""
+    import hashlib
+    nome = hashlib.sha256(str(chave).encode()).hexdigest()[:32] + ext
+    destino = _capa_dir() / nome
+    try:
+        _garantir_dir_privado(_capa_dir())
+        try:
+            import io
+            from PIL import Image
+            img = Image.open(io.BytesIO(dados))
+            img.thumbnail((720, 720))
+            if img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+            tmp = destino.with_suffix(".tmp")
+            img.save(tmp, "JPEG", quality=82)
+            os.replace(tmp, destino.with_suffix(".jpg"))
+            return destino.with_suffix(".jpg").name
+        except Exception:
+            pass
+        tmp = destino.with_suffix(".tmp")
+        tmp.write_bytes(dados)
+        os.replace(tmp, destino)
+        return nome
+    except OSError:
+        return ""
+
+
+def _steam_capa_urls(appid):
+    base = f"https://cdn.cloudflare.steamstatic.com/steam/apps/{int(appid)}"
+    return [f"{base}/header.jpg", f"{base}/capsule_616x353.jpg",
+            f"{base}/library_hero.jpg", f"{base}/library_600x900.jpg"]
+
+
+def _norm_busca_jogo(texto):
+    return re.sub(r"[^a-z0-9]", "", str(texto or "").lower())
+
+
+_PASTAS_GENERICAS_CAPA = {
+    "games", "game", "jogos", "jogo", "steam", "steamapps", "common",
+    "downloads", "download", "biblioteca", "library", "hd", "hd2", "ssd",
+    "disco", "drive", "program files", "program files (x86)", "users",
+    "home", "mnt", "media", "run", "opt", "var", "tmp",
+}
+
+
+def _limpar_nome_pasta_jogo(nome):
+    """Limpa nome de pasta/exe pra virar candidato de busca na loja.
+
+    Tira sufixo de repack/plataforma/versao sem inventar nome novo.
+    """
+    texto = str(nome or "").strip().strip('"')
+    texto = re.sub(r"\.(exe|sh|bat|lnk)$", "", texto, flags=re.I)
+    texto = re.sub(r"[\[\(][^\]\)]*[\]\)]", " ", texto)
+    for _ in range(4):
+        novo = re.sub(
+            r"[-_. ]+(steamrip(\.com)?|gog|fitgirl|repack|windows|win64|win32|"
+            r"x64|x86|linux|portable|full|complete|edition|goty|remastered|com|net|org)$",
+            "", texto, flags=re.I)
+        novo = re.sub(r"[-_. ]+(v?\d+(\.\d+)+|build[-_. ]?\S+|version[-_. ]?\S+)$",
+                      "", novo, flags=re.I)
+        novo = re.sub(r"[-_. ][a-zA-Z]-\d+$", "", novo)
+        if novo == texto:
+            break
+        texto = novo
+    return re.sub(r"\s+", " ", texto).strip(" -_.")
+
+
+def _candidatos_nome_capa(nome_jogo, caminho_jogo):
+    """Nomes pra tentar na loja, em ordem: nome do atalho, pastas do exe.
+
+    O exe costuma ter nome interno (sigla, nome do motor) e a pasta onde o
+    jogo esta instalado tem o nome de verdade. Cada candidato ainda precisa
+    de match exato e inequivoco na loja: candidato errado so nao acha nada.
+    """
+    brutos = [nome_jogo]
+    caminho = str(caminho_jogo or "").strip().strip('"')
+    if caminho:
+        pasta = Path(caminho)
+        if pasta.suffix.lower() in (".exe", ".sh", ".bat", ".lnk"):
+            pasta = pasta.parent
+        for _ in range(3):
+            if not pasta.name:
+                break
+            brutos.append(pasta.name)
+            pasta = pasta.parent
+    candidatos, vistos = [], set()
+
+    def adicionar(texto):
+        texto = _limpar_nome_pasta_jogo(texto)
+        chave = _norm_busca_jogo(texto)
+        if (len(chave) < 4 or chave in vistos
+                or chave in _NOMES_BUSCA_GENERICOS
+                or texto.lower() in _PASTAS_GENERICAS_CAPA):
+            return
+        primeiro = re.split(r"[-_. ]+", texto.lower())[0]
+        if primeiro in ("games", "jogos", "steam", "downloads", "download",
+                        "biblioteca", "library") and ("-" in texto or " " in texto):
+            return
+        vistos.add(chave)
+        candidatos.append(texto)
+
+    for bruto in brutos:
+        adicionar(bruto)
+        adicionar(re.sub(r"[-_.]+", " ", str(bruto or "")))
+        adicionar(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ",
+                         _limpar_nome_pasta_jogo(bruto)))
+    return candidatos[:6]
+
+
+def _capa_local_pasta_jogo(caminho_jogo):
+    """Arte que ja veio na pasta do jogo (cover/header/capsule...), se houver.
+
+    Ultimo recurso pra jogo fora da loja. So imagem com nome de arte na pasta
+    do exe ou na pasta-mae, nunca textura/screenshot qualquer do jogo.
+    """
+    caminho = str(caminho_jogo or "").strip().strip('"')
+    if not caminho:
+        return ""
+    pasta = Path(caminho)
+    if pasta.suffix.lower() in (".exe", ".sh", ".bat", ".lnk"):
+        pasta = pasta.parent
+    palavras = ("cover", "header", "capsule", "hero", "banner", "library",
+                "keyart", "boxart", "poster", "logo", "icon", "artwork")
+    melhor = None
+    for raiz in (pasta, pasta.parent):
+        try:
+            entradas = list(raiz.iterdir())[:200]
+        except OSError:
+            continue
+        for ent in entradas:
+            if ent.suffix.lower() not in _CAPA_EXTS:
+                continue
+            nome = ent.name.lower()
+            pontos = next((len(palavras) - i for i, w in enumerate(palavras)
+                           if w in nome), 0)
+            if not pontos or not _imagem_valida(ent):
+                continue
+            try:
+                tam = ent.stat().st_size
+            except OSError:
+                continue
+            if tam < 8192:
+                continue
+            if melhor is None or (pontos, tam) > melhor[0]:
+                melhor = ((pontos, tam), str(ent))
+    return melhor[1] if melhor else ""
+
+
+def _importar_capa_local(chave, caminho):
+    """Copia a arte local pra cache do app (caminho servivel) e indexa."""
+    try:
+        dados = Path(caminho).read_bytes()[:16 << 20]
+    except OSError:
+        return ""
+    ext = Path(caminho).suffix.lower()
+    if ext not in _CAPA_EXTS:
+        ext = ".jpg"
+    arquivo = _salvar_miniatura(chave, dados, ext)
+    if not arquivo:
+        return ""
+    with _capa_lock:
+        _capa_index()[str(chave)] = {"arquivo": arquivo, "ts": int(time.time()),
+                                     "validade": _CAPA_NEG_VALIDADE,
+                                     "v": _CAPA_VERSAO}
+        _capa_index_salvar()
+    return str(_capa_dir() / arquivo)
+
+
+def _steam_capa_urls_loja(appid, buscar_detalhes=None):
+    """URLs reais da arte larga via appdetails (jogo novo muda o caminho).
+
+    A CDN classica da 404 em jogo recente; a loja devolve header_image e
+    capsule_image com o caminho atual. So aceita https de steamstatic.
+    Retorna (urls, definitivo).
+    """
+    if buscar_detalhes is not None:
+        dados, definitivo = buscar_detalhes(appid)
+        if not definitivo:
+            return [], False
+    else:
+        import urllib.request
+        url = (f"https://store.steampowered.com/api/appdetails?appids={int(appid)}"
+               "&filters=basic")
+        req = urllib.request.Request(url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+        try:
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                dados = json.loads(resp.read(1 << 20).decode("utf-8", "ignore"))
+        except Exception:
+            return [], False
+    ent = dados.get(str(appid)) if isinstance(dados, dict) else None
+    info = ent.get("data") if isinstance(ent, dict) else None
+    if not isinstance(info, dict):
+        return [], True
+    urls = []
+    for campo in ("header_image", "capsule_image"):
+        u = str(info.get(campo) or "")
+        if u.startswith("https://") and ".steamstatic.com/" in u:
+            urls.append(u.split("?")[0])
+    return urls, True
+
+
+def _itch_capa_url(nome, buscar_itch=None):
+    """Capa no itch.io pra jogo fora da Steam: so titulo exato e inequivoco.
+
+    Le a busca publica do itch.io e casa o titulo do card com o nome pedido
+    (normalizado). Ambiguo, parecido ou sem capa retorna None: a tela mantem
+    a letra, nunca mostra foto de outro jogo. Retorna (url_ou_None, definitivo).
+    """
+    alvo = _norm_busca_jogo(nome)
+    if len(alvo) < 4 or alvo in _NOMES_BUSCA_GENERICOS:
+        return None, True
+    if buscar_itch is not None:
+        doc, definitivo = buscar_itch(nome)
+        if not definitivo:
+            return None, False
+    else:
+        import urllib.parse
+        import urllib.request
+        url = "https://itch.io/search?q=" + urllib.parse.quote(str(nome))
+        req = urllib.request.Request(
+            url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+        try:
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                doc = resp.read(2 << 20).decode("utf-8", "ignore")
+        except Exception:
+            return None, False
+    import html as _html
+    achados = []
+    for bloco in re.split(r'class="game_cell(?=[ "])', str(doc or ""))[1:40]:
+        titulo = re.search(r'class="title game_link"[^>]*>([^<]+)<', bloco)
+        capa = re.search(r'data-lazy_src="(https://img\.itch\.zone/[^"]+)"', bloco)
+        if titulo and capa and _norm_busca_jogo(_html.unescape(titulo.group(1))) == alvo:
+            achados.append(_html.unescape(capa.group(1)))
+    if len(set(achados)) != 1:
+        return None, True
+    return achados[0], True
+
+
+def _steam_buscar_appid_por_nome(nome, buscar=None):
+    """Busca pública da loja: só match exato (normalizado) e inequívoco.
+
+    nome junto casa com o nome com espaços da loja; nome genérico ou ambíguo retorna
+    None e a tela mantém a letra — nunca chuta capa de outro jogo.
+    Retorna (appid_ou_None, definitivo).
+    """
+    alvo = _norm_busca_jogo(nome)
+    if len(alvo) < 4 or alvo in _NOMES_BUSCA_GENERICOS:
+        return None, True
+    if buscar is not None:
+        itens, definitivo = buscar(nome)
+    else:
+        import urllib.parse
+        import urllib.request
+        termo = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(nome))
+        url = ("https://store.steampowered.com/api/storesearch/?term="
+               + urllib.parse.quote(termo) + "&l=english&cc=US")
+        req = urllib.request.Request(url, headers={"User-Agent": f"Linux-Clean-Space/{VERSAO}"})
+        try:
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                dados = json.loads(resp.read(1 << 20).decode("utf-8", "ignore"))
+        except Exception:
+            return None, False
+        itens = dados.get("items") if isinstance(dados, dict) else None
+        definitivo = True
+    if not isinstance(itens, list):
+        return None, definitivo
+    exatos = [i for i in itens if isinstance(i, dict)
+              and _norm_busca_jogo(i.get("name")) == alvo
+              and str(i.get("id") or "").isdigit()]
+    if len(exatos) != 1:
+        return None, definitivo
+    return str(exatos[0]["id"]), definitivo
+
+
+def _resolver_capa_internet(job, baixar=None, buscar=None, buscar_detalhes=None,
+                            buscar_itch=None):
+    """Baixa e cacheia a capa de um job. Retorna o caminho ou None."""
+    chave = str(job.get("chave") or "")
+    if not chave:
+        return None
+    caminho, precisa = _capa_do_cache(chave)
+    if not precisa:
+        return caminho
+    caminho_antigo = caminho
+    if baixar is not None and buscar_detalhes is None:
+        buscar_detalhes = lambda appid: ({}, True)
+    if baixar is not None and buscar_itch is None:
+        buscar_itch = lambda nome: ("", True)
+    baixar = baixar or _baixar_imagem
+    estado = {"definitivo": True}
+    arquivo = ""
+
+    def tentar_urls(urls):
+        for url in urls:
+            dados, ext, def_url = baixar(url)
+            if dados:
+                arq = _salvar_miniatura(chave, dados, ext)
+                if arq:
+                    return arq
+            estado["definitivo"] = estado["definitivo"] and def_url
+        return ""
+
+    def tentar_appid(appid):
+        arq = tentar_urls(_steam_capa_urls(appid))
+        if arq:
+            return arq
+        urls, def_loja = _steam_capa_urls_loja(appid, buscar_detalhes=buscar_detalhes)
+        estado["definitivo"] = estado["definitivo"] and def_loja
+        return tentar_urls(urls) if urls else ""
+
+    tipo = job.get("tipo")
+    if tipo == "steam-appid" and str(job.get("appid") or "").isdigit() \
+            and 0 < int(job["appid"]) < _STEAM_ID_ATALHO_MIN:
+        arquivo = tentar_appid(job["appid"])
+    elif tipo == "steam-nome":
+        nomes = job.get("nomes") or ([job.get("nome")] if job.get("nome") else [])
+        for nome in nomes:
+            appid, def_busca = _steam_buscar_appid_por_nome(nome, buscar=buscar)
+            estado["definitivo"] = estado["definitivo"] and def_busca
+            if not appid:
+                continue
+            arquivo = tentar_appid(appid)
+            if arquivo:
+                break
+        if not arquivo:
+            for nome in nomes:
+                url_itch, def_itch = _itch_capa_url(nome, buscar_itch=buscar_itch)
+                estado["definitivo"] = estado["definitivo"] and def_itch
+                if url_itch:
+                    arquivo = tentar_urls([url_itch])
+                    if arquivo:
+                        break
+    elif tipo == "heroic-url" and str(job.get("url") or "").startswith(("http://", "https://")):
+        arquivo = tentar_urls([str(job["url"])])
+    if not arquivo and caminho_antigo:
+        # rebusca falhou: fica a capa que ja tinha, sem tentar de novo ja
+        with _capa_lock:
+            _capa_index()[chave] = {
+                "arquivo": os.path.basename(caminho_antigo),
+                "ts": int(time.time()),
+                "validade": _CAPA_NEG_VALIDADE,
+                "v": _CAPA_VERSAO,
+            }
+            _capa_index_salvar()
+        return caminho_antigo
+    definitivo = True if arquivo else estado["definitivo"]
+    with _capa_lock:
+        _capa_index()[chave] = {
+            "arquivo": arquivo or None,
+            "ts": int(time.time()),
+            "validade": _CAPA_NEG_VALIDADE if definitivo else _CAPA_NEG_TRANSIENTE,
+            "v": _CAPA_VERSAO,
+        }
+        _capa_index_salvar()
+    return str(_capa_dir() / arquivo) if arquivo else None
+
+
+def _agendar_capas(jobs):
+    """Baixa capas em segundo plano; a tela nunca espera a rede."""
+    pendentes = []
+    with _capa_lock:
+        for job in jobs:
+            chave = str(job.get("chave") or "")
+            if not chave or chave in _capa_buscando:
+                continue
+            _caminho, precisa = _capa_do_cache(chave)
+            if precisa:
+                _capa_buscando.add(chave)
+                pendentes.append(job)
+    if not pendentes:
+        return
+
+    def _trabalho():
+        achou = False
+        for job in pendentes:
+            try:
+                if _resolver_capa_internet(job):
+                    achou = True
+            except Exception:
+                pass
+            finally:
+                with _capa_lock:
+                    _capa_buscando.discard(str(job.get("chave") or ""))
+        if achou:
+            APPS_CACHE["data"] = None
+
+    threading.Thread(target=_trabalho, daemon=True, name="capas-prefixo").start()
+
+
+def _capa_do_prefixo(chave, local, job, fila, caminho_jogo=""):
+    """Capa local ou do cache; senao arte da pasta do jogo; senao agenda."""
+    if local:
+        return local
+    caminho, precisa = _capa_do_cache(chave)
+    if caminho:
+        if precisa and job:
+            fila.append(job)
+        return caminho
+    arte = _capa_local_pasta_jogo(caminho_jogo)
+    if arte:
+        importada = _importar_capa_local(chave, arte)
+        if importada:
+            return importada
+    if precisa and job:
+        fila.append(job)
+    return ""
+
+
+_NOMES_GENERICOS_JOGO = {
+    "", "game", "jogo", "launcher", "start", "setup", "install", "unins000",
+    "bin", "binaries", "win64", "win32", "x64", "x86", "windows", "system32",
+    "microsoft", "temp", "tmp", "cache", "caches", "crashpad", "common files",
+    "program files", "program files (x86)", "steam", "proton", "wine",
+    "saved games", "my games", "documents", "appdata", "roaming", "local",
+    "locallow", "users", "steamuser", "drive_c", "pfx", "compatdata",
+    "downloads", "desktop", "pictures", "music", "videos", "public",
+    "templates", "screenshots", "onlinefix", "dxvk", "unrealengine",
+    "nvidia corporation", "crashreportclient", "saved", "config",
+    "3d objects", "links", "searches", "favorites", "contacts", "default",
+}
+
+
+def _nome_generico(nome):
+    return str(nome or "").strip().lower() in _NOMES_GENERICOS_JOGO
+
+
+def _exe_do_script(caminho_script):
+    """Lê um script de lançamento (só leitura, nunca executa) e acha o .exe que ele chama."""
+    try:
+        p = Path(os.path.expanduser(str(caminho_script).strip().strip('"')))
+        if not p.is_file() or p.stat().st_size > (256 << 10):
+            return ""
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return ""
+    candidatos = re.findall(r"""["']([^"']+\.exe)["']""", txt, re.I)
+    candidatos += re.findall(r"(/[^\s\"']+\.exe)", txt, re.I)
+    for cand in candidatos:
+        cand = cand.replace("$HOME", str(HOME)).replace("${HOME}", str(HOME))
+        cand = os.path.expanduser(cand.strip())
+        if not _nome_generico(Path(cand).stem):
+            return cand
+    return candidatos[0].replace("$HOME", str(HOME)) if candidatos else ""
+
+
+def _deduzir_nome_exe(exe, startdir=""):
+    """Deduz (nome, caminho_do_jogo) pelo executável do atalho.
+
+    Se o Exe for script (.sh/.bat), lê o script para achar o .exe real.
+    Nome vem do .exe; se ele for genérico (game.exe), vem da pasta de
+    instalação. Se a pasta tiver o mesmo nome com espaços ("Meu Jogo"
+    para MeuJogo.exe), usa o nome da pasta, como a fonte diz.
+    """
+    exe = os.path.expandvars(str(exe or "").strip().strip('"'))
+    startdir = os.path.expandvars(str(startdir or "").strip().strip('"'))
+    caminho = exe
+    if re.search(r"\.(sh|bash|bat|cmd)$", exe, re.I):
+        achado = _exe_do_script(exe)
+        if achado:
+            caminho = achado
+    if not caminho and startdir:
+        caminho = startdir
+    if not caminho:
+        return "", ""
+    # caminho Windows (C:\\Jogos\\Meu Jogo\\jogo.exe): deduz pelo nome mesmo sem existir aqui
+    p = Path(os.path.expanduser(caminho.replace("\\", "/")))
+    nome = _limpar_nome_atalho(p.name) if p.suffix else ""
+    pasta = p.parent if p.suffix else p
+    # sobe pastas genéricas (bin, Binaries, Win64...) até achar nome de verdade
+    while _nome_generico(pasta.name) and pasta.parent != pasta:
+        pasta = pasta.parent
+    nome_pasta = pasta.name.strip()
+    if nome and nome_pasta and " " in nome_pasta:
+        junto = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())
+        if junto(nome_pasta) == junto(nome):
+            nome = nome_pasta
+    if _nome_generico(nome):
+        nome = "" if _nome_generico(nome_pasta) else nome_pasta
+    instalado = caminho if p.suffix else (startdir or caminho)
+    return nome, instalado
+
+
+_REG_PUBLICADORAS_GENERICAS = {
+    "microsoft", "wine", "valve", "steam", "epic games", "classes",
+    "policies", "wow6432node", "google", "mozilla", "nvidia corporation",
+    "unreal engine", "unity", "unity technologies",
+}
+
+
+def _dica_registro_prefixo(pasta_prefixo):
+    """Nome do jogo nas chaves Software do user.reg (ex.: Software\\Editora\\Jogo).
+
+    Só nomes de chaves, nunca valores/conteúdo. Editora genérica não conta.
+    """
+    pasta = Path(pasta_prefixo)
+    for reg in (pasta / "pfx" / "user.reg", pasta / "user.reg"):
+        try:
+            if not reg.is_file() or reg.stat().st_size > (16 << 20):
+                continue
+            txt = reg.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for m in re.finditer(r"^\[Software\\\\([^\\\]]+)\\\\([^\\\]]+)\]", txt, re.M):
+            editora, jogo = m.group(1).strip(), m.group(2).strip()
+            if editora.lower() in _REG_PUBLICADORAS_GENERICAS:
+                continue
+            nome = _limpar_nome_atalho(jogo)
+            if nome and not _nome_generico(nome) and len(nome) >= 3 \
+                    and nome.lower() not in _REG_PUBLICADORAS_GENERICAS:
+                return nome
+    return ""
+
+
+def _dica_appid_prefixo(pasta_prefixo):
+    """AppID real gravado dentro do prefixo (pasta OnlineFix/<appid>).
+
+    Alguns jogos de fora guardam o save em Documents/OnlineFix/<appid da
+    loja>. Só o nome da pasta é lido. Retorna o appid ou "".
+    """
+    base = _drive_c_do_prefixo(pasta_prefixo)
+    raizes = [base / "users" / "Public" / "Documents"]
+    for usuario in _pastas_usuario_prefixo(pasta_prefixo):
+        raizes.append(usuario / "Documents")
+    for raiz in raizes:
+        try:
+            filhos = list((raiz / "OnlineFix").iterdir())[:40]
+        except OSError:
+            continue
+        for ent in filhos:
+            if ent.is_dir() and ent.name.isdigit() and 0 < int(ent.name) < _STEAM_ID_ATALHO_MIN:
+                return ent.name
+    return ""
+
+
+def _dica_prefixo(pasta_prefixo):
+    """Dicas de dentro do prefixo: {"nome": dica, "appid": appid ou ""}.
+
+    Ordem: appid gravado (OnlineFix), registro do Wine, pastas de save.
+    Tudo é dica fraca ("Parece ser"), nunca nome certo.
+    """
+    appid = _dica_appid_prefixo(pasta_prefixo)
+    nome = ""
+    if appid:
+        nome_cache, _precisa = _steam_nome_do_cache(appid)
+        nome = nome_cache or ""
+    if not nome:
+        nome = _dica_registro_prefixo(pasta_prefixo)
+    if not nome:
+        nome = _dica_pastas_prefixo(pasta_prefixo)
+    return {"nome": nome, "appid": appid}
+
+
+def _dica_nome_prefixo(pasta_prefixo):
+    return _dica_prefixo(pasta_prefixo)["nome"]
+
+
+def _dica_pastas_prefixo(pasta_prefixo):
+    """Nomes de pastas dentro do próprio prefixo (save/documentos/instalação).
+
+    Só nomes de pastas/arquivos, nunca conteúdo de save. É dica fraca:
+    quem exibe mostra como "Parece ser: X", nunca como nome certo.
+    Prefixo limpo (sem nada que denuncie) retorna "".
+    """
+    base = _drive_c_do_prefixo(pasta_prefixo)
+    usuarios = _pastas_usuario_prefixo(pasta_prefixo)
+    usuario = usuarios[0] if usuarios else base / "users" / "steamuser"
+
+    def filhos(pasta):
+        try:
+            return sorted((e for e in pasta.iterdir() if not e.name.startswith(".")),
+                          key=lambda e: e.name.lower())[:60]
+        except OSError:
+            return []
+
+    def candidato(nome):
+        nome = _limpar_nome_atalho(nome)
+        return nome if nome and not _nome_generico(nome) and len(nome) >= 3 else ""
+
+    # 1. pastas de save/documentos nomeadas pelo jogo
+    for raiz in (usuario / "Saved Games", usuario / "Documents",
+                 usuario / "AppData" / "Roaming", usuario / "AppData" / "Local",
+                 usuario / "AppData" / "LocalLow"):
+        for ent in filhos(raiz):
+            if not ent.is_dir():
+                continue
+            if ent.name.lower() in ("my games", "saved games"):
+                for sub in filhos(ent):
+                    if sub.is_dir() and candidato(sub.name):
+                        return candidato(sub.name)
+                continue
+            if candidato(ent.name):
+                return candidato(ent.name)
+    # 2. pastas/executáveis fora de windows/ (instalação dentro do prefixo)
+    for raiz in (base / "Program Files", base / "Program Files (x86)", base):
+        for ent in filhos(raiz):
+            if ent.is_dir():
+                if candidato(ent.name):
+                    return candidato(ent.name)
+            elif ent.suffix.lower() == ".exe" and candidato(ent.stem):
+                return candidato(ent.stem)
+    return ""
+
+
+_ARQUIVOS_GENERICOS_PREFIXO = {
+    "desktop.ini", "thumbs.db", ".ds_store", "ntuser.dat", "ntuser.ini",
+}
+
+
+def _prefixo_tem_save(pasta_prefixo):
+    """True se há pastas/arquivos não genéricos de save dentro do prefixo.
+
+    Só nomes e existência em Documents/Saved Games/AppData — nunca abre
+    conteúdo. É o critério honesto do grupo "órfão que pode ter save":
+    sem nada disso, o prefixo é só a camada de compatibilidade vazia.
+    """
+    raizes = []
+    for usuario in _pastas_usuario_prefixo(pasta_prefixo):
+        raizes += [usuario / "Saved Games", usuario / "Documents",
+                   usuario / "AppData" / "Roaming", usuario / "AppData" / "Local",
+                   usuario / "AppData" / "LocalLow"]
+    for raiz in raizes:
+        try:
+            entradas = list(raiz.iterdir())[:80]
+        except OSError:
+            continue
+        for ent in entradas:
+            nome = ent.name.strip()
+            if not nome or nome.startswith(".") or nome.lower() in _ARQUIVOS_GENERICOS_PREFIXO:
+                continue
+            if nome.lower() in ("my games", "saved games"):
+                try:
+                    if any(not _nome_generico(sub.name) for sub in list(ent.iterdir())[:40]):
+                        return True
+                except OSError:
+                    pass
+                continue
+            if not _nome_generico(nome):
+                return True
+    return False
+
+
+def _grupo_prefixo(fonte_nome, tem_save):
+    """Grupo de segurança do prefixo: vivo | orfao_save | orfao_seguro."""
+    if fonte_nome.startswith("atalho") or fonte_nome == "loja":
+        return "vivo"
+    return "orfao_save" if tem_save else "orfao_seguro"
+
+
+# ---------- jogo instalado ou desinstalado (status do prefixo) ----------
+# instalado: prova no disco (manifesto, exe/pasta do atalho, Heroic instalado).
+# desinstalado: a prova sumiu num disco acessível — restou só o prefixo/save.
+# desconhecido: caminho inacessível (disco não montado, sem permissão, caminho
+# Windows/relativo) — nunca afirmar "desinstalado" sem conseguir olhar.
+
+def _montagens():
+    """Pontos de montagem atuais, de /proc/mounts (\040 = espaço)."""
+    pontos = set()
+    try:
+        for linha in Path("/proc/mounts").read_text(encoding="utf-8", errors="ignore").splitlines():
+            partes = linha.split()
+            if len(partes) >= 2:
+                pontos.add(partes[1].replace("\\040", " ").replace("\\011", "\t"))
+    except OSError:
+        pass
+    return pontos
+
+
+def _status_caminho(caminho, montagens=None):
+    """existe | ausente | desconhecido para um caminho de jogo.
+
+    Ausente só quando dá pra olhar o disco e o caminho não está lá. Se o
+    caminho aponta pra um ponto de montagem típico (/mnt/X, /media/X,
+    /run/media/usuario/X) que não está montado, é desconhecido: o disco
+    pode só estar desligado/desmontado, com o jogo dentro.
+    """
+    bruto = os.path.expandvars(str(caminho or "").strip().strip('"').strip())
+    if not bruto:
+        return "desconhecido"
+    if re.match(r"^[A-Za-z]:[\\/]", bruto) or bruto.startswith("\\\\"):
+        return "desconhecido"  # caminho Windows: não dá pra verificar aqui
+    p = Path(os.path.expanduser(bruto.replace("\\", "/")))
+    if not p.is_absolute():
+        return "desconhecido"
+    try:
+        if p.exists():
+            return "existe"
+    except OSError:
+        return "desconhecido"
+    if montagens is None:
+        montagens = _montagens()
+    partes = p.parts
+    candidatos = []
+    if len(partes) >= 3 and partes[1] in ("mnt", "media"):
+        candidatos.append("/" + partes[1] + "/" + partes[2])
+    if len(partes) >= 5 and partes[1:3] == ("run", "media"):
+        candidatos.append("/run/media/" + partes[3] + "/" + partes[4])
+    for cand in candidatos:
+        if cand in montagens:
+            return "ausente"  # disco montado e o caminho não está lá
+        # ponto de montagem não montado: pasta ausente ou vazia (o resíduo
+        # que o sistema deixa) não prova nada sobre o conteúdo do disco
+        try:
+            if not os.path.isdir(cand) or not os.listdir(cand):
+                return "desconhecido"
+        except OSError:
+            return "desconhecido"
+    # sem permissão num ancestral também impede concluir
+    ancestral = p.parent
+    while ancestral != ancestral.parent:
+        try:
+            if ancestral.exists():
+                if not os.access(ancestral, os.X_OK):
+                    return "desconhecido"
+                break
+        except OSError:
+            return "desconhecido"
+        ancestral = ancestral.parent
+    return "ausente"
+
+
+def _status_jogo_steam(fonte_nome, caminho_jogo, manifesto=None,
+                       biblioteca_inacessivel=False):
+    """instalado | desinstalado | desconhecido para um prefixo Steam."""
+    if fonte_nome == "loja":
+        # manifesto na biblioteca: instalado, salvo pasta sumida do disco
+        # montado (instalação quebrada) ou download ainda incompleto
+        if manifesto and manifesto.get("install_path"):
+            st = _status_caminho(manifesto["install_path"])
+            if st == "existe":
+                return "instalado"
+            if st == "desconhecido":
+                return "desconhecido"
+            return "desinstalado" if (manifesto.get("state") or 0) & 4 else "desconhecido"
+        return "instalado"
+    if fonte_nome.startswith("atalho"):
+        # atalho continua na biblioteca mesmo sem o jogo: quem decide é o exe
+        return {"existe": "instalado", "ausente": "desinstalado"}.get(
+            _status_caminho(caminho_jogo), "desconhecido")
+    # sem atalho nem manifesto: só o prefixo restou — a menos que uma
+    # biblioteca declarada esteja num disco não montado e possa ter o jogo
+    return "desconhecido" if biblioteca_inacessivel else "desinstalado"
+
+
+def _status_jogo_heroic(jogo, compartilhado=False):
+    """instalado | desinstalado | desconhecido para um prefixo do Heroic."""
+    if not jogo:
+        return "desconhecido" if compartilhado else "desinstalado"
+    caminho = jogo.get("install_path") or ""
+    if caminho:
+        st = _status_caminho(caminho)
+        if st == "existe":
+            return "instalado"
+        if st == "desconhecido":
+            return "desconhecido"
+        return "desinstalado"
+    # sem caminho gravado: vale a palavra do Heroic (biblioteca x instalado)
+    return "instalado" if jogo.get("installed") else "desinstalado"
+
+
+def _grupo_prefixo_status(status, tem_save):
+    """Grupo de segurança pelo status: instalado/desconhecido nunca são
+    selecionados em massa; desinstalado é órfão (com ou sem save)."""
+    if status == "desinstalado":
+        return "orfao_save" if tem_save else "orfao_seguro"
+    return "vivo"
+
+
+# ---------- remover o jogo junto com o prefixo (opt-in) ----------
+# Ao remover um prefixo, o usuário pode marcar também "incluir o jogo
+# instalado" e "incluir os dados (prefixo/save)". Nada sai sem estar
+# listado na confirmação. Jogo de atalho/Heroic vai para a Lixeira
+# (restaurável); jogo da loja Steam é desinstalado pela própria Steam
+# (steam://uninstall/<appid>), nunca apagando a pasta por trás dela.
+
+def _pasta_jogo_recusada(candidato, prefixo=""):
+    """Motivo para NUNCA mandar esta pasta para a Lixeira como "o jogo",
+    ou "" se ela pode ser considerada. Guardas duras, genéricas."""
+    try:
+        p = Path(candidato).resolve()
+    except OSError:
+        return "caminho inválido"
+    if not p.is_dir():
+        return "pasta do jogo não encontrada"
+    if len(p.parts) < 3:
+        return "pasta muito genérica (raiz de disco)"
+    proibidas = {Path("/"), HOME.resolve() if HOME.exists() else HOME}
+    try:
+        proibidas.add(Path(_montagem_de(str(p))).resolve())
+    except Exception:  # noqa: BLE001
+        pass
+    for lib in steam_bibliotecas():
+        try:
+            base = Path(lib).resolve()
+        except OSError:
+            continue
+        proibidas |= {base, base / "steamapps", base / "steamapps" / "common",
+                      base / "steamapps" / "compatdata"}
+    for raiz, _label, _lch in _game_runner_roots():
+        try:
+            proibidas.add(raiz.resolve())
+        except OSError:
+            continue
+    if p in proibidas:
+        return "pasta compartilhada/de sistema, não é só deste jogo"
+    if p.name.lower() in ("common", "steamapps", "compatdata", "prefixes",
+                          "games", "jogos", "steam", "heroic", "library"):
+        return "pasta compartilhada, não é só deste jogo"
+    if _caminho_sensivel_usuario(str(p)):
+        return "pasta sensível protegida pelo app"
+    if _eh_caminho_sistema(str(p)) and not str(p).startswith("/tmp/"):
+        return "pasta do sistema"
+    if any(part == ".Trash" or part.startswith(".Trash-") for part in p.parts):
+        return "já está na lixeira"
+    try:
+        if os.lstat(p).st_uid != UID:
+            return "pertence a outro usuário"
+    except OSError:
+        return "sem acesso à pasta do jogo"
+    if prefixo:
+        try:
+            pref = Path(prefixo).resolve()
+        except OSError:
+            pref = None
+        if pref is not None and (p == pref or pref in p.parents or p in pref.parents):
+            return "pasta do jogo se confunde com o próprio prefixo"
+    # pasta protegida pelo usuário (exclusões da config) nunca sai
+    try:
+        excl = [str(Path(e).expanduser()) for e in ler_config().get("exclusoes", [])]
+    except Exception:  # noqa: BLE001
+        excl = []
+    if str(p) in excl:
+        return "pasta na sua lista de proteção"
+    return ""
+
+
+def _contem_outro_exe(pasta, exe_proprio, outros_exes):
+    """True se algum executável de OUTRO jogo/atalho mora dentro de pasta."""
+    try:
+        base = Path(pasta).resolve()
+    except OSError:
+        return True
+    proprio = ""
+    if exe_proprio:
+        try:
+            proprio = str(Path(exe_proprio).resolve())
+        except OSError:
+            proprio = str(exe_proprio)
+    for outro in outros_exes or ():
+        if not outro:
+            continue
+        try:
+            o = Path(os.path.expanduser(str(outro).strip().strip('"'))).resolve()
+        except OSError:
+            continue
+        if str(o) == proprio:
+            continue
+        if o == base or base in o.parents:
+            return True
+    return False
+
+
+def _pasta_do_exe(caminho_exe, nome_jogo="", outros_exes=()):
+    """Pasta que representa o jogo de um atalho, ou None se não der para
+    afirmar com segurança. Começa na pasta do exe (subindo pastas genéricas
+    tipo Binaries/Win64) e só sobe para a pasta-mãe quando ela contém
+    essencialmente só este jogo (uma única subpasta, nenhum outro exe)."""
+    bruto = os.path.expandvars(str(caminho_exe or "").strip().strip('"'))
+    if not bruto or re.match(r"^[A-Za-z]:[\\/]", bruto):
+        return None
+    p = Path(os.path.expanduser(bruto.replace("\\", "/")))
+    if p.is_dir():
+        pasta = p
+        exe = ""
+    elif p.is_file():
+        pasta, exe = p.parent, str(p)
+    else:
+        return None
+    while _nome_generico(pasta.name) and pasta.parent != pasta and len(pasta.parts) > 2:
+        pasta = pasta.parent
+    if _contem_outro_exe(pasta, exe, outros_exes):
+        return None
+    # sobe no máximo 2 níveis, só se a mãe for "a pasta do jogo"
+    for _ in range(2):
+        mae = pasta.parent
+        if len(mae.parts) < 3 or _nome_generico(mae.name):
+            break
+        if nome_jogo and _norm_nome_jogo(pasta.name) == _norm_nome_jogo(nome_jogo):
+            break  # ja estamos na pasta do jogo; a mae e a colecao de jogos
+        try:
+            filhos = [f for f in mae.iterdir() if not f.name.startswith(".")]
+        except OSError:
+            break
+        subpastas = [f for f in filhos if f.is_dir()]
+        arquivos = [f for f in filhos if f.is_file()]
+        nome_bate = nome_jogo and _norm_nome_jogo(mae.name) == _norm_nome_jogo(nome_jogo)
+        so_este = len(subpastas) == 1 and subpastas[0].name == pasta.name \
+            and not any(a.suffix.lower() in (".exe", ".sh") for a in arquivos)
+        if not (so_este or (nome_bate and len(subpastas) <= 3
+                            and not _contem_outro_exe(mae, exe, outros_exes))):
+            break
+        if _contem_outro_exe(mae, exe, outros_exes):
+            break
+        pasta = mae
+    return pasta
+
+
+def _saves_fora_do_prefixo(nome_jogo):
+    """Pastas de save fora do prefixo com nome EXATAMENTE igual ao do jogo
+    (~/Saved Games/<jogo>, ~/Documents/My Games/<jogo>). Sem fuzzy."""
+    nome = str(nome_jogo or "").strip()
+    achados = []
+    if not nome or "/" in nome or nome in (".", ".."):
+        return achados
+    for base in (HOME / "Saved Games", HOME / "Documents" / "My Games"):
+        try:
+            filhos = list(base.iterdir()) if base.is_dir() else []
+        except OSError:
+            continue
+        for f in filhos:
+            if f.is_dir() and not f.is_symlink() and f.name.lower() == nome.lower():
+                achados.append({"path": str(f), "size": tamanho_dir(f)})
+    return achados
+
+
+def _info_jogo_do_prefixo(alvo):
+    """Para um prefixo, o que dá para remover junto: jogo instalado e
+    saves fora do prefixo. None se alvo não for prefixo de jogo.
+
+    Retorna {nome, status, fonte, acao, path, size, pode_remover,
+    motivo, appid, saves_extra:[{path,size}]}. acao: "lixeira" (pasta
+    vai para a Lixeira), "steam" (desinstala pela Steam) ou "".
+    """
+    try:
+        alvo = Path(alvo).resolve()
+    except OSError:
+        return None
+    # --- prefixo Steam (compatdata/<appid>) ---
+    for cd in _steam_compatdata_roots():
+        try:
+            cd_real = cd.resolve()
+        except OSError:
+            continue
+        if alvo.parent != cd_real or not alvo.name.isdigit() \
+                or alvo.name in _STEAM_CORE_APPIDS:
+            continue
+        appid = alvo.name
+        atalhos = _steam_atalhos()
+        manifestos = _steam_manifestos()
+        manifesto = manifestos.get(appid)
+        nome, fonte_nome, _ic, caminho_jogo = _resolver_nome_prefixo(
+            appid, atalhos, {a: m["name"] for a, m in manifestos.items()},
+            _steam_appinfo_nomes())
+        if fonte_nome == "loja" and manifesto and manifesto.get("install_path"):
+            caminho_jogo = caminho_jogo or manifesto["install_path"]
+        status = _status_jogo_steam(fonte_nome, caminho_jogo, manifesto,
+                                    _steam_biblioteca_inacessivel())
+        info = {"nome": nome or f"Prefixo Steam #{appid}", "status": status,
+                "fonte": "", "acao": "", "path": "", "size": 0,
+                "pode_remover": False, "motivo": "", "appid": appid,
+                "saves_extra": _saves_fora_do_prefixo(nome)}
+        if status != "instalado":
+            return info
+        if fonte_nome == "loja":
+            # jogo da loja: quem desinstala é a Steam, com a confirmação dela
+            info.update(fonte="steam-loja", acao="steam", pode_remover=True,
+                        path=caminho_jogo or "",
+                        size=tamanho_dir(caminho_jogo) if caminho_jogo
+                        and Path(caminho_jogo).is_dir() else 0)
+            return info
+        if fonte_nome.startswith("atalho"):
+            outros = [a.get("exe") for k, a in atalhos.items() if k != appid]
+            pasta = _pasta_do_exe(caminho_jogo, nome, outros)
+            info["fonte"] = "atalho"
+            if pasta is None:
+                info["motivo"] = ("não deu para afirmar qual pasta é só deste jogo "
+                                  "(pasta compartilhada com outros jogos?)")
+                return info
+            motivo = _pasta_jogo_recusada(pasta, alvo)
+            if motivo:
+                info["motivo"] = motivo
+                return info
+            info.update(acao="lixeira", pode_remover=True, path=str(pasta),
+                        size=tamanho_dir(pasta))
+            return info
+        info["motivo"] = "não deu para confirmar onde o jogo está instalado"
+        return info
+    # --- prefixo Heroic ---
+    for pasta_pref in _heroic_prefix_candidatos():
+        try:
+            if Path(pasta_pref).resolve() != alvo:
+                continue
+        except OSError:
+            continue
+        jogos = _heroic_jogos()
+        jogo = _heroic_cruzar_prefixo(alvo, jogos)
+        compartilhado = alvo.name.lower() == "shared"
+        status = _status_jogo_heroic(jogo, compartilhado)
+        nome = (jogo or {}).get("title") or alvo.name
+        info = {"nome": nome, "status": status, "fonte": "heroic", "acao": "",
+                "path": "", "size": 0, "pode_remover": False, "motivo": "",
+                "appid": "", "saves_extra": _saves_fora_do_prefixo(
+                    (jogo or {}).get("title"))}
+        if status != "instalado" or not jogo:
+            return info
+        install = jogo.get("install_path") or ""
+        if not install or not Path(os.path.expanduser(install)).is_dir():
+            info["motivo"] = "o Heroic não informa uma pasta de instalação acessível"
+            return info
+        pasta = Path(os.path.expanduser(install)).resolve()
+        outros = [j.get("install_path") for k, j in jogos.items()
+                  if j.get("install_path") and j.get("install_path") != install]
+        if _contem_outro_exe(pasta, "", outros):
+            info["motivo"] = "pasta compartilhada com outro jogo do Heroic"
+            return info
+        motivo = _pasta_jogo_recusada(pasta, alvo)
+        if motivo:
+            info["motivo"] = motivo
+            return info
+        info.update(acao="lixeira", pode_remover=True, path=str(pasta),
+                    size=tamanho_dir(pasta))
+        return info
+    return None
+
+
+def _steam_biblioteca_inacessivel():
+    """True se alguma biblioteca declarada no libraryfolders.vdf está num
+    disco não montado — aí a ausência de manifesto não prova desinstalação."""
+    bases = [HOME / ".local/share/Steam", HOME / ".steam/steam",
+             HOME / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+             HOME / "snap/steam/common/.local/share/Steam",
+             HOME / ".steam/root"]
+    for b in bases:
+        for vdf in (b / "steamapps/libraryfolders.vdf", b / "libraryfolders.vdf"):
+            try:
+                if not vdf.is_file() or vdf.stat().st_size > (2 << 20):
+                    continue
+                txt = vdf.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            for m in re.finditer(r'"path"\s+"((?:[^"\\]|\\.)*)"', txt):
+                bruto = re.sub(r"\\(.)", r"\1", m.group(1))
+                if bruto.startswith("/") and _status_caminho(bruto) == "desconhecido":
+                    return True
+    return False
+
+
+def _resolver_nome_prefixo(appid, atalhos, manifestos, appinfo):
+    """As verificações na ordem. Retorna (nome, fonte, icone, caminho_do_jogo).
+
+    fonte: "atalho" | "atalho-exe" | "loja" | "appinfo" | "internet" | "".
+    "atalho-exe" é nome deduzido do executável/pasta (AppName vazio ou
+    genérico): provável, e o detalhe diz de onde veio. A internet aqui é
+    só leitura do cache; a busca é agendada à parte para a tela nunca
+    esperar a rede. A quarta verificação (dentro do prefixo) é dica e
+    fica fora daqui, em _dica_nome_prefixo.
+    """
+    appid = str(appid)
+    atalho = (atalhos or {}).get(appid)
+    if atalho is not None:
+        icone = atalho.get("icon") or ""
+        if not (icone.startswith("/") and os.path.isfile(icone)):
+            icone = ""
+        nome_app = atalho.get("name") or ""
+        deduzido, caminho_jogo = _deduzir_nome_exe(atalho.get("exe"), atalho.get("startdir"))
+        if nome_app and not _nome_generico(nome_app):
+            return nome_app, "atalho", icone, caminho_jogo
+        if deduzido:
+            return deduzido, "atalho-exe", icone, caminho_jogo
+        return None, "atalho", icone, caminho_jogo
+    if (manifestos or {}).get(appid):
+        return manifestos[appid], "loja", "", ""
+    if (appinfo or {}).get(appid):
+        return appinfo[appid], "appinfo", "", ""
+    nome_cache, _precisa = _steam_nome_do_cache(appid)
+    if nome_cache:
+        return nome_cache, "internet", "", ""
+    return None, "", "", ""
+
+
+
+def _drive_c_do_prefixo(pasta_prefixo):
+    """drive_c do prefixo: Steam usa pfx/drive_c, Heroic/Wine usa drive_c direto."""
+    pasta = Path(pasta_prefixo)
+    for cand in (pasta / "pfx" / "drive_c", pasta / "drive_c"):
+        if cand.is_dir():
+            return cand
+    return pasta / "pfx" / "drive_c"
+
+
+def _pastas_usuario_prefixo(pasta_prefixo):
+    """Pastas de usuário dentro do prefixo (steamuser e equivalentes do Wine)."""
+    users = _drive_c_do_prefixo(pasta_prefixo) / "users"
+    try:
+        pastas = [p for p in users.iterdir()
+                  if p.is_dir() and p.name.lower() not in ("public", "default", "default user", "all users")]
+    except OSError:
+        return []
+    return sorted(pastas, key=lambda p: (p.name != "steamuser", p.name.lower()))
+
+
+# ---------- prefixos do Heroic (Epic/GOG/Amazon) ----------
+_HEROIC_RUNNERS = {"legendary": "Epic", "epic": "Epic", "gog": "GOG",
+                   "nile": "Amazon", "amazon": "Amazon", "sideload": ""}
+
+
+def _heroic_bases():
+    return [b for b in (HOME / ".config/heroic",
+                        HOME / ".var/app/com.heroicgameslauncher.hgl/config/heroic")
+            if b.is_dir()]
+
+
+def _ler_json_tolerante(caminho, limite=32 << 20):
+    try:
+        if not caminho.is_file() or caminho.stat().st_size > limite:
+            return None
+        return json.loads(caminho.read_text(encoding="utf-8", errors="ignore"))
+    except Exception:
+        return None
+
+
+def _heroic_jogos():
+    """Jogos conhecidos pelo Heroic: {chave: {title, runner, installed, install_path, exe, prefixos}}.
+
+    Fontes genéricas (nativo e Flatpak): biblioteca em store_cache, instalados
+    do Legendary (Epic) e da GOG, e GamesConfig (prefixo configurado por jogo).
+    Sem Heroic instalado retorna {} e nada muda.
+    """
+    jogos = {}
+
+    def registrar(chave, title="", runner="", installed=False, install_path="", exe="", prefixo="", art=""):
+        if not chave:
+            return
+        j = jogos.setdefault(str(chave), {"title": "", "runner": "", "installed": False,
+                                          "install_path": "", "exe": "", "prefixos": set(),
+                                          "art": ""})
+        if title and not j["title"]:
+            j["title"] = str(title)
+        if runner and not j["runner"]:
+            j["runner"] = _HEROIC_RUNNERS.get(str(runner).lower(), "")
+        j["installed"] = j["installed"] or bool(installed)
+        if install_path and not j["install_path"]:
+            j["install_path"] = str(install_path)
+        if exe and not j["exe"]:
+            j["exe"] = str(exe)
+        if prefixo:
+            j["prefixos"].add(str(prefixo))
+        if art and not j["art"] and str(art).startswith(("http://", "https://")):
+            j["art"] = str(art)
+
+    for base in _heroic_bases():
+        # biblioteca (Epic/GOG/Amazon): nome + se está instalado
+        cache = base / "store_cache"
+        try:
+            arquivos_lib = list(cache.glob("*_library.json"))[:12]
+        except OSError:
+            arquivos_lib = []
+        for arq in arquivos_lib:
+            dados = _ler_json_tolerante(arq)
+            lista = dados.get("library") if isinstance(dados, dict) else dados
+            if not isinstance(lista, list):
+                continue
+            for item in lista[:2000]:
+                if isinstance(item, dict):
+                    registrar(item.get("app_name") or item.get("appName"),
+                              title=item.get("title") or item.get("name"),
+                              runner=item.get("runner"),
+                              installed=item.get("is_installed") or item.get("installed"),
+                              art=item.get("art_square") or item.get("art_cover")
+                              or item.get("image") or item.get("icon") or "")
+        # Epic instalado (Legendary)
+        dados = _ler_json_tolerante(base / "legendaryConfig" / "legendary" / "installed.json")
+        if isinstance(dados, dict):
+            for chave, item in dados.items():
+                if isinstance(item, dict):
+                    registrar(item.get("app_name") or chave, runner="legendary", installed=True,
+                              install_path=item.get("install_path"), exe=item.get("executable"))
+        # GOG instalado
+        dados = _ler_json_tolerante(base / "gog_store" / "installed.json")
+        lista = dados.get("installed") if isinstance(dados, dict) else None
+        if isinstance(lista, list):
+            for item in lista:
+                if isinstance(item, dict):
+                    registrar(item.get("appName") or item.get("app_name"),
+                              title=item.get("title") or item.get("name"), runner="gog",
+                              installed=True,
+                              install_path=item.get("install_path") or item.get("installPath"),
+                              art=item.get("art_square") or item.get("art_cover")
+                              or item.get("image") or item.get("icon") or "")
+        # prefixo configurado por jogo
+        try:
+            configs = list((base / "GamesConfig").glob("*.json"))[:500]
+        except OSError:
+            configs = []
+        for arq in configs:
+            dados = _ler_json_tolerante(arq, limite=2 << 20)
+            if not isinstance(dados, dict):
+                continue
+            for chave, cfg in dados.items():
+                if isinstance(cfg, dict) and cfg.get("winePrefix"):
+                    registrar(chave, prefixo=cfg.get("winePrefix"))
+    return jogos
+
+
+def _heroic_prefix_candidatos(jogos=None):
+    """Pastas que são prefixo do Heroic: raízes padrão/configuradas + prefixos por jogo.
+
+    Só entra pasta com drive_c dentro — pasta de instalação de jogo não é prefixo.
+    """
+    if jogos is None:
+        jogos = _heroic_jogos()
+    raizes = [HOME / "Games" / "Heroic" / "Prefixes"]
+    exatos = []
+    for base in _heroic_bases():
+        cfg = _ler_json_tolerante(base / "config.json", limite=2 << 20)
+        padrao = (cfg or {}).get("defaultSettings") or {}
+        for chave in ("defaultWinePrefix", "defaultWinePrefixDir"):
+            if padrao.get(chave):
+                raizes.append(Path(os.path.expanduser(str(padrao[chave]))))
+        if padrao.get("winePrefix"):
+            exatos.append(Path(os.path.expanduser(str(padrao["winePrefix"]))))
+    for jogo in jogos.values():
+        exatos += [Path(os.path.expanduser(p)) for p in jogo["prefixos"]]
+
+    candidatos, vistos = [], set()
+
+    def aceitar(pasta):
+        try:
+            real = pasta.resolve()
+        except OSError:
+            return
+        if str(real) in vistos or not real.is_dir():
+            return
+        if not (real / "drive_c").is_dir() and not (real / "pfx" / "drive_c").is_dir():
+            return
+        vistos.add(str(real))
+        candidatos.append(real)
+
+    for raiz in raizes:
+        try:
+            filhos = list(raiz.iterdir())[:300]
+        except OSError:
+            continue
+        for filho in filhos:
+            if filho.is_dir() and not filho.is_symlink():
+                aceitar(filho)
+    for pasta in exatos:
+        aceitar(pasta)
+    return candidatos
+
+
+def _norm_nome_jogo(texto):
+    return re.sub(r"[^a-z0-9]", "", str(texto or "").lower())
+
+
+def _heroic_cruzar_prefixo(pasta, jogos):
+    """Acha o jogo dono do prefixo: caminho exato do GamesConfig ou nome da pasta.
+
+    O jogo retornado ganha "chave" (app_name) para achar a capa local.
+    """
+    try:
+        real = str(Path(pasta).resolve())
+    except OSError:
+        real = str(pasta)
+    for chave, jogo in jogos.items():
+        for pref in jogo["prefixos"]:
+            try:
+                if str(Path(os.path.expanduser(pref)).resolve()) == real:
+                    return {**jogo, "chave": chave}
+            except OSError:
+                continue
+    alvo = _norm_nome_jogo(Path(pasta).name)
+    if not alvo:
+        return None
+    for chave, jogo in jogos.items():
+        nomes = {_norm_nome_jogo(jogo["title"]), _norm_nome_jogo(chave),
+                 _norm_nome_jogo(Path(jogo["install_path"]).name if jogo["install_path"] else "")}
+        if alvo in nomes:
+            return {**jogo, "chave": chave}
+    return None
 
 
 def _steam_compat_usage():
@@ -2580,7 +4365,9 @@ def _steam_compat_usage():
     uso = {}
     nomes = _steam_app_names()
     for vdf in (HOME / ".local/share/Steam/config/config.vdf",
-                HOME / ".var/app/com.valvesoftware.Steam/.local/share/Steam/config/config.vdf"):
+                HOME / ".steam/steam/config/config.vdf",
+                HOME / ".var/app/com.valvesoftware.Steam/.local/share/Steam/config/config.vdf",
+                HOME / "snap/steam/common/.local/share/Steam/config/config.vdf"):
         if not vdf.is_file():
             continue
         try:
@@ -2720,6 +4507,12 @@ def _incomplete_group_files(raiz: Path, prefixo: str):
 _STEAM_CORE_APPIDS = {"0", "228980", "1070560", "1391110", "1493710", "1628350", "1887720", "2180100", "2348590", "2805730"}
 
 
+def _eh_runtime_steam(nome):
+    """Proton/runtime da Steam nao e jogo: o prefixo dele nao entra na lista."""
+    return bool(re.match(r"(?i)(proton\b|steam linux runtime|steam runtime|"
+                         r"steamworks common)", str(nome or "").strip()))
+
+
 def _steam_compatdata_roots():
     roots = []
     for lib in steam_bibliotecas():
@@ -2762,13 +4555,24 @@ def _gamerunner_permitido(caminho: str):
             continue
         if alvo.parent == r_real:
             return (alvo, label, None, alvo.name)
+    for pasta in _heroic_prefix_candidatos():
+        if alvo == pasta:
+            jogo = _heroic_cruzar_prefixo(alvo, _heroic_jogos())
+            if jogo and jogo["runner"]:
+                return (alvo, f"Heroic · {jogo['runner']}", None,
+                        jogo["title"] or alvo.name)
+            return (alvo, "Heroic · Prefixo", None, (jogo or {}).get("title") or alvo.name)
     for cd in _steam_compatdata_roots():
         try:
             cd_real = cd.resolve()
         except OSError:
             continue
         if alvo.parent == cd_real and alvo.name.isdigit() and alvo.name not in _STEAM_CORE_APPIDS:
-            return (alvo, "Steam · Prefixo órfão", None, f"Prefixo Steam #{alvo.name}")
+            nome_jogo, fonte_nome, _ic, _cj = _resolver_nome_prefixo(
+                alvo.name, _steam_atalhos(), _steam_app_names(), _steam_appinfo_nomes())
+            rotulo = ("Steam · Prefixo" if fonte_nome.startswith("atalho")
+                      or fonte_nome == "loja" else "Steam · Prefixo órfão")
+            return (alvo, rotulo, None, nome_jogo or f"Prefixo Steam #{alvo.name}")
     return None
 
 
@@ -2910,8 +4714,14 @@ def parse_game_runners():
                         r["older"] = True
         itens.extend(root_runners)
 
-    # 3. Prefixos Steam compatdata órfãos (jogos já desinstalados)
-    instalados_steam = set(_steam_app_names().keys())
+    # 3. Prefixos Steam compatdata (órfãos e atalhos não-Steam vivos)
+    manifestos_info = _steam_manifestos()
+    manifestos_steam = {appid: m["name"] for appid, m in manifestos_info.items()}
+    biblioteca_inacessivel = _steam_biblioteca_inacessivel()
+    atalhos_steam = _steam_atalhos()
+    appinfo_steam = _steam_appinfo_nomes()
+    sem_nome_internet = []
+    capas_fila = []
     for cd in _steam_compatdata_roots():
         try:
             cd_real = cd.resolve()
@@ -2927,7 +4737,9 @@ def parse_game_runners():
         for ent in ents:
             if not ent.is_dir() or ent.is_symlink() or not ent.name.isdigit():
                 continue
-            if ent.name in _STEAM_CORE_APPIDS or ent.name in instalados_steam:
+            if ent.name in _STEAM_CORE_APPIDS:
+                continue
+            if _eh_runtime_steam(manifestos_steam.get(ent.name)):
                 continue
             try:
                 p_real = str(ent.resolve())
@@ -2938,14 +4750,49 @@ def parse_game_runners():
             if p_real in vistos:
                 continue
             sz = tamanho_dir(ent)
-            if sz < (1 << 20):
+            if sz < (1 << 20) and not (ent / "pfx" / "drive_c").is_dir() \
+                    and not (ent / "drive_c").is_dir():
                 continue
             vistos.add(p_real)
             prot = _app_protegido("gamerunner", p_real)
+            nome_jogo, fonte_nome, icone_jogo, caminho_jogo = _resolver_nome_prefixo(
+                ent.name, atalhos_steam, manifestos_steam, appinfo_steam)
+            eh_atalho = fonte_nome.startswith("atalho")
+            eh_instalado = fonte_nome == "loja"
+            manifesto = manifestos_info.get(ent.name)
+            if eh_instalado and manifesto and manifesto.get("install_path"):
+                caminho_jogo = caminho_jogo or manifesto["install_path"]
+            status_jogo = _status_jogo_steam(
+                fonte_nome, caminho_jogo, manifesto, biblioteca_inacessivel)
+            dica = {"nome": "", "appid": ""} if nome_jogo else _dica_prefixo(ent)
+            dica_nome = dica["nome"]
+            tem_save = _prefixo_tem_save(ent)
+            if not nome_jogo and int(ent.name) < _STEAM_ID_ATALHO_MIN:
+                sem_nome_internet.append(ent.name)
+            if dica["appid"]:
+                sem_nome_internet.append(dica["appid"])
+            # capa/foto do jogo: local primeiro, internet em segundo plano
+            if int(ent.name) < _STEAM_ID_ATALHO_MIN:
+                job_capa = {"chave": f"steam:{ent.name}", "tipo": "steam-appid",
+                            "appid": ent.name}
+            elif dica["appid"]:
+                job_capa = {"chave": f"steam:{dica['appid']}", "tipo": "steam-appid",
+                            "appid": dica["appid"]}
+            elif nome_jogo or dica_nome:
+                base_nome = nome_jogo or dica_nome
+                job_capa = {"chave": f"atalho:{_norm_busca_jogo(base_nome)}",
+                            "tipo": "steam-nome", "nome": base_nome,
+                            "nomes": _candidatos_nome_capa(base_nome, caminho_jogo)}
+            else:
+                job_capa = None
+            capa = _capa_do_prefixo(
+                (job_capa or {}).get("chave") or f"steam:{ent.name}",
+                _capa_local_steam(ent.name, atalhos_steam.get(ent.name)),
+                job_capa, capas_fila, caminho_jogo=caminho_jogo)
             itens.append({
                 "id": p_real,
-                "name": f"Prefixo Steam #{ent.name}",
-                "source": "Steam · Prefixo órfão",
+                "name": nome_jogo or f"Prefixo Steam #{ent.name}",
+                "source": "Steam · Prefixo órfão" if status_jogo == "desinstalado" else "Steam · Prefixo",
                 "launcher": "steam",
                 "path": p_real,
                 "size": sz,
@@ -2953,13 +4800,105 @@ def parse_game_runners():
                 "protected": prot,
                 "protect_why": "voce" if prot else "",
                 "used_by": [],
-                "used_label": "Jogo desinstalado",
-                "used_cls": "warn",
+                "used_label": ("Atalho não-Steam" if eh_atalho else
+                               "Jogo instalado" if status_jogo == "instalado" else
+                               "Jogo desinstalado" if status_jogo == "desinstalado" else
+                               "Não deu pra confirmar"),
+                "used_cls": "okb" if status_jogo == "instalado" else
+                            "amber" if status_jogo == "desinstalado" else "nada",
+                "jogo_status": status_jogo,
                 "older": False,
                 "duplicate": False,
                 "incomplete": False,
+                "prefixo": True,
+                "appid": ent.name,
+                "nome_fonte": fonte_nome,
+                "dica_nome": dica_nome,
+                "tem_save": tem_save,
+                "grupo_prefixo": _grupo_prefixo_status(status_jogo, tem_save),
+                "jogo_path": caminho_jogo,
+                "icon": icone_jogo,
+                "capa": capa,
+                "sem_nome": not nome_jogo,
             })
 
+    # 4. Prefixos do Heroic (Epic/GOG/Amazon), mesma classificação de segurança
+    jogos_heroic = _heroic_jogos()
+    for pasta in _heroic_prefix_candidatos(jogos_heroic):
+        p_real = str(pasta)
+        if p_real in vistos:
+            continue
+        try:
+            st = pasta.stat()
+            dt = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d")
+        except OSError:
+            continue
+        sz = tamanho_dir(pasta)
+        if sz < (1 << 20) and not (pasta / "drive_c").is_dir() \
+                and not (pasta / "pfx" / "drive_c").is_dir():
+            continue
+        vistos.add(p_real)
+        jogo = _heroic_cruzar_prefixo(pasta, jogos_heroic)
+        compartilhado = pasta.name.lower() == "shared"
+        status_jogo = _status_jogo_heroic(jogo, compartilhado)
+        vivo = status_jogo != "desinstalado"
+        tem_save = _prefixo_tem_save(pasta)
+        grupo = _grupo_prefixo_status(status_jogo, tem_save)
+        nome_jogo = (jogo or {}).get("title") or pasta.name
+        if compartilhado and not jogo:
+            nome_jogo = "Prefixo compartilhado do Heroic"
+        origem = f"Heroic · {jogo['runner']}" if jogo and jogo["runner"] else "Heroic · Prefixo"
+        prot = _app_protegido("gamerunner", p_real)
+        chave_heroic = (jogo or {}).get("chave") or pasta.name
+        if jogo and jogo.get("art"):
+            job_capa = {"chave": f"heroic:{chave_heroic}", "tipo": "heroic-url",
+                        "url": jogo["art"]}
+        elif jogo and jogo.get("title"):
+            job_capa = {"chave": f"heroic:{chave_heroic}", "tipo": "steam-nome",
+                        "nome": jogo["title"],
+                        "nomes": _candidatos_nome_capa(
+                            jogo["title"], jogo.get("install_path") or "")}
+        else:
+            job_capa = None
+        capa = _capa_do_prefixo(f"heroic:{chave_heroic}",
+                                _capa_local_heroic(chave_heroic, jogo),
+                                job_capa, capas_fila,
+                                caminho_jogo=(jogo or {}).get("install_path") or "")
+        itens.append({
+            "id": p_real,
+            "name": nome_jogo,
+            "source": origem,
+            "launcher": "heroic",
+            "path": p_real,
+            "size": sz,
+            "date": dt,
+            "protected": prot,
+            "protect_why": "voce" if prot else "",
+            "used_by": [nome_jogo] if jogo and status_jogo == "instalado" else [],
+            "used_label": ("Na biblioteca do Heroic" if jogo else
+                           "Jogo desinstalado" if status_jogo == "desinstalado" else
+                           "Não deu pra confirmar"),
+            "used_cls": "okb" if status_jogo == "instalado" else
+                        "amber" if status_jogo == "desinstalado" else "nada",
+            "jogo_status": status_jogo,
+            "older": False,
+            "duplicate": False,
+            "incomplete": False,
+            "prefixo": True,
+            "appid": "",
+            "nome_fonte": "heroic-vivo" if vivo else "heroic-orfao",
+            "dica_nome": "" if jogo else _dica_nome_prefixo(pasta),
+            "tem_save": tem_save,
+            "grupo_prefixo": grupo,
+            "jogo_path": (jogo or {}).get("install_path") or "",
+            "icon": "",
+            "capa": capa,
+            "sem_nome": not jogo and not compartilhado,
+        })
+
+    # verificação 3 (internet) em segundo plano, sem travar a tela
+    _steam_agendar_busca_nomes(sem_nome_internet)
+    _agendar_capas(capas_fila)
     itens.sort(key=lambda x: x["size"], reverse=True)
     return itens
 
@@ -2975,10 +4914,25 @@ def pre_remover_gamerunner(caminho: str):
         sz = sum(a.stat().st_size for a in arqs if a.exists())
         return {"ok": True, "size": sz, "nome": f"{nome} ({len(arqs)} parte(s))",
                 "source": label, "path": str(alvo), "lixeira": True, "incomplete": True}
-    return {"ok": True, "size": tamanho_dir(alvo), "nome": alvo.name, "source": label, "path": str(alvo), "lixeira": True}
+    resp = {"ok": True, "size": tamanho_dir(alvo), "nome": nome, "source": label,
+            "path": str(alvo), "lixeira": True}
+    jogo = _info_jogo_do_prefixo(alvo)
+    if jogo is not None:
+        # prefixo de jogo: a confirmação mostra jogo e dados separados
+        resp["prefixo"] = True
+        resp["jogo"] = jogo
+        resp["dados_size"] = resp["size"] + sum(
+            int(x.get("size") or 0) for x in jogo.get("saves_extra") or [])
+    return resp
 
 
-def remover_gamerunner(caminho: str):
+def remover_gamerunner(caminho: str, remover_jogo=False, remover_dados=True):
+    """Remove runner/prefixo. Num prefixo, remover_jogo e remover_dados
+    são as opções marcadas na confirmação: jogo instalado (Lixeira, ou
+    desinstalação pela Steam) e dados (prefixo + saves fora dele).
+    Falha parcial nunca é silenciosa: fica em remover_gamerunner.ultimo_aviso.
+    """
+    remover_gamerunner.ultimo_aviso = ""
     ok = _gamerunner_permitido(caminho)
     if not ok:
         raise RuntimeError("Runner de jogo não encontrado ou fora das pastas conhecidas.")
@@ -3002,16 +4956,80 @@ def remover_gamerunner(caminho: str):
                                      for o, d, inf, t, _s, _g in movidos])
         APPS_CACHE["data"] = None
         return total
+    if not remover_jogo and not remover_dados:
+        raise RuntimeError("Nada marcado para remover: marque o jogo, os dados, ou os dois.")
+    jogo = _info_jogo_do_prefixo(alvo)
+    if remover_jogo:
+        if jogo is None or jogo.get("status") != "instalado" or not jogo.get("pode_remover"):
+            motivo = (jogo or {}).get("motivo") or "o jogo não está instalado ou não foi confirmado"
+            raise RuntimeError(f"Não vou remover o jogo: {motivo}. Nada foi removido.")
     pre = pre_remover_gamerunner(caminho)
+    extras = list((jogo or {}).get("saves_extra") or []) if remover_dados else []
     if DRY:
-        return pre["size"]
-    dest, inf, tam = mover_limpeza_para_lixeira(pre["path"])
-    _historico_lixeira_add_muitos([(pre["path"], dest, inf, tam, "", None)])
-    registrar_limpeza("limpeza", f"Runner de jogos: {pre['nome']} (para a lixeira)", int(tam),
-                      itens=[{"id": _trash_id(inf), "orig": pre["path"],
-                              "trash": str(dest), "size": int(tam)}])
+        total = int(pre["size"]) if remover_dados else 0
+        total += sum(int(x.get("size") or 0) for x in extras)
+        if remover_jogo:
+            total += int((jogo or {}).get("size") or 0)
+        return total
+    movidos, total, avisos = [], 0, []
+    # 1) jogo de atalho/Heroic primeiro: se falhar, nada mais sai
+    if remover_jogo and jogo.get("acao") == "lixeira":
+        dest, inf, tam = mover_limpeza_para_lixeira(jogo["path"])
+        movidos.append((jogo["path"], dest, inf, tam, "", None))
+        total += int(tam)
+        if jogo.get("fonte") == "heroic":
+            avisos.append("A pasta do jogo foi para a Lixeira; no Heroic ele vai "
+                          "aparecer como não instalado (dá para restaurar na Lixeira).")
+    # 2) dados: prefixo + saves fora dele com nome exato
+    if remover_dados:
+        try:
+            dest, inf, tam = mover_limpeza_para_lixeira(pre["path"])
+            movidos.append((pre["path"], dest, inf, tam, "", None))
+            total += int(tam)
+        except (RuntimeError, OSError) as e:
+            if not movidos:
+                raise
+            avisos.append(f"O jogo saiu, mas os dados (prefixo) não: {e}")
+        for x in extras:
+            try:
+                dest, inf, tam = mover_limpeza_para_lixeira(x["path"])
+                movidos.append((x["path"], dest, inf, tam, "", None))
+                total += int(tam)
+            except (RuntimeError, OSError) as e:
+                avisos.append(f"Save fora do prefixo não saiu ({x['path']}): {e}")
+    # 3) jogo da loja: quem desinstala é a Steam, com a confirmação dela
+    if remover_jogo and jogo.get("acao") == "steam":
+        url = f"steam://uninstall/{jogo['appid']}"
+        if not tem("xdg-open"):
+            avisos.append("Não consegui abrir a desinstalação na Steam (xdg-open não encontrado); "
+                          "o jogo continua instalado.")
+        else:
+            try:
+                subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+                avisos.append("A Steam foi aberta para desinstalar o jogo: confirme lá. "
+                              "O jogo não vai para a Lixeira, a Steam apaga de vez.")
+            except OSError as e:
+                avisos.append(f"Não consegui abrir a desinstalação na Steam ({e}); "
+                              "o jogo continua instalado.")
+    if movidos:
+        _historico_lixeira_add_muitos(movidos)
+        partes = []
+        if remover_jogo and jogo.get("acao") == "lixeira":
+            partes.append(f"jogo {jogo['nome']}")
+        if remover_dados:
+            partes.append(f"dados/prefixo de {pre['nome']}")
+        registrar_limpeza("limpeza",
+                          "Removeu " + " + ".join(partes or [pre["nome"]]) + " (para a lixeira)",
+                          total,
+                          itens=[{"id": _trash_id(inf), "orig": o, "trash": str(d), "size": int(t)}
+                                 for o, d, inf, t, _s, _g in movidos])
+    remover_gamerunner.ultimo_aviso = " ".join(avisos)
     APPS_CACHE["data"] = None
-    return int(tam)
+    return int(total)
+
+
+remover_gamerunner.ultimo_aviso = ""
 
 
 # ---------- desinstalar apps ----------
@@ -3277,7 +5295,9 @@ def alternar_protecao_app(corpo):
         elif not proteger and caminho in excl:
             excl.remove(caminho)
         novo = gravar_config({"exclusoes": excl})
-        return {"ok": True, "exclusoes": novo["exclusoes"], "protected": caminho in novo["exclusoes"]}
+        return {"ok": True, "exclusoes": novo["exclusoes"],
+                "protegidos_info": info_protegidos(novo),
+                "protected": caminho in novo["exclusoes"]}
     if kind not in ("pacman", "flatpak", "manual", "gamerunner") or not ident or "\n" in ident or len(ident) > 300:
         return {"ok": False, "error": "Aplicativo inválido."}
     if kind == "pacman":
@@ -3302,6 +5322,7 @@ def alternar_protecao_app(corpo):
     novo = gravar_config({"apps_protegidos": apps, "protegidos_extra": extras})
     return {"ok": True, "apps_protegidos": novo["apps_protegidos"],
             "protegidos_extra": novo["protegidos_extra"],
+            "protegidos_info": info_protegidos(novo),
             "protected": entrada in novo["apps_protegidos"]}
 
 def desinstalar_app(corpo):
@@ -3337,7 +5358,10 @@ def desinstalar_app(corpo):
     elif tipo == "manual":
         liberado = remover_manual(ident, corpo.get("extras"), bool(corpo.get("confirmou_fora_home")))
     elif tipo == "gamerunner":
-        liberado = remover_gamerunner(ident)
+        liberado = remover_gamerunner(
+            ident,
+            remover_jogo=bool(corpo.get("remove_game")),
+            remover_dados=corpo.get("remove_prefix_data", True) is not False)
     elif tipo == "flatpak":
         pre = pre_desinstalar_flatpak(ident)
         if not pre["ok"]:
@@ -3425,10 +5449,30 @@ def construir_indice_icones():
     ICON_READY.set()
 
 
+def _capa_caminho_permitido(rp):
+    """Imagem de capa servível: cache do app, grid/librarycache, cache Heroic."""
+    if not rp.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".gif")):
+        return False
+    if rp.startswith(str(DATA_DIR / "cache" / "capas") + "/"):
+        return True
+    for lib in steam_bibliotecas():
+        if rp.startswith(lib + "/appcache/librarycache/"):
+            return True
+        if rp.startswith(lib + "/userdata/") and "/config/grid/" in rp:
+            return True
+    for base in _heroic_bases():
+        if rp.startswith(str(base / "images-cache") + "/") or rp.startswith(str(base / "icons") + "/"):
+            return True
+    return False
+
+
 def caminho_icone(nome):
     if not nome:
         return None
     if nome.startswith("/"):
+        rp = os.path.realpath(nome)
+        if _capa_caminho_permitido(rp) and os.path.isfile(rp):
+            return rp
         rp = os.path.realpath(nome)
         ok = ("/usr/share/", "/opt/", "/var/lib/flatpak/", str(HOME / ".local/share") + "/")
         if rp.startswith(ok) and rp.lower().endswith((".png", ".svg", ".jpg", ".jpeg")) and os.path.isfile(rp):
@@ -3839,6 +5883,16 @@ def gravar_config(novo):
     if "limites" in novo:
         cfg["limites"] = _validar_limites(novo.get("limites"), cfg["limites"])
     _gravar_json(CONFIG_PATH, cfg)
+    return cfg
+
+
+def config_publica(cfg=None):
+    """Config p/ a interface, com nome/ícone dos protegidos (só leitura)."""
+    cfg = dict(ler_config() if cfg is None else cfg)
+    try:
+        cfg["protegidos_info"] = info_protegidos(cfg)
+    except Exception:  # noqa: BLE001 - modal cai p/ letra+ID se algo falhar
+        cfg["protegidos_info"] = {}
     return cfg
 
 
@@ -8363,7 +10417,7 @@ class H(BaseHTTPRequestHandler):
             except OSError:
                 return self._send(404, {"error": "sem ícone"})
             ext = p.lower().rsplit(".", 1)[-1]
-            ctype = {"svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}.get(ext, "image/png")
+            ctype = {"svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}.get(ext, "image/png")
             extra = {"Content-Security-Policy": "sandbox"} if ext == "svg" else None
             return self._send(200, dados, ctype, extra=extra)
         if not self._auth():
@@ -8418,7 +10472,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/apps":
                 return self._send(200, coletar_apps(forcar=q.get("refresh", ["0"])[0] == "1"))
             if u.path == "/api/config":
-                return self._send(200, ler_config())
+                return self._send(200, config_publica())
             if u.path == "/api/config/presets":
                 return self._send(200, opcoes_prontas_config())
             if u.path == "/api/home-folders":
@@ -8587,7 +10641,7 @@ class H(BaseHTTPRequestHandler):
             finally:
                 CLEAN_LOCK.release()
         if u.path == "/api/config":
-            return self._send(200, gravar_config(corpo))
+            return self._send(200, config_publica(gravar_config(corpo)))
         if u.path == "/api/history/undo":
             if not CLEAN_LOCK.acquire(blocking=False):
                 return self._send(200, {"ok": False, "error": "outra limpeza em andamento"})
@@ -8786,7 +10840,12 @@ class H(BaseHTTPRequestHandler):
                                  else "Desinstalou " + str(corpo.get("id", ""))[:60], liberado,
                                  itens=(getattr(remover_manual, "ultimos_itens", [])
                                         if corpo.get("kind") == "manual" else None))
-                return self._send(200, {"ok": True, "freed": liberado, "dry": DRY})
+                resp = {"ok": True, "freed": liberado, "dry": DRY}
+                if corpo.get("kind") == "gamerunner":
+                    aviso = getattr(remover_gamerunner, "ultimo_aviso", "")
+                    if aviso:
+                        resp["aviso"] = aviso
+                return self._send(200, resp)
             except Exception as e:  # noqa: BLE001
                 return self._send(200, {"ok": False, "error": str(e)})
             finally:
@@ -10099,6 +12158,9 @@ input[type=checkbox]{width:16px;height:16px;margin-top:6px;accent-color:var(--ac
 .hl .hd{color:var(--faint);width:108px;flex:none;font-variant-numeric:tabular-nums;font-size:12px}
 .hl .hn{flex:1;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--fg);font-weight:500}
 .hl .hn-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.hl .hl-row .aic{width:36px;height:36px;flex:none;border-radius:9px}
+.hl .hl-row .aic img{inset:2px;width:30px;height:30px}
+.hl .hn-sub{display:block;font-size:11.5px;font-weight:400;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .hl .hz{font-weight:700;color:var(--ok);font-variant-numeric:tabular-nums;flex:none}
 /* misc */
 .tip{font-size:12.5px;color:var(--mut);margin-top:12px;padding:10px 14px;background:var(--hover);border:1px solid var(--line);border-radius:10px;line-height:1.55}
@@ -10123,7 +12185,7 @@ input[type=checkbox]{width:16px;height:16px;margin-top:6px;accent-color:var(--ac
 .app .s,.app .d{color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
 .app .s .u{--c:var(--mut);display:inline-flex;align-items:center;gap:6px;vertical-align:middle;padding:1px 8px;border-radius:999px;font-size:10.5px;font-weight:600;line-height:1.7;color:var(--c);background:color-mix(in srgb,var(--c) 11%,transparent);border:1px solid color-mix(in srgb,var(--c) 18%,transparent)}
 .app .s .u::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--c);flex:none}
-.app .s .u.okb{--c:var(--ok)}.app .s .u.hoje{--c:var(--acc)}.app .s .u.rec{--c:#2dd4bf}.app .s .u.velho{--c:var(--warn)}.app .s .u.warn{--c:var(--err)}.app .s .u.nada{--c:var(--faint)}
+.app .s .u.okb{--c:var(--ok)}.app .s .u.hoje{--c:var(--acc)}.app .s .u.rec{--c:#2dd4bf}.app .s .u.velho{--c:var(--warn)}.app .s .u.warn{--c:var(--err)}.app .s .u.amber{--c:var(--warn)}.app .s .u.nada{--c:var(--faint)}
 .app .r{display:flex;flex-direction:column;align-items:flex-end;gap:6px;min-width:108px}
 .app .r .sz2{font-weight:650;font-size:14px;color:var(--fg)}
 /* modal */
@@ -11165,7 +13227,7 @@ html[data-side="mini"] .nav.nav-gh .gh-arrow{display:none}
 .apps-summary.adv-summary .asum .ai{width:30px;height:30px;border-radius:9px}
 .list.adv-list .adv-head{display:grid;grid-template-columns:68px minmax(0,1fr) auto;gap:14px;padding:8px 18px;background:var(--card2);border-bottom:1px solid var(--line);color:var(--mut);font-size:10.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
 .list.adv-list .adv-head span:last-child{text-align:right}
-.list.adv-list .card.app.app-item{grid-template-columns:34px minmax(0,1fr) auto;gap:12px;padding:9px 16px;min-height:58px}
+.list.adv-list .card.app.app-item{grid-template-columns:68px minmax(0,1fr) auto;gap:12px;padding:9px 16px;min-height:58px}
 .list.adv-list .app-item .aic{width:34px;height:34px;border-radius:9px}
 .list.adv-list .app-item .aic img{inset:2px;width:28px;height:28px}
 .list.adv-list .app-item .s{margin-top:3px}
@@ -11185,18 +13247,30 @@ html[data-side="mini"] .nav.nav-gh .gh-arrow{display:none}
 }
 /* Organização avançado 2026-12-26 */
 .apps-tabs-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+/* Abas de Aplicativos grudadas junto da busca ao rolar, compactas */
+.apps-sticky .apps-tabs-row{margin:0 0 8px;gap:8px}
+.apps-sticky .segctl{flex-wrap:nowrap;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.apps-sticky .segctl::-webkit-scrollbar{display:none}
+.apps-sticky .segctl button{padding:5px 11px;font-size:12.5px;white-space:nowrap}
+.apps-sticky .modo-sw{flex:none}
+@media(max-width:760px){.apps-sticky .segctl button{padding:5px 9px;font-size:12px}.apps-sticky .modo-sw button{padding:4px 7px}}
+body:has(.drybar:not([hidden])) .apps-sticky{top:38px}
+.apps-sticky{background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:0 14px 18px -14px rgba(0,0,0,.85)}
 .apps-tabs-row .modo-sw{margin-left:auto}
 .segctl .cnt{opacity:.92;background:rgba(255,255,255,.16);border-radius:999px;padding:0 7px;margin-left:7px;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .segctl button:not(.on) .cnt{background:var(--hover);color:var(--mut)}
 .semreg-chip{flex:none;border:1px solid var(--line2);background:var(--card2);color:var(--mut);border-radius:999px;padding:6px 12px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
 .semreg-chip:hover{color:var(--fg);border-color:var(--accb)}
 .semreg-chip.on{background:var(--accs);color:var(--accsfg);border-color:var(--accb)}
-.fb-hint{font-size:11.5px;color:var(--faint)}
+.fb-hint{font-size:11.5px;color:var(--faint);width:100%}
+.filt-badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:7px;border-radius:999px;background:var(--acc);color:#fff;font-size:11px;font-weight:750;font-variant-numeric:tabular-nums;vertical-align:-3px}
+.apps-filter-summary{width:100%;display:flex;flex-direction:column;gap:8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.apps-filter-summary .apps-stats{flex-wrap:wrap}
 .stickybar{top:0;z-index:6}
 .app-item{cursor:pointer}
 .app-item .aic{width:40px;height:40px;flex:none}
-.list.adv-list .app-item .aic{width:40px;height:40px}
-.list.adv-list .app-item .aic img{inset:3px;width:32px;height:32px}
+.list.adv-list .app-item .aic{width:34px;height:34px}
+.list.adv-list .app-item .aic img{inset:2px;width:28px;height:28px}
 .aic.has-img img{object-fit:contain}
 .meta-cols{display:grid;grid-template-columns:minmax(120px,auto) minmax(0,1fr);gap:4px 12px;align-items:center;width:100%}
 .mc-orig{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
@@ -11206,6 +13280,20 @@ html[data-side="mini"] .nav.nav-gh .gh-arrow{display:none}
 .szbar i{display:block;height:100%;border-radius:999px;background:var(--acc)}
 .app-btnrow{display:flex;align-items:center;gap:7px}
 .app-btnrow .btn:disabled{opacity:.42;cursor:not-allowed}
+/* Cadeado do Proteger: arco aberto, fecha com elasticidade ao proteger */
+.btn-protect{display:inline-flex;align-items:center;gap:6px}
+.btn-protect .lock-ic{width:15px;height:15px;flex:none;overflow:visible}
+.btn-protect .lock-shackle{transform-origin:8px 11px;transform:rotate(-26deg);transition:transform .45s cubic-bezier(.34,1.56,.64,1)}
+.btn-protect .lock-body{fill:transparent;transition:fill .35s ease}
+.btn-protect .lock-hole{fill:currentColor;stroke:none}
+.btn-protect.is-protected,html.lcs-light .btn-protect.is-protected{background:#14b8a6;border-color:#14b8a6;color:#032b28;font-weight:650}
+.btn-protect.is-protected .lock-shackle{transform:rotate(0deg)}
+.btn-protect.is-protected .lock-body{fill:#99f6e4}
+.btn-protect.just-locked{animation:lockPulse .7s ease}
+.btn-protect.animating:disabled{opacity:1;cursor:wait}
+@keyframes lockPulse{0%{box-shadow:0 0 0 0 rgba(20,184,166,.55)}100%{box-shadow:0 0 0 14px rgba(20,184,166,0)}}
+.subrow.is-protected .sn{opacity:.6}
+@media(prefers-reduced-motion:reduce){.btn-protect .lock-shackle,.btn-protect .lock-body{transition:none}.btn-protect.just-locked{animation:none}}
 .apps-empty{display:flex;flex-direction:column;align-items:center;gap:6px}
 .apps-empty b{color:var(--fg);font-size:15px}
 .apps-empty .ae-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--hover);color:var(--mut)}
@@ -11630,6 +13718,61 @@ html[data-side="mini"] .sidetoggle{transform:rotate(180deg);border-color:var(--l
 .deps-wrap .setic svg{width:17px;height:17px;color:var(--acc)}
 @media(max-width:760px){.deps-scene{grid-template-columns:1fr}.deps-stage{min-height:430px}.deps-panel{min-height:0}.deps-node{width:50px;min-width:50px;max-width:50px;height:50px;min-height:50px;border-radius:50%}.deps-node svg{width:24px;height:24px}.deps-node small{display:none}}
 @media (prefers-reduced-motion:reduce){.deps-wrap,.deps-node,.deps-link,.deps-sweep,.deps-core:after,.deps-node.miss i,.deps-state,.deps-ring,.deps-node-spin{animation:none}.deps-sweep{display:none}}
+
+/* Selecionar maior, detalhe com selos e pilula de selecionados (2026-12-31) */
+.app-item input.app-chk[type=checkbox]{appearance:none;-webkit-appearance:none;width:28px;height:28px;border-radius:8px;margin:0;border:2px solid var(--line2);background:var(--card2);display:grid;place-content:center;cursor:pointer;flex:none}
+.app-item input.app-chk[type=checkbox]:hover{border-color:var(--acc)}
+.app-item input.app-chk[type=checkbox]:checked{background:var(--acc);border-color:var(--acc)}
+.app-item input.app-chk[type=checkbox]:checked::before{content:"\2713";color:#fff;font-size:17px;font-weight:900;line-height:1}
+.app-item input.app-chk[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.frow input[type=checkbox],.trrow input[type=checkbox],.subrow input[type=checkbox],.dup-copy input[type=checkbox],.ph-app-row input[type=checkbox],label.chk input[type=checkbox]{appearance:none;-webkit-appearance:none;border:2px solid var(--line2);background:var(--card2);display:inline-grid;place-content:center;cursor:pointer;flex:none}
+.frow input[type=checkbox]:checked,.trrow input[type=checkbox]:checked,.subrow input[type=checkbox]:checked,.dup-copy input[type=checkbox]:checked,.ph-app-row input[type=checkbox]:checked,label.chk input[type=checkbox]:checked{background:var(--acc);border-color:var(--acc)}
+.frow input[type=checkbox]:checked::before,.trrow input[type=checkbox]:checked::before,.subrow input[type=checkbox]:checked::before,.dup-copy input[type=checkbox]:checked::before,.ph-app-row input[type=checkbox]:checked::before,label.chk input[type=checkbox]:checked::before{content:"\2713";color:#fff;font-size:14px;font-weight:900;line-height:1}
+input[type=checkbox]:disabled{opacity:.45;cursor:default}
+.app-chk-sp{width:28px;height:28px}
+.app-lead{gap:12px}
+.list .card.app.app-item{grid-template-columns:82px minmax(0,1fr) auto}
+.list.adv-list .adv-head,.list.adv-list .card.app.app-item{grid-template-columns:82px minmax(0,1fr) auto}
+.list .card.app.app-item.on{background:color-mix(in srgb,var(--acc) 10%,var(--card));box-shadow:inset 3px 0 0 var(--acc)}
+.list .card.app.app-item.on:hover{background:color-mix(in srgb,var(--acc) 15%,var(--card))}
+.frow input[type=checkbox],.trrow input[type=checkbox],.subrow input[type=checkbox],.dup-copy input[type=checkbox],.ph-app-row input[type=checkbox]{width:24px;height:24px;margin-top:2px;border-radius:7px}
+label.chk input[type=checkbox]{width:20px;height:20px}
+.frow:has(>input[type=checkbox]:checked),.trrow:has(>input[type=checkbox]:checked),.subrow:has(>input[type=checkbox]:checked),.ph-app-row:has(input[type=checkbox]:checked){background:color-mix(in srgb,var(--acc) 9%,transparent);box-shadow:inset 3px 0 0 var(--acc)}
+@media(max-width:620px){.list .card.app.app-item{grid-template-columns:74px minmax(0,1fr)}.list.adv-list .card.app.app-item{grid-template-columns:74px minmax(0,1fr)}}
+.app-extra{margin-top:12px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--card2) 72%,transparent);font-size:13px;line-height:1.55;animation:dynRise .22s ease both}
+.det-chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
+.aic.capa{overflow:hidden}
+.aic.capa.has-img{overflow:hidden!important;border-color:var(--line)!important}
+.aic.capa img{inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;border-radius:inherit}
+.det-capa-wrap{position:relative;height:210px;overflow:hidden;border-radius:12px;border:1px solid var(--line);margin-bottom:12px;background:#101318}.det-capa-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(22px) brightness(.5);transform:scale(1.25)}.det-capa{position:relative;display:block;height:100%;width:auto;max-width:100%;object-fit:contain;margin:0 auto}
+.det-chip{font-size:12px;font-weight:650;border-radius:999px;padding:5px 11px;border:1px solid var(--line2);color:var(--mut)}
+.det-chip.ok{color:var(--okfg);border-color:var(--okb);background:var(--oks)}
+.det-chip.warn{color:color-mix(in srgb,var(--warn) 82%,var(--fg));border-color:var(--warnb);background:var(--warns)}
+.det-desc{color:var(--mut);margin:0 0 12px}
+.det-path{display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:11px;padding:9px 12px;flex-wrap:wrap}
+.det-path code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--mut);word-break:break-all;flex:1;min-width:160px}
+.det-meta{display:flex;gap:16px;flex-wrap:wrap;color:var(--faint);font-size:12.5px;margin-top:11px}
+.det-meta b{color:var(--fg);font-weight:600}
+.det-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px 18px;margin-top:12px}
+.det-fact{color:var(--mut)}
+.det-fact b{color:var(--fg)}
+.actionbar.selpill{left:calc(var(--sw) + 16px);right:16px;bottom:16px;max-width:640px;margin:0 auto;border:1px solid var(--line2);border-radius:999px;padding:8px 8px 8px 22px;background:color-mix(in srgb,var(--card) 94%,transparent);box-shadow:0 16px 38px rgba(0,0,0,.5)}
+.actionbar.selpill .in{gap:14px;flex-wrap:wrap;justify-content:center}
+.selpill-info{font-size:13.5px;color:var(--mut)}
+.selpill-info b{color:var(--fg);font-size:15px}
+.selpill-sub{display:block;color:var(--okfg);font-size:12px}
+.selpill-sub.warn{color:color-mix(in srgb,var(--warn) 82%,var(--fg))}
+.actionbar.selpill .btn.danger{border-radius:999px;padding:11px 18px}
+@media(max-width:700px){.actionbar.selpill{left:10px;right:10px;bottom:10px;border-radius:24px;padding:10px 12px}}
+/* Animacao opcao 2: icone do item voa pra pilula (2026-12-31) */
+.sel-fly{position:fixed;width:14px;height:14px;border-radius:50%;background:var(--acc);box-shadow:0 0 14px var(--acc);pointer-events:none;z-index:60}
+.sel-fly-ic{position:fixed;pointer-events:none;z-index:60;margin:0;filter:drop-shadow(0 0 10px color-mix(in srgb,var(--acc) 65%,transparent))}
+.selpill-count{display:inline-block}
+.selpill-count.bump{animation:selBump .4s ease}
+@keyframes selBump{40%{transform:scale(1.35);color:var(--acc)}}
+.actionbar.selpill.glow{animation:selGlow .6s ease}
+@keyframes selGlow{40%{box-shadow:0 0 0 6px color-mix(in srgb,var(--acc) 35%,transparent),0 16px 38px rgba(0,0,0,.5)}}
+@media (prefers-reduced-motion:reduce){.sel-fly,.sel-fly-ic{display:none}.selpill-count.bump,.actionbar.selpill.glow{animation:none}}
 </style></head><body>
 <div id="splash" aria-hidden="true">
   <div class="splash-inner">
@@ -11696,7 +13839,30 @@ IC.deepscan='<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><line
 IC.gamepad='<rect x="2" y="6" width="20" height="12" rx="4"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15.5" cy="10.5" r="1" style="fill:currentColor"/><circle cx="17.5" cy="13.5" r="1" style="fill:currentColor"/>';
 IC.code='<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>';
 const svg=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[n]||IC.folder}</svg>`;
-const appIc=y=>{const t=String(y.rotulo||y.nome||"?").trim();return `<span class="aic">${esc((t[0]||"?").toUpperCase())}${y.icon?`<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(y.icon)}">`:""}</span>`};
+const lockIc=()=>`<svg class="lock-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="lock-shackle" d="M8 11V7.5a4 4 0 0 1 8 0V11"/><rect class="lock-body" x="4.5" y="11" width="15" height="9.5" rx="2.4"/><circle class="lock-hole" cx="12" cy="15.1" r="1.35"/><path d="M12 16.1v1.7"/></svg>`;
+const protectBtn=(prot,attrs,title,cls,label)=>`<button type="button" class="btn btn-protect${cls?" "+cls:""}${prot?" is-protected":""}" ${attrs} aria-pressed="${!!prot}" title="${esc(title||"")}">${lockIc()}<span class="protect-label">${label||(prot?"Protegido":"Proteger")}</span></button>`;
+const protectDelay=()=>(window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches)?0:560;
+function animateProtect(el,prot){if(!el)return;el.classList.toggle("is-protected",prot);el.classList.remove("just-locked","just-unlocked");void el.offsetWidth;el.classList.add(prot?"just-locked":"just-unlocked","animating");el.setAttribute("aria-pressed",String(!!prot));const l=el.querySelector(".protect-label");if(l)l.textContent=prot?"Protegido":"Proteger";el.disabled=true}
+let _selFlyN=0;
+function selPillGlow(){const pill=document.querySelector(".actionbar.selpill");if(!pill)return;pill.classList.remove("glow");void pill.offsetWidth;pill.classList.add("glow");const c=pill.querySelector(".selpill-count");if(c){c.classList.remove("bump");void c.offsetWidth;c.classList.add("bump")}}
+function selFlyIcon(el){try{const row=el&&el.closest?el.closest(".app-item"):null;const ic=row?row.querySelector(".aic"):null;if(!ic)return null;const node=ic.cloneNode(true);const img=node.querySelector("img");if(img){const orig=ic.querySelector("img");if(orig&&orig.complete&&!orig.naturalWidth)img.remove();else img.onerror=()=>img.remove()}if(!node.querySelector("img,svg")&&!node.textContent.trim())return null;return{rect:ic.getBoundingClientRect(),node}}catch(e){return null}}
+function selPillFly(from,fly){try{
+  if(window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches)return;
+  const pill=document.querySelector(".actionbar.selpill");if(!pill||!from)return;
+  if(_selFlyN>=3){selPillGlow();return}
+  const b=pill.getBoundingClientRect();
+  let d;
+  if(fly&&fly.node){d=fly.node;d.classList.add("sel-fly-ic");d.setAttribute("aria-hidden","true");
+    d.style.left=from.left+"px";d.style.top=from.top+"px";d.style.width=from.width+"px";d.style.height=from.height+"px"}
+  else{d=document.createElement("div");d.className="sel-fly";d.setAttribute("aria-hidden","true");
+    d.style.left=(from.left+from.width/2-7)+"px";d.style.top=(from.top+from.height/2-7)+"px"}
+  document.body.appendChild(d);_selFlyN++;
+  const dx=(b.left+b.width/2)-(from.left+from.width/2),dy=(b.top+b.height/2)-(from.top+from.height/2);
+  const done=()=>{if(d.parentNode)d.remove();_selFlyN=Math.max(0,_selFlyN-1);selPillGlow()};
+  if(d.animate){const an=d.animate([{transform:"translate(0,0) scale(1)",opacity:1},{transform:`translate(${dx}px,${dy}px) scale(.35)`,opacity:.9}],{duration:550,easing:"cubic-bezier(.3,.7,.4,1)"});an.onfinish=done;an.oncancel=done;setTimeout(()=>{if(d.parentNode)done()},900)}
+  else done();
+}catch(e){}}
+const appIc=y=>{const t=String(y.rotulo||y.nome||"?").trim();return `<span class="aic">${esc((t[0]||"?").toUpperCase())}${y.icon?`<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(y.icon)}" onerror="this.remove()">`:""}</span>`};
 function firstOpen(k){const c=S.cats.find(x=>x.key===k);if(!c||!c.sub)return;S.seen=S.seen||new Set();if(!S.seen.has(k)){S.seen.add(k);S.open.add(k)}}
 async function loadDet(k){if(!S.open.has(k)||S.det[k])return;const r=await api("/api/details?key="+encodeURIComponent(k));S.det[k]=r.items||[];if(S.view==="home")renderHome()}
 const ico=n=>`<div class="ico">${svg(n)}</div>`;
@@ -11757,7 +13923,7 @@ Object.assign(I18N,{
 "Buscar aplicativo ou pacote":"Search app or package","Pesquisar aplicativos":"Search apps","Ordenar por":"Sort by","Nome (A–Z)":"Name (A–Z)","Mais recentes":"Most recent","Mais tempo sem uso":"Longest unused",
 "Reler pacotes e uso":"Re-read packages and usage","Uso":"Usage","Filtrar por uso":"Filter by usage","calculando uso...":"calculating usage...","Calculando uso...":"Calculating usage...",
 "Nenhum aplicativo encontrado com estes filtros.":"No apps found with these filters.","Pacote":"Package","Estado · Tamanho":"State · Size","Componente do sistema operacional":"Operating system component",
-"Nenhum aplicativo instalado usa este pacote.":"No installed app uses this package.","Há uma versão mais nova instalada.":"A newer version is installed.","Versão antiga":"Old version","Usado por:":"Used by:","Em execução":"Running","Dados pessoais:":"Personal data:",
+"Nenhum aplicativo instalado usa este pacote.":"No installed app uses this package.","Há uma versão mais nova instalada.":"A newer version is installed.","Versão antiga":"Old version","Usado por:":"Used by:","Limpar":"Clear","Estado:":"State:","Sistema:":"System:","Protegido por você:":"Protected by you:","está na sua lista de proteção.":"it is on your protection list.","Órfão:":"Orphan:","nenhum pacote exige este item.":"no package requires this item.","Opcional:":"Optional:","recurso extra de":"extra feature of","Versão antiga:":"Old version:","há uma versão mais nova instalada.":"a newer version is installed.","Exigido por:":"Required by:","Uso:":"Usage:","Duplicado:":"Duplicate:","outra pasta com o mesmo nome (maiúsculas/minúsculas).":"another folder with the same name (case only).","Versão mais antiga":"Older version","deste runner na mesma pasta.":"of this runner in the same folder.","de recurso extra que ninguém exige.":"of extra features nobody requires.","Auditoria precisa de revisão:":"Audit needs review:","Varredura cruzada concluída · tudo em ordem.":"Cross-check complete · all good.","Sem dependências órfãs;":"No orphan dependencies;","pacotes essenciais protegidos.":"essential packages protected.","nesta lista":"in this list","Em execução":"Running","Dados pessoais:":"Personal data:",
 "Pesquisar na web":"Search the web","Proteger pacote":"Protect package","Mostrar mais 100":"Show 100 more","item":"item","itens":"items","exibidos":"shown","protegidos/necessários":"protected/required",
 "Espaço livre":"Free space","Disponível":"Available","O que você quer limpar?":"What do you want to clean?","Marque só os apps que quiser limpar:":"Tick only the apps you want to clean:",
 "Toque numa bolha para marcar. Quanto maior a bolha, mais espaço ela ocupa.":"Tap a bubble to select it. The bigger the bubble, the more space it takes.","Só você decide (toque abre a pasta)":"You decide (tap opens the folder)",
@@ -11848,7 +14014,7 @@ const I18N_ES={
 "Buscar aplicativo ou pacote":"Buscar aplicación o paquete","Pesquisar aplicativos":"Buscar aplicaciones","Ordenar por":"Ordenar por","Nome (A–Z)":"Nombre (A–Z)","Mais recentes":"Más recientes","Mais tempo sem uso":"Más tiempo sin uso",
 "Reler pacotes e uso":"Volver a leer paquetes y uso","Uso":"Uso","Filtrar por uso":"Filtrar por uso","calculando uso...":"calculando uso...","Calculando uso...":"Calculando uso...",
 "Nenhum aplicativo encontrado com estes filtros.":"No se encontraron aplicaciones con estos filtros.","Pacote":"Paquete","Estado · Tamanho":"Estado · Tamaño","Componente do sistema operacional":"Componente del sistema operativo",
-"Nenhum aplicativo instalado usa este pacote.":"Ninguna aplicación instalada usa este paquete.","Há uma versão mais nova instalada.":"Hay una versión más nueva instalada.","Versão antiga":"Versión antigua","Usado por:":"Usado por:","Em execução":"En ejecución","Dados pessoais:":"Datos personales:",
+"Nenhum aplicativo instalado usa este pacote.":"Ninguna aplicación instalada usa este paquete.","Há uma versão mais nova instalada.":"Hay una versión más nueva instalada.","Versão antiga":"Versión antigua","Usado por:":"Usado por:","Limpar":"Limpiar","Estado:":"Estado:","Sistema:":"Sistema:","Protegido por você:":"Protegido por ti:","está na sua lista de proteção.":"está en tu lista de protección.","Órfão:":"Huérfano:","nenhum pacote exige este item.":"ningún paquete exige este elemento.","Opcional:":"Opcional:","recurso extra de":"función extra de","Versão antiga:":"Versión antigua:","há uma versão mais nova instalada.":"hay una versión más nueva instalada.","Exigido por:":"Exigido por:","Uso:":"Uso:","Duplicado:":"Duplicado:","outra pasta com o mesmo nome (maiúsculas/minúsculas).":"otra carpeta con el mismo nombre (mayúsculas/minúsculas).","Versão mais antiga":"Versión más antigua","deste runner na mesma pasta.":"de este runner en la misma carpeta.","de recurso extra que ninguém exige.":"de funciones extra que nadie exige.","Auditoria precisa de revisão:":"La auditoría necesita revisión:","Varredura cruzada concluída · tudo em ordem.":"Verificación cruzada completa · todo en orden.","Sem dependências órfãs;":"Sin dependencias huérfanas;","pacotes essenciais protegidos.":"paquetes esenciales protegidos.","nesta lista":"en esta lista","Em execução":"En ejecución","Dados pessoais:":"Datos personales:",
 "Pesquisar na web":"Buscar en la web","Proteger pacote":"Proteger paquete","Mostrar mais 100":"Mostrar 100 más","item":"elemento","itens":"elementos","exibidos":"mostrados","protegidos/necessários":"protegidos/necesarios",
 "Espaço livre":"Espacio libre","Disponível":"Disponible","O que você quer limpar?":"¿Qué quieres limpiar?","Marque só os apps que quiser limpar:":"Marca solo las apps que quieras limpiar:",
 "Toque numa bolha para marcar. Quanto maior a bolha, mais espaço ela ocupa.":"Toca una burbuja para marcarla. Cuanto más grande, más espacio ocupa.","Só você decide (toque abre a pasta)":"Tú decides (tocar abre la carpeta)",
@@ -12254,10 +14420,22 @@ I18N_RE_ES.push([/^Imagens paradas \((.+)\)$/,(m,a)=>"Imágenes sin uso ("+a+")"
 Object.assign(I18N,{"Desfazer esta limpeza":"Undo this cleanup","Desfazer":"Undo","Esta limpeza já foi desfeita":"This cleanup was already undone","Restaurar os itens desta limpeza?":"Restore the items from this cleanup?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"They return from the trash to their original place. If something is already there, that item stays in the trash.","Itens restaurados":"Items restored","Segure para esvaziar tudo":"Hold to empty everything","Digite ESVAZIAR para liberar o botão":"Type ESVAZIAR to enable the button","Maiores itens":"Largest items","Mais recentes":"Most recent","Parecem perfil de app":"Look like app profiles","Confira: pode ter login, extensões ou dados do app.":"Check: may contain logins, extensions or app data.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"I backed up what matters on this partition (or there is nothing important on it)","Prévia da partição":"Partition preview","Rótulo":"Label","Sem rótulo":"No label","Montagem":"Mount point","Não montada":"Not mounted","Pastas principais":"Main folders","Nenhuma pasta visível (ou partição não montada)":"No visible folders (or partition not mounted)","Espaço livre":"Free space","Tamanho":"Size","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"I understand: there is an app profile in this cleanup and only real cache will be cleaned; the profile stays.","Aguardando a prévia para conferir perfil...":"Waiting for the preview to check for profiles...","Cópia que fica":"Copy that stays","Vai para a lixeira":"Goes to the trash","Apagar esta cópia":"Delete this copy","Pasta":"Folder","Caminho completo":"Full path","Comparar cópias lado a lado":"Compare copies side by side","modificado":"modified","Dependências de jogos":"Gaming deps","Protegidos":"Protected","Ver protegidos":"View protected","Itens protegidos":"Protected items","Caches e pastas protegidas":"Protected caches & folders","Aplicativos protegidos":"Protected apps","Pacotes protegidos":"Protected packages","Downloads incompletos":"Incomplete downloads","Download incompleto":"Incomplete download","Protons e runners":"Protons & runners","Bibliotecas e sistema":"Libraries & system","Incluir dados, caches e runners do aplicativo":"Include app data, caches & runners","Verificar atualizações":"Check for updates","Ver histórico ▾":"View history ▾","Recolher ▴":"Collapse ▴","Ver lista ▾":"Show list ▾","Ocultar lista ▴":"Hide list ▴","Exportar auditoria (.md)":"Export audit log (.md)","Desfazer lote":"Undo batch","Versão mais antiga":"Older version","Duplicado":"Duplicate","Nenhuma garrafa criada":"No bottles created","Nenhuma garrafa usa":"No bottle uses it","Nenhum jogo configurado":"No games configured","Nenhum jogo usa":"No game uses it","Padrão da Steam":"Steam default","Histórico e auditoria local":"Local history & audit","Atualizar":"Refresh","Simular":"Simulate","Selecionar sem uso":"Select unused","Remover selecionados":"Remove selected","Vão para a Lixeira (restauráveis)":"Moving to Trash (restorable)","Desinstalar pelo sistema":"System uninstall","Recolher cópias ▴":"Collapse copies ▴","Normal":"Normal","Morno":"Warm","Quente":"Hot","Uso leve":"Light use","Uso moderado":"Moderate use","Uso prolongado":"Extended use","Sem falhas":"No failures","Passe o mouse para pausar a órbita e toque em um planeta para ver o detalhe.":"Hover to pause the orbit and click a planet to view details.","Buscar nas configurações…":"Search settings…","Buscar nas configurações":"Search settings","Tema":"Theme","Tema da interface":"Interface theme","Escuro":"Dark","Claro":"Light","Busca rápida":"Quick search","Buscar tela, aplicativo, Proton, categoria de limpeza...":"Search screen, app, Proton, cleanup category...","Nada encontrado.":"Nothing found.","Abrir Celular ›":"Open Phone ›","Abrir Integridade do disco ›":"Open Disk Health ›","Abrir Aplicativos ›":"Open Apps ›","Abrir Visão geral ›":"Open Overview ›","Ir para o final":"Scroll to bottom","Movendo para a lixeira…":"Moving to trash…","Restaurando itens…":"Restoring items…","Esvaziando selecionados…":"Emptying selected…","Esvaziando toda a lixeira…":"Emptying entire trash…","Jogo desinstalado":"Uninstalled game","Steam · Prefixo órfão":"Steam · Orphan prefix","Incluir dados, caches e runners dos aplicativos":"Include app data, caches & runners","Protons e runners removidos vão para a Lixeira.":"Removed Protons and runners go to Trash.","Buscar":"Search","Tela":"Screen","Ação":"Action","Limpeza":"Cleanup","Aplicativo":"App","Discos":"Disks","funcionando":"working","com defeito":"faulty","Falta instalar":"Not installed","usado":"used","livre":"free","Interno":"Internal","Sistema/Outros":"System/Other"});
 Object.assign(I18N_ES,{"Desfazer esta limpeza":"Deshacer esta limpieza","Desfazer":"Deshacer","Esta limpeza já foi desfeita":"Esta limpieza ya fue deshecha","Restaurar os itens desta limpeza?":"¿Restaurar los elementos de esta limpieza?","Eles voltam da lixeira para o lugar original. Se já existir algo no lugar, esse item fica na lixeira.":"Vuelven de la papelera a su lugar original. Si ya hay algo allí, ese elemento se queda en la papelera.","Itens restaurados":"Elementos restaurados","Segure para esvaziar tudo":"Mantén presionado para vaciar todo","Digite ESVAZIAR para liberar o botão":"Escribe ESVAZIAR para habilitar el botón","Maiores itens":"Elementos más grandes","Mais recentes":"Más recientes","Parecem perfil de app":"Parecen perfiles de app","Confira: pode ter login, extensões ou dados do app.":"Revisa: puede tener inicios de sesión, extensiones o datos de la app.","Já fiz backup do que importa nesta partição (ou não há nada importante nela)":"Ya hice copia de lo importante en esta partición (o no hay nada importante en ella)","Prévia da partição":"Vista previa de la partición","Rótulo":"Etiqueta","Sem rótulo":"Sin etiqueta","Montagem":"Punto de montaje","Não montada":"No montada","Pastas principais":"Carpetas principales","Nenhuma pasta visível (ou partição não montada)":"Ninguna carpeta visible (o partición no montada)","Espaço livre":"Espacio libre","Tamanho":"Tamaño","Entendi: há perfil de app nesta limpeza e só o cache de verdade será limpo; o perfil fica.":"Entendido: hay un perfil de app en esta limpieza y solo se limpiará la caché real; el perfil se queda.","Aguardando a prévia para conferir perfil...":"Esperando la vista previa para revisar perfiles...","Cópia que fica":"Copia que se queda","Vai para a lixeira":"Va a la papelera","Apagar esta cópia":"Borrar esta copia","Pasta":"Carpeta","Caminho completo":"Ruta completa","Comparar cópias lado a lado":"Comparar copias lado a lado","modificado":"modificado","Dependências de jogos":"Deps. de juegos","Protegidos":"Protegidos","Ver protegidos":"Ver protegidos","Itens protegidos":"Elementos protegidos","Caches e pastas protegidas":"Cachés y carpetas protegidas","Aplicativos protegidos":"Aplicaciones protegidas","Pacotes protegidos":"Paquetes protegidos","Downloads incompletos":"Descargas incompletas","Download incompleto":"Descarga incompleta","Protons e runners":"Protons y runners","Bibliotecas e sistema":"Bibliotecas y sistema","Incluir dados, caches e runners do aplicativo":"Incluir datos, cachés y runners de la app","Verificar atualizações":"Buscar actualizaciones","Ver histórico ▾":"Ver historial ▾","Recolher ▴":"Contraer ▴","Ver lista ▾":"Ver lista ▾","Ocultar lista ▴":"Ocultar lista ▴","Exportar auditoria (.md)":"Exportar auditoría (.md)","Desfazer lote":"Deshacer lote","Versão mais antiga":"Versión más antigua","Duplicado":"Duplicado","Nenhuma garrafa criada":"Sin botellas creadas","Nenhuma garrafa usa":"Ninguna botella lo usa","Nenhum jogo configurado":"Sin juegos configurados","Nenhum jogo usa":"Ningún juego lo usa","Padrão da Steam":"Predeterminado de Steam","Histórico e auditoria local":"Historial y auditoría local","Atualizar":"Actualizar","Simular":"Simular","Selecionar sem uso":"Seleccionar sin uso","Remover selecionados":"Eliminar seleccionados","Vão para a Lixeira (restauráveis)":"Van a la Papelera (restaurables)","Desinstalar pelo sistema":"Desinstalar por el sistema","Recolher cópias ▴":"Contraer copias ▴","Normal":"Normal","Morno":"Tibio","Quente":"Caliente","Uso leve":"Uso ligero","Uso moderado":"Uso moderado","Uso prolongado":"Uso prolongado","Sem falhas":"Sin fallos","Passe o mouse para pausar a órbita e toque em um planeta para ver o detalhe.":"Pasa el ratón para pausar la órbita y toca un planeta para ver el detalle.","Buscar nas configurações…":"Buscar en la configuración…","Buscar nas configurações":"Buscar en la configuración","Tema":"Tema","Tema da interface":"Tema de la interfaz","Escuro":"Oscuro","Claro":"Claro","Busca rápida":"Búsqueda rápida","Buscar tela, aplicativo, Proton, categoria de limpeza...":"Buscar pantalla, app, Proton, categoría de limpieza...","Nada encontrado.":"No se encontró nada.","Abrir Celular ›":"Abrir Teléfono ›","Abrir Integridade do disco ›":"Abrir Salud del disco ›","Abrir Aplicativos ›":"Abrir Aplicaciones ›","Abrir Visão geral ›":"Abrir Vista general ›","Ir para o final":"Ir al final","Movendo para a lixeira…":"Moviendo a la papelera…","Restaurando itens…":"Restaurando elementos…","Esvaziando selecionados…":"Vaciando seleccionados…","Esvaziando toda a lixeira…":"Vaciando toda la papelera…","Jogo desinstalado":"Juego desinstalado","Steam · Prefixo órfão":"Steam · Prefijo huérfano","Incluir dados, caches e runners dos aplicativos":"Incluir datos, cachés y runners de las apps","Protons e runners removidos vão para a Lixeira.":"Los Protons y runners eliminados van a la Papelera.","Buscar":"Buscar","Tela":"Pantalla","Ação":"Acción","Limpeza":"Limpieza","Aplicativo":"Aplicación","Discos":"Discos","funcionando":"funcionando","com defeito":"con fallo","Falta instalar":"Falta instalar","usado":"usado","livre":"libre","Interno":"Interno","Sistema/Outros":"Sistema/Otros"});
 I18N_RE.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" item(s) still in the trash"]);
+I18N_RE.push([/^há (\d+) meses$/,(m,a)=>a+(a==="1"?" month ago":" months ago")],[/^há (\d+) anos$/,(m,a)=>a+(a==="1"?" year ago":" years ago")]);
 I18N_RE_ES.push([/^(\d+) item\(ns\) ainda na lixeira$/,(m,a)=>a+" elemento(s) aún en la papelera"]);
+I18N_RE_ES.push([/^há (\d+) meses$/,(m,a)=>"hace "+a+(a==="1"?" mes":" meses")],[/^há (\d+) anos$/,(m,a)=>"hace "+a+(a==="1"?" año":" años")]);
 
 
+Object.assign(I18N,{"Vai pra Lixeira · dá pra restaurar":"Goes to Trash · can be restored","Pode guardar save do jogo":"May hold the game save","Camada de compatibilidade de um jogo que não tá mais instalado. Sem o jogo, ela só ocupa espaço.":"Compatibility layer for a game that is no longer installed. Without the game, it just takes up space.","Instalado/atualizado":"Installed/updated","vai pra Lixeira, dá pra restaurar":"goes to Trash, can be restored","desinstala pelo sistema":"uninstalls through the system","parte vai pra Lixeira, parte desinstala pelo sistema":"part goes to Trash, part uninstalls through the system","ontem":"yesterday","Download incompleto":"Incomplete download"});
+Object.assign(I18N,{"Atalho não-Steam":"Non-Steam shortcut","Steam · Prefixo":"Steam · Prefix","Parece ser:":"Looks like:","Nome deduzido do nome do executável.":"Name deduced from the executable name.","Jogo instalado em:":"Game installed at:","Camada de compatibilidade de um atalho adicionado por você na Steam. O atalho continua na biblioteca; remover o prefixo apaga o que está dentro dele.":"Compatibility layer for a shortcut you added to Steam. The shortcut stays in your library; removing the prefix deletes what is inside it."});
+Object.assign(I18N,{"prefixo Steam":"Steam prefix","prefixos Steam":"Steam prefixes","no total":"in total","Atalho vivo / jogo instalado:":"Live shortcut / installed game:","Órfão que pode ter save:":"Orphan that may hold a save:","Órfão sem save aparente:":"Orphan with no apparent save:","Selecionar órfãos sem save":"Select orphans without saves","Marcar só os prefixos órfãos sem save aparente. Vão para a Lixeira, dá para restaurar.":"Select only orphan prefixes with no apparent save. They go to Trash and can be restored."});
+Object.assign(I18N,{"prefixo de jogo":"game prefix","prefixos de jogos":"game prefixes","Na biblioteca do Heroic":"In your Heroic library","Jogo instalado":"Installed game","Camada de compatibilidade de um jogo instalado na Steam. Remover o prefixo apaga o que está dentro dele; a Steam recria vazio na próxima abertura.":"Compatibility layer for a game installed on Steam. Removing the prefix deletes what is inside it; Steam recreates it empty next launch.","Heroic · Prefixo":"Heroic · Prefix","Prefixo compartilhado do Heroic":"Heroic shared prefix","Camada de compatibilidade de um jogo da sua biblioteca do Heroic. Remover o prefixo apaga o que está dentro dele.":"Compatibility layer for a game in your Heroic library. Removing the prefix deletes what is inside it.","Camada de compatibilidade de um jogo que não tá mais na biblioteca do Heroic. Sem o jogo, ela só ocupa espaço.":"Compatibility layer for a game no longer in your Heroic library. Without the game, it just takes up space.","Não achou o nome do jogo: verificou os atalhos e jogos da Steam/Heroic neste PC, a loja na internet e as pastas dentro do prefixo. Provavelmente o atalho foi apagado ou o jogo saiu da loja.":"Could not find the game name: checked Steam/Heroic shortcuts and games on this PC, the store on the internet and the folders inside the prefix. The shortcut was probably deleted or the game left the store."});
+Object.assign(I18N,{"Jogo desinstalado":"Uninstalled game","Não deu pra confirmar":"Could not confirm","Não confirmado:":"Not confirmed:","Jogo ficava em:":"Game used to be at:","Caminho do jogo:":"Game path:","O jogo ainda está instalado neste PC.":"The game is still installed on this PC.","O jogo não está mais instalado; restou só o prefixo, que pode guardar o save.":"The game is no longer installed; only the prefix remains, which may hold the save.","Não deu pra confirmar se o jogo ainda está instalado: o caminho dele não está acessível agora (talvez um disco não montado).":"Could not confirm whether the game is still installed: its path is not accessible right now (maybe an unmounted disk).","O jogo não está mais instalado; o que restou é o prefixo, que pode guardar o save. Remover o prefixo apaga o que está dentro dele.":"The game is no longer installed; what remains is the prefix, which may hold the save. Removing the prefix deletes what is inside it.","Não deu pra confirmar se o jogo ainda está instalado: o caminho dele não está acessível agora, talvez um disco não montado. Remover o prefixo apaga o que está dentro dele.":"Could not confirm whether the game is still installed: its path is not accessible right now, maybe an unmounted disk. Removing the prefix deletes what is inside it."});
 Object.assign(I18N,{"Deixar tudo funcionando":"Make everything work","Instalar o que falta":"Install what's missing","Agora não":"Not now","Reverificar":"Re-check","Tudo funcionando":"Everything working","Falta instalar":"Needs installing","Opcional":"Optional","Instalando...":"Installing...","Feche e continue usando o app; dá para instalar depois nas Configurações.":"Close and keep using the app; you can install later in Settings.","Algumas funções precisam de peças do sistema. Veja o que já está pronto e o que falta:":"Some features need system pieces. See what is ready and what is missing:","O pacote vem só da release oficial e o SHA-256 é conferido antes de instalar.":"The package comes only from the official release and its SHA-256 is checked before installing.","Teste de superfície e isolamento de blocos":"Surface test and bad-block isolation","Auxiliar privilegiado do pacote nativo (/usr/lib/linux-clean-space)":"Privileged helper from the native package (/usr/lib/linux-clean-space)","Senha do sistema (polkit)":"System password (polkit)","Saúde do disco (SMART)":"Disk health (SMART)","Aplicativos Flatpak":"Flatpak apps","Celular Android":"Android phone","Lista de discos":"Disk list","Saúde via UDisks2":"Health via UDisks2","Logs do sistema":"System logs","Cache do pacman com segurança":"Safe pacman cache","Snapshots do sistema":"System snapshots","Isolamento de blocos ruins":"Bad-block isolation"});
+Object.assign(I18N_ES,{"Vai pra Lixeira · dá pra restaurar":"Va a la Papelera · se puede restaurar","Pode guardar save do jogo":"Puede guardar la partida del juego","Camada de compatibilidade de um jogo que não tá mais instalado. Sem o jogo, ela só ocupa espaço.":"Capa de compatibilidad de un juego que ya no está instalado. Sin el juego, solo ocupa espacio.","Instalado/atualizado":"Instalado/actualizado","vai pra Lixeira, dá pra restaurar":"va a la Papelera, se puede restaurar","desinstala pelo sistema":"se desinstala por el sistema","parte vai pra Lixeira, parte desinstala pelo sistema":"parte va a la Papelera, parte se desinstala por el sistema","ontem":"ayer","Download incompleto":"Descarga incompleta"});
+Object.assign(I18N_ES,{"Atalho não-Steam":"Acceso directo no Steam","Steam · Prefixo":"Steam · Prefijo","Parece ser:":"Parece ser:","Nome deduzido do nome do executável.":"Nombre deducido del nombre del ejecutable.","Jogo instalado em:":"Juego instalado en:","Camada de compatibilidade de um atalho adicionado por você na Steam. O atalho continua na biblioteca; remover o prefixo apaga o que está dentro dele.":"Capa de compatibilidad de un acceso directo que agregaste a Steam. El acceso directo sigue en tu biblioteca; eliminar el prefijo borra lo que hay dentro."});
+Object.assign(I18N_ES,{"prefixo Steam":"prefijo Steam","prefixos Steam":"prefijos Steam","no total":"en total","Atalho vivo / jogo instalado:":"Acceso directo vivo / juego instalado:","Órfão que pode ter save:":"Huérfano que puede tener partida:","Órfão sem save aparente:":"Huérfano sin partida aparente:","Selecionar órfãos sem save":"Seleccionar huérfanos sin partida","Marcar só os prefixos órfãos sem save aparente. Vão para a Lixeira, dá para restaurar.":"Marcar solo los prefijos huérfanos sin partida aparente. Van a la Papelera y se pueden restaurar."});
+Object.assign(I18N_ES,{"prefixo de jogo":"prefijo de juego","prefixos de jogos":"prefijos de juegos","Na biblioteca do Heroic":"En tu biblioteca de Heroic","Jogo instalado":"Juego instalado","Camada de compatibilidade de um jogo instalado na Steam. Remover o prefixo apaga o que está dentro dele; a Steam recria vazio na próxima abertura.":"Capa de compatibilidad de un juego instalado en Steam. Eliminar el prefijo borra lo que hay dentro; Steam lo recrea vacío en la próxima apertura.","Heroic · Prefixo":"Heroic · Prefijo","Prefixo compartilhado do Heroic":"Prefijo compartido de Heroic","Camada de compatibilidade de um jogo da sua biblioteca do Heroic. Remover o prefixo apaga o que está dentro dele.":"Capa de compatibilidad de un juego de tu biblioteca de Heroic. Eliminar el prefijo borra lo que hay dentro.","Camada de compatibilidade de um jogo que não tá mais na biblioteca do Heroic. Sem o jogo, ela só ocupa espaço.":"Capa de compatibilidad de un juego que ya no está en tu biblioteca de Heroic. Sin el juego, solo ocupa espacio.","Não achou o nome do jogo: verificou os atalhos e jogos da Steam/Heroic neste PC, a loja na internet e as pastas dentro do prefixo. Provavelmente o atalho foi apagado ou o jogo saiu da loja.":"No se encontró el nombre del juego: se revisaron los accesos directos y juegos de Steam/Heroic en esta PC, la tienda en internet y las carpetas dentro del prefijo. Probablemente se borró el acceso directo o el juego salió de la tienda."});
+Object.assign(I18N_ES,{"Jogo desinstalado":"Juego desinstalado","Não deu pra confirmar":"No se pudo confirmar","Não confirmado:":"No confirmado:","Jogo ficava em:":"El juego estaba en:","Caminho do jogo:":"Ruta del juego:","O jogo ainda está instalado neste PC.":"El juego sigue instalado en esta PC.","O jogo não está mais instalado; restou só o prefixo, que pode guardar o save.":"El juego ya no está instalado; solo queda el prefijo, que puede tener la partida guardada.","Não deu pra confirmar se o jogo ainda está instalado: o caminho dele não está acessível agora (talvez um disco não montado).":"No se pudo confirmar si el juego sigue instalado: su ruta no está accesible ahora (quizás un disco no montado).","O jogo não está mais instalado; o que restou é o prefixo, que pode guardar o save. Remover o prefixo apaga o que está dentro dele.":"El juego ya no está instalado; lo que queda es el prefijo, que puede tener la partida guardada. Eliminar el prefijo borra lo que hay dentro.","Não deu pra confirmar se o jogo ainda está instalado: o caminho dele não está acessível agora, talvez um disco não montado. Remover o prefixo apaga o que está dentro dele.":"No se pudo confirmar si el juego sigue instalado: su ruta no está accesible ahora, quizás un disco no montado. Eliminar el prefijo borra lo que hay dentro."});
 Object.assign(I18N_ES,{"Deixar tudo funcionando":"Dejar todo funcionando","Instalar o que falta":"Instalar lo que falta","Agora não":"Ahora no","Reverificar":"Volver a comprobar","Tudo funcionando":"Todo funcionando","Falta instalar":"Falta instalar","Opcional":"Opcional","Instalando...":"Instalando...","Feche e continue usando o app; dá para instalar depois nas Configurações.":"Cierra y sigue usando la app; puedes instalarlo después en Configuración.","Algumas funções precisam de peças do sistema. Veja o que já está pronto e o que falta:":"Algunas funciones necesitan piezas del sistema. Mira lo que ya está listo y lo que falta:","O pacote vem só da release oficial e o SHA-256 é conferido antes de instalar.":"El paquete viene solo de la release oficial y se comprueba el SHA-256 antes de instalar.","Teste de superfície e isolamento de blocos":"Prueba de superficie y aislamiento de bloques","Auxiliar privilegiado do pacote nativo (/usr/lib/linux-clean-space)":"Auxiliar privilegiado del paquete nativo (/usr/lib/linux-clean-space)","Senha do sistema (polkit)":"Contraseña del sistema (polkit)","Saúde do disco (SMART)":"Salud del disco (SMART)","Aplicativos Flatpak":"Aplicaciones Flatpak","Celular Android":"Móvil Android","Lista de discos":"Lista de discos","Saúde via UDisks2":"Salud vía UDisks2","Logs do sistema":"Registros del sistema","Cache do pacman com segurança":"Caché de pacman con seguridad","Snapshots do sistema":"Instantáneas del sistema","Isolamento de blocos ruins":"Aislamiento de bloques defectuosos"});
 I18N_RE.push([/^Falta(m)? (\d+) item\(ns\) para ficar tudo funcionando\.$/,(m,a,n)=>`${n} item(s) still needed for everything to work.`]);
 I18N_RE_ES.push([/^Falta(m)? (\d+) item\(ns\) para ficar tudo funcionando\.$/,(m,a,n)=>`Falta(n) ${n} elemento(s) para que todo funcione.`]);
@@ -12879,7 +15057,7 @@ function renderHome(){if(!S.cleaning)paperCleanup();
     }
   }
   const dtl=x=>{const c=x[0],k=x[1],sz=S.sizes[c.key],sel=S.sel.has(c.key),part=sel&&S.subex[c.key]&&S.subex[c.key].size,cl=k==="seguro"?"ok":"warn",op=S.open.has(c.key),dt=S.det[c.key],st=S.status[c.key]||"",stt=st==="run"?`<span class="mut small">limpando…</span>`:st==="ok"?`<span class="ok small">✓ limpo</span>`:st.startsWith("err:")?`<span class="err small">${esc(st.slice(4))}</span>`:"";
-    const rows=op?`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(y=>y.id?`<div class="subrow"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(y.id)}" ${S.sel.has(c.key)&&!(S.subex[c.key]&&S.subex[c.key].has(y.id))?"checked":""} ${S.cleaning?"disabled":""} aria-label="Incluir ${esc(y.rotulo||y.nome)} na limpeza">${appIc(y)}<span class="sn" title="${esc(y.caminho||y.nome)}">${esc(y.rotulo||y.nome)}${y.caminho?`<em>${esc(y.caminho)}</em>`:""}${y.aviso?`<em>${esc(y.aviso)}</em>`:""}</span>${y.impacto?`<span class="imp imp-${esc(y.impacto)}">${esc(y.impacto_rotulo||y.impacto)}</span>`:""}<button type="button" class="btn sm" data-a="protectitem" data-k="${esc(c.key)}" data-v="${esc(y.id)}">${y.protegido?"Desproteger":"Proteger"}</button><span class="ss">${fmt(y.size)}</span></div>`:`<div><span>${esc(y.nome)}</span><span>${fmt(y.size)}</span></div>`).join(""):`<div>(nada para mostrar)</div>`)}</div>`:"";
+    const rows=op?`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(y=>y.id?`<div class="subrow${y.protegido?" is-protected":""}"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(y.id)}" ${S.sel.has(c.key)&&!y.protegido&&!(S.subex[c.key]&&S.subex[c.key].has(y.id))?"checked":""} ${S.cleaning||y.protegido?"disabled":""} aria-label="Incluir ${esc(y.rotulo||y.nome)} na limpeza">${appIc(y)}<span class="sn" title="${esc(y.caminho||y.nome)}">${esc(y.rotulo||y.nome)}${y.caminho?`<em>${esc(y.caminho)}</em>`:""}${y.aviso?`<em>${esc(y.aviso)}</em>`:""}</span>${y.impacto?`<span class="imp imp-${esc(y.impacto)}">${esc(y.impacto_rotulo||y.impacto)}</span>`:""}${protectBtn(y.protegido,`data-a="protectitem" data-k="${esc(c.key)}" data-v="${esc(y.id)}"`,y.protegido?"Desproteger este item":"Proteger este item da limpeza","sm")}<span class="ss">${fmt(y.size)}</span></div>`:`<div><span>${esc(y.nome)}</span><span>${fmt(y.size)}</span></div>`).join(""):`<div>(nada para mostrar)</div>`)}</div>`:"";
     const bt=sel?(part?"✓ Marcado em parte · tocar para tirar":"✓ Marcado · tocar para tirar"):"Marcar para limpar";
     return `<div class="bdet card b-${cl}"><div class="bdh"><span class="bdo">${svg(c.icon)}</span><div class="bdm"><div class="be">${sel?"Marcado para limpar":"Ainda não marcado"}${stt?" · ":""}${stt}</div><div class="bdt">${esc(fn(c))}<span class="bsz">${part?fmt(selSize(c.key))+" de "+fmt(sz):fmt(sz)}</span></div><div class="bdd">${esc(FRD[c.key]||c.desc||"")}</div></div></div>${k==="confira"?`<div class="bdw">Cuidado: isto pode afetar algo que você usa. Confira os itens antes.</div>`:""}${c.root?`<div class="bdw">Vai pedir a sua senha.</div>`:""}${c.lixeira?`<div class="bdw">Vai para a lixeira: dá para restaurar depois na aba Lixeira.</div>`:`<div class="bdw">Apaga de vez, sem volta: não dá para restaurar.</div>`}<div class="bda"><button type="button" class="btn${sel?" pri":""} bdb" data-a="toggle" data-v="${esc(c.key)}" aria-pressed="${sel}" ${S.cleaning?"disabled":""}>${bt}</button><button type="button" class="bdl" data-a="details" data-v="${esc(c.key)}" aria-expanded="${op}">${op?(c.sub?"Fechar a lista de apps ▴":"Fechar os itens ▴"):(c.sub?"Ver os apps ▾":"Ver os itens ▾")}</button></div>${op&&c.sub?`<div class="bdh2">Marque só os apps que quiser limpar:</div>`:""}${rows}</div>`};
   const sheet=fc?`<div class="sheetbg" data-a="closefocus"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(fn(fc[0]))}"><div class="sgrip"></div><button type="button" class="sx" data-a="closefocus" aria-label="Fechar">✕</button>${dtl(fc)}</div>`:"";
@@ -12921,7 +15099,7 @@ function cardHtml(c,used,temp){
   h+=`<div class="toolbar mt8"><button class="link" data-a="details" data-v="${esc(c.key)}">${S.open.has(c.key)?"Ocultar detalhes":"Ver detalhes"}</button>`;
   if(!temp)h+=`<button class="link" data-a="openfolder" data-v="${esc(c.key)}">Abrir pasta</button>`;
   h+=`</div>`;
-  if(S.open.has(c.key)){const dt=S.det[c.key];h+=`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(x=>x.id?`<div class="subrow"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(x.id)}" ${S.sel.has(c.key)&&!(S.subex[c.key]&&S.subex[c.key].has(x.id))?"checked":""} ${S.cleaning?"disabled":""} aria-label="Incluir ${esc(x.rotulo||x.nome)} na limpeza">${appIc(x)}<span class="sn" title="${esc(x.caminho||x.nome)}">${esc(x.rotulo||x.nome)}${x.caminho?`<em>${esc(x.caminho)}</em>`:""}${x.aviso?`<em>${esc(x.aviso)}</em>`:""}</span>${x.impacto?`<span class="imp imp-${esc(x.impacto)}">${esc(x.impacto_rotulo||x.impacto)}</span>`:""}<button type="button" class="btn sm" data-a="protectitem" data-k="${esc(c.key)}" data-v="${esc(x.id)}">${x.protegido?"Desproteger":"Proteger"}</button><span class="ss">${fmt(x.size)}</span></div>`:`<div><span>${esc(x.nome)}</span><span>${fmt(x.size)}</span></div>`).join(""):`<div>(sem detalhes)</div>`)}</div>`}
+  if(S.open.has(c.key)){const dt=S.det[c.key];h+=`<div class="det">${!dt?`<span class="spin"></span>`:(dt.length?dt.map(x=>x.id?`<div class="subrow${x.protegido?" is-protected":""}"><input type="checkbox" data-a="subtoggle" data-k="${esc(c.key)}" data-v="${esc(x.id)}" ${S.sel.has(c.key)&&!x.protegido&&!(S.subex[c.key]&&S.subex[c.key].has(x.id))?"checked":""} ${S.cleaning||x.protegido?"disabled":""} aria-label="Incluir ${esc(x.rotulo||x.nome)} na limpeza">${appIc(x)}<span class="sn" title="${esc(x.caminho||x.nome)}">${esc(x.rotulo||x.nome)}${x.caminho?`<em>${esc(x.caminho)}</em>`:""}${x.aviso?`<em>${esc(x.aviso)}</em>`:""}</span>${x.impacto?`<span class="imp imp-${esc(x.impacto)}">${esc(x.impacto_rotulo||x.impacto)}</span>`:""}${protectBtn(x.protegido,`data-a="protectitem" data-k="${esc(c.key)}" data-v="${esc(x.id)}"`,x.protegido?"Desproteger este item":"Proteger este item da limpeza","sm")}<span class="ss">${fmt(x.size)}</span></div>`:`<div><span>${esc(x.nome)}</span><span>${fmt(x.size)}</span></div>`).join(""):`<div>(sem detalhes)</div>`)}</div>`}
   return h+`</div></div></div>`;
 }
 
@@ -12966,10 +15144,6 @@ function origemPills(r){
   else if(r.kind==="pacman")P.push(["op-pacman","pacman","Instalado pelo pacman (gerenciador de pacotes)"]);
   return P.map(p=>`<span class="opill ${p[0]}" title="${esc(p[2])}">${esc(p[1])}</span>`).join("");
 }
-function caminhoChip(r,i){
-  if(r.kind!=="manual"||!r.path)return "";
-  return `<span class="pathchip"><span class="pth" title="${esc(r.path)}">${esc(prettyPath(r.path))}</span><button type="button" class="pbtn" data-a="appcopypath" data-v="${i}" title="Copiar caminho" aria-label="Copiar caminho">${svg("copy")}</button><button type="button" class="pbtn" data-a="appopenfolder" data-v="${i}" title="Abrir pasta do programa" aria-label="Abrir pasta do programa">${svg("folder")}</button></span>`;
-}
 function buildRows(applyUsage){
   const A=S.apps;if(!A)return[];let rows=[];
   const pk=p=>{
@@ -12986,7 +15160,7 @@ function buildRows(applyUsage){
     actionLabel:"Desinstalar",
     lock:f.kind==="runtime"?{l:(f.used_by&&f.used_by.length)?("Compartilhado · "+f.used_by.length+" app"+(f.used_by.length>1?"s":"")):"Runtime",t:(f.used_by&&f.used_by.length)?("Runtime compartilhado (contado uma vez em Flatpak) — usado por: "+f.used_by.join(", ")+(f.extension_of&&f.extension_of.length?" · extensão do runtime "+f.extension_of.join(", "):"")):"Runtime/extensão gerenciada pelo Flatpak. A falta de referência direta não prova que está sobrando.",cls:"okb"}:null}};
   const mn=m=>({title:m.name,sub:m.path||m.shortcut,desc:m.shortcut?"Instalado manualmente. Atalho: "+m.shortcut:"AppImage sem atalho no menu.",size:m.size,date:"",badge:"Instalado manualmente",isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:m.protect_why||"",canProtect:true,dataSize:0,icon:m.icon||m.id,kind:"manual",path:m.path||m.shortcut||"",id:m.id,canOpen:true,ukey:"manual:"+m.id,actionLabel:"Desinstalar",lock:m.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
-  const gr=g=>({title:g.name,sub:prettyPath(g.path),desc:g.incomplete?"Download interrompido/parcial deixado pelo launcher ("+g.source+"). Seguro mover para a Lixeira.":"Camada opcional de compatibilidade para jogos ("+g.source+"). Vai para a Lixeira ao remover.",size:g.size,date:g.date||"",badge:g.source||"Proton / Runner",source:g.source||"Proton / Runner",usedBy:g.used_by||[],usedLabel:g.used_label||"",usedCls:g.used_cls||"nada",older:!!g.older,duplicate:!!g.duplicate,incomplete:!!g.incomplete,isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:g.protect_why||"",canProtect:true,dataSize:0,icon:"",kind:"gamerunner",path:g.path,id:g.id,canOpen:false,ukey:"",actionLabel:"Remover",lock:g.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
+  const gr=g=>({title:g.name,sub:prettyPath(g.path),desc:g.incomplete?"Download interrompido/parcial deixado pelo launcher ("+g.source+"). Seguro mover para a Lixeira.":"Camada opcional de compatibilidade para jogos ("+g.source+"). Vai para a Lixeira ao remover.",size:g.size,date:g.date||"",badge:g.source||"Proton / Runner",source:g.source||"Proton / Runner",usedBy:g.used_by||[],usedLabel:g.used_label||"",usedCls:g.used_cls||"nada",older:!!g.older,duplicate:!!g.duplicate,incomplete:!!g.incomplete,prefixo:!!g.prefixo,appid:g.appid||"",nomeFonte:g.nome_fonte||"",dicaNome:g.dica_nome||"",jogoPath:g.jogo_path||"",grupoPrefixo:g.grupo_prefixo||"",jogoStatus:g.jogo_status||"",capa:g.capa||"",semNome:!!g.sem_nome,isSystem:false,systemWhy:"",groups:[],url:"",protectWhy:g.protect_why||"",canProtect:true,dataSize:0,icon:g.icon||"",kind:"gamerunner",path:g.path,id:g.id,canOpen:false,ukey:"",actionLabel:"Remover",lock:g.protected?{l:"Sua lista",t:"Está na sua lista de proteção.",cls:"term"}:null});
   if(S.tab==="apps")rows=A.pacman.filter(p=>p.app).map(pk).concat(A.flatpak.filter(f=>f.kind==="app").map(fp),(A.manual||[]).map(mn));
   else if(S.tab==="gamedeps"){
     const rList=(A.game_runners||[]).map(gr);
@@ -13075,7 +15249,7 @@ function singleBadge(r,u){
 function renderApps(keepFocus){syncSide();
   let h=`<div class="crumb">Aplicativos instalados</div>`;
   if(!S.apps){$("#app").innerHTML=h+`<div class="card"><div class="empty"><span class="spin"></span> Lendo os aplicativos instalados...</div></div>`;return}
-  const av=S.modo==="avancado";
+  const av=false; /* Aplicativos: tela unica no visual simples; Simples/Avancado so na Verificacao profunda */
   const tabs=[["apps","Aplicativos"],["flatpak","Flatpak"],["gamedeps","Dependências de jogos"],["deps","Dependências"],["all","Pacotes"]];
   const base=buildRows(false),thr=S.usoDias||S.cfg.dias_sem_uso;
   const counts={all:base.length,now:0,old:0,none:0};
@@ -13099,7 +15273,9 @@ function renderApps(keepFocus){syncSide();
   const headLeft=av
     ?`<div><div class="apps-stats"><div class="apps-stat"><b>${num(tabN.apps)}</b><span>aplicativos</span></div><div class="apps-stat"><b>${num(A.flatpak.length)}</b><span>Flatpak</span></div><div class="apps-stat"><b>${fmt(totalAll)}</b><span>no total</span></div>${tabExplain?`<span class="apps-help" title="${esc(tabExplain)}" aria-label="${esc(tabExplain)}">?</span>`:""}</div><div class="apps-bar-wrap"><div class="apps-bar" role="img" aria-label="Apps ${fmt(appsSum)} · Sistema/deps/runtimes ${fmt(restSum)}"><i class="ab-apps" style="width:${pctApps.toFixed(1)}%"></i><i class="ab-rest" style="width:${(100-pctApps).toFixed(1)}%"></i></div><div class="apps-bar-leg"><span><i class="lg-apps"></i>Apps · ${fmt(appsSum)}</span><span><i class="lg-rest"></i>Sistema/deps/runtimes · ${fmt(restSum)}</span></div><div class="apps-deps">${num(A.deps_count||0)} dependências</div></div></div>`
     :`<div><div class="page-sub">${num(S.rows.length)} ${S.rows.length===1?"item":"itens"} · <span class="fw600">${fmt(total)}</span>${tabExplain?` <span class="apps-help" title="${esc(tabExplain)}" aria-label="${esc(tabExplain)}">?</span>`:""}</div></div>`;
-  h+=`<div class="pagehead">${headLeft}</div><div class="apps-tabs-row"><div class="segctl" role="tablist" aria-label="Categorias">${tabs.map(t=>`<button role="tab" aria-selected="${S.tab===t[0]}" class="${S.tab===t[0]?"on":""}" data-a="apptab" data-v="${t[0]}">${t[1]}${av?`<span class="cnt">${num(tabN[t[0]])}</span>`:""}</button>`).join("")}</div>${modoSw()}</div>`;
+  h+=`<div class="pagehead">${headLeft}</div>`;
+  const tabsRow=`<div class="apps-tabs-row"><div class="segctl" role="tablist" aria-label="Categorias">${tabs.map(t=>`<button role="tab" aria-selected="${S.tab===t[0]}" class="${S.tab===t[0]?"on":""}" data-a="apptab" data-v="${t[0]}" title="${t[1]} · ${num(tabN[t[0]])} itens">${t[1]}</button>`).join("")}</div></div>`;
+  const hAntesResumo=h;
   const nO=A.orfaos_count||0,nOp=A.opcionais_count||0;
   const semReg=S.use.state==="done"?base.filter(r=>r.ukey&&!r.isDep&&!((usageOf(r)||{}).ts)&&!((usageOf(r)||{}).now)):[];
   const semRegTotal=semReg.reduce((a,r)=>a+(r.size||0),0);
@@ -13114,8 +15290,12 @@ function renderApps(keepFocus){syncSide();
         if(!au.completa||au.revisao)h+=`<div class="orfb opc card"><div class="orfi">${svg("shield")}</div><div class="orft"><b>Auditoria precisa de revisão</b><span>Não há dependências confirmadas para remoção, mas ${num(au.revisao||0)} divergência(s) entre o grafo e o pacman precisam ser verificadas. Nenhum desses pacotes será recomendado para remoção.</span></div></div>`;
         else h+=`<div class="orfb ok card"><div class="orfi">${svg("shield")}</div><div class="orft"><b>Varredura cruzada concluída · tudo em ordem</b><span>Grafo de dependências e pacman confirmaram que não há dependências órfãs. ${num(A.protegidos_count||0)} pacotes essenciais estão protegidos.</span></div></div>`;
       }
-    }else if(nO){
-      h+=`<div class="apps-slim-bar"><span><b>${num(nO)} ${nO===1?"pacote órfão":"pacotes órfãos"}</b> · ${fmt(A.orfaos_total||0)} sem uso por outros programas.</span><div style="display:flex;gap:8px;flex:none"><button class="btn subtle" data-a="orfview">${S.orfOnly?"Mostrar tudo":"Ver quais"}</button><button class="btn subtle" data-a="orphans">Revisar e remover</button></div></div>`;
+    }else{
+      if(nO)h+=`<div class="apps-slim-bar"><span><b>${num(nO)} ${nO===1?"pacote órfão":"pacotes órfãos"}</b> · ${fmt(A.orfaos_total||0)} sem uso por outros programas.</span><div style="display:flex;gap:8px;flex:none"><button class="btn subtle" data-a="orfview">${S.orfOnly?"Mostrar tudo":"Ver quais"}</button><button class="btn subtle" data-a="orphans">Revisar e remover</button></div></div>`;
+      if(nOp)h+=`<div class="apps-slim-bar"><span><b>${num(nOp)} ${nOp===1?"pacote opcional":"pacotes opcionais"}</b> · ${fmt(A.opcionais_total||0)} de recurso extra que ninguém exige.</span><div style="display:flex;gap:8px;flex:none"><button class="btn subtle" data-a="opcview">${S.opcOnly?"Mostrar tudo":"Ver quais"}</button><button class="btn subtle" data-a="opcionais">Revisar</button></div></div>`;
+      if(S.tab==="deps"){const au=A.auditoria||{};
+        if(!au.completa||au.revisao)h+=`<div class="apps-slim-bar"><span><b>Auditoria precisa de revisão:</b> ${num(au.revisao||0)} divergência(s) entre o grafo e o pacman. Nenhum desses pacotes será recomendado para remoção.</span></div>`;
+        else h+=`<div class="apps-slim-bar"><span><b>Varredura cruzada concluída · tudo em ordem.</b> Sem dependências órfãs; ${num(A.protegidos_count||0)} pacotes essenciais protegidos.</span></div>`;}
     }
   }
   const cntU=t=>t!=="all"&&S.use.state==="done"?`<span class="cnt">${num(counts[t])}</span>`:"";
@@ -13127,18 +15307,32 @@ function renderApps(keepFocus){syncSide();
   const segTipo=S.tab==="flatpak"?`<div class="fgrp"><span class="flab">Tipo</span><div class="segctl" role="group" aria-label="Filtrar por tipo">${[["all","Tudo"],["app","Apps"],["runtime","Runtimes"]].map(t=>`<button class="${S.fk===t[0]?"on":""}" data-a="fk" data-v="${t[0]}" aria-pressed="${S.fk===t[0]}">${t[1]}</button>`).join("")}</div></div>`:"";
   const nFilt=(S.uf!=="all"?1:0)+(S.sf!=="all"?1:0)+(S.fk!=="all"?1:0)+(S.orfOnly?1:0)+(S.opcOnly?1:0);
   const filtrado=S.q||nFilt>0;
-  const mostrarFiltros=S.filtersOpen||nFilt>0;
-  h+=`<div class="stickybar"><div class="card compact fbar">`
-    +`<div class="fb-tools"><div class="search">${svg("search")}<input id="q" placeholder="Buscar aplicativo..." value="${esc(S.q)}" aria-label="Pesquisar aplicativos"></div>${semReg.length&&S.tab!=="flatpak"?`<button type="button" class="semreg-chip${S.uf==="none"?" on":""}" data-a="uf" data-v="${S.uf==="none"?"all":"none"}" title="${num(semReg.length)} apps sem registro de uso. Não prova que sejam inúteis.">${num(semReg.length)} sem uso · ${fmt(semRegTotal)}</button>`:""}<span class="selwrap"><select id="sort" aria-label="Ordenar por">${[["size","Maior tamanho"],["name","Nome (A–Z)"],["date","Mais recentes"],["uso","Mais tempo sem uso"],["origem","Agrupar por origem"]].map(o=>`<option value="${o[0]}"${S.sort===o[0]?" selected":""}>${o[1]}</option>`).join("")}</select></span><button class="btn${mostrarFiltros?" on":""}" data-a="togglefilters" aria-expanded="${mostrarFiltros}">Filtros${nFilt?` (${nFilt})`:""}</button><button class="btn" data-a="appsrefresh" title="Reler pacotes e uso">Atualizar</button></div>`
-    +(mostrarFiltros?`<div class="fb-filters"><div class="fb-hint">Filtros de texto na busca: tamanho:&gt;100mb · origem:sistema · usado-por:nome · estado:orfao</div><div class="fgrp"><span class="flab">Uso</span><div class="segctl" role="group" aria-label="Filtrar por uso">${segUso}</div>${S.use.state!=="done"?`<span class="mut small"><span class="spin"></span> calculando uso...</span>`:""}</div>${segOrigem}${segTipo}<div class="fsum"><span>${num(S.rows.length)} ${S.rows.length===1?"item":"itens"} · <span class="fw600">${fmt(total)}</span>${av?" exibidos":""}${av&&lockedTotal?` · ${fmt(lockedTotal)} protegidos/necessários`:""}</span>${filtrado?`<button class="link" data-a="clearfilters">Limpar filtros</button>`:""}</div></div>`:"")
-    +`</div></div>`;
+  const mostrarFiltros=!!S.filtersOpen;
+  const resumoApps=h.slice(hAntesResumo.length);h=hAntesResumo;
+  h+=`<div class="stickybar apps-sticky">${tabsRow}<div class="card compact fbar">`
+    +`<div class="fb-tools"><div class="search">${svg("search")}<input id="q" placeholder="Buscar aplicativo..." value="${esc(S.q)}" aria-label="Pesquisar aplicativos"></div>${semReg.length&&S.tab!=="flatpak"?`<button type="button" class="semreg-chip${S.uf==="none"?" on":""}" data-a="uf" data-v="${S.uf==="none"?"all":"none"}" title="${num(semReg.length)} apps sem registro de uso. Não prova que sejam inúteis.">${num(semReg.length)} sem uso · ${fmt(semRegTotal)}</button>`:""}<span class="selwrap"><select id="sort" aria-label="Ordenar por">${[["size","Maior tamanho"],["name","Nome (A–Z)"],["date","Mais recentes"],["uso","Mais tempo sem uso"],["origem","Agrupar por origem"]].map(o=>`<option value="${o[0]}"${S.sort===o[0]?" selected":""}>${o[1]}</option>`).join("")}</select></span><button class="btn${mostrarFiltros?" on":""}" data-a="togglefilters" aria-expanded="${mostrarFiltros}">Filtros${nFilt?`<span class="filt-badge" title="${nFilt} filtro(s) ativo(s)">${nFilt}</span>`:""}</button>${nFilt?`<button class="btn subtle" data-a="clearfilters" title="Limpar todos os filtros">Limpar</button>`:""}<button class="btn" data-a="appsrefresh" title="Reler pacotes e uso">Atualizar</button></div>`
+    +(mostrarFiltros?`<div class="fb-filters"><div class="apps-filter-summary"><div class="apps-stats"><div class="apps-stat"><b>${num(tabN.apps)}</b><span>aplicativos</span></div><div class="apps-stat"><b>${num(A.flatpak.length)}</b><span>Flatpak</span></div><div class="apps-stat"><b>${fmt(totalAll)}</b><span>no total</span></div>${tabExplain?`<span class="apps-help" title="${esc(tabExplain)}" aria-label="${esc(tabExplain)}">?</span>`:""}</div><div class="apps-bar-wrap"><div class="apps-bar" role="img" aria-label="Apps ${fmt(appsSum)} · Sistema/deps/runtimes ${fmt(restSum)}"><i class="ab-apps" style="width:${pctApps.toFixed(1)}%"></i><i class="ab-rest" style="width:${(100-pctApps).toFixed(1)}%"></i></div><div class="apps-bar-leg"><span><i class="lg-apps"></i>Apps · ${fmt(appsSum)}</span><span><i class="lg-rest"></i>Sistema/deps/runtimes · ${fmt(restSum)}</span></div><div class="apps-deps">${num(A.deps_count||0)} dependências${lockedTotal?` · ${fmt(lockedTotal)} protegidos/necessários nesta lista`:""}</div></div></div><div class="fb-hint">Filtros de texto na busca: tamanho:&gt;100mb · origem:sistema · usado-por:nome · estado:orfao</div><div class="fgrp"><span class="flab">Uso</span><div class="segctl" role="group" aria-label="Filtrar por uso">${segUso}</div>${S.use.state!=="done"?`<span class="mut small"><span class="spin"></span> calculando uso...</span>`:""}</div>${segOrigem}${segTipo}<div class="fsum"><span>${num(S.rows.length)} ${S.rows.length===1?"item":"itens"} · <span class="fw600">${fmt(total)}</span> exibidos${lockedTotal?` · ${fmt(lockedTotal)} protegidos/necessários`:""}</span>${filtrado?`<button class="link" data-a="clearfilters">Limpar filtros</button>`:""}</div></div>`:"")
+    +`</div></div>`+resumoApps;
   if(S.tab==="flatpak"){const vel=S.rows.filter(r=>r.antigo);if(vel.length)h+=`<div class="tip">${vel.length} runtime(s) em versão antiga (${fmt(vel.reduce((a,r)=>a+r.size,0))}). Se nenhum app usa, dá para remover em <button class="link" data-a="view" data-v="home">Visão geral › Runtimes Flatpak sem uso</button>.</div>`}
   if(S.tab==="gamedeps"){
     const nRun=(A.game_runners||[]).length;
     const nSys=A.pacman.filter(isGameDepPkg).length+A.flatpak.filter(isGameDepFp).length;
-    const nUnused=(A.game_runners||[]).filter(g=>!g.protected&&(!(g.used_by&&g.used_by.length)||g.incomplete)).length;
+    const nUnused=(A.game_runners||[]).filter(g=>!g.protected&&!g.prefixo&&(!(g.used_by&&g.used_by.length)||g.incomplete)).length;
     const gdf=S.gdf||"all";
     h+=`<div class="row between mb10" style="gap:10px;flex-wrap:wrap"><div class="segctl" role="group" aria-label="Filtrar dependências de jogos"><button type="button" class="${gdf==="all"?"on":""}" data-a="gdf" data-v="all">Tudo (${num(nRun+nSys)})</button><button type="button" class="${gdf==="runners"?"on":""}" data-a="gdf" data-v="runners">Protons e runners (${num(nRun)})</button><button type="button" class="${gdf==="sys"?"on":""}" data-a="gdf" data-v="sys">Bibliotecas e sistema (${num(nSys)})</button></div><div class="row" style="gap:8px;flex-wrap:wrap">${nUnused?`<button type="button" class="btn sm" data-a="gdfselunused" title="Marcar apenas runners sem nenhum jogo/garrafa usando e downloads incompletos">Selecionar sem uso (${num(nUnused)})</button>`:""}<span class="mut small">Protons e runners removidos vão para a Lixeira.</span></div></div>`;
+    const prefs=(A.game_runners||[]).filter(g=>g.prefixo);
+    if(prefs.length){
+      const grp=k=>prefs.filter(g=>g.grupo_prefixo===k);
+      const soma=L=>L.reduce((a,g)=>a+(g.size||0),0);
+      const vivos=grp("vivo"),comSave=grp("orfao_save"),seguros=grp("orfao_seguro");
+      const nStatus=k=>prefs.filter(g=>g.jogo_status===k).length;
+      const segLivre=seguros.filter(g=>!g.protected);
+      h+=`<div class="apps-slim-bar pref-resumo"><span><b>${num(prefs.length)} ${prefs.length===1?"prefixo de jogo":"prefixos de jogos"}</b> · ${fmt(soma(prefs))} no total<br>`
+        +`<span class="mut">Atalho vivo / jogo instalado: <b>${num(vivos.length)}</b> · ${fmt(soma(vivos))} · Órfão que pode ter save: <b>${num(comSave.length)}</b> · ${fmt(soma(comSave))} · Órfão sem save aparente: <b>${num(seguros.length)}</b> · ${fmt(soma(seguros))}</span><br>`
+        +`<span class="mut">Jogo instalado: <b>${num(nStatus("instalado"))}</b> · Jogo desinstalado: <b>${num(nStatus("desinstalado"))}</b> · Não confirmado: <b>${num(nStatus("desconhecido"))}</b></span></span>`
+        +(segLivre.length?`<div style="display:flex;gap:8px;flex:none"><button class="btn subtle" data-a="gdfselorfseguro" title="Marcar só os prefixos órfãos sem save aparente. Vão para a Lixeira, dá para restaurar.">Selecionar órfãos sem save (${num(segLivre.length)})</button></div>`:"")
+        +`</div>`;
+    }
   }
   if(!S.rows.length)h+=`<div class="card"><div class="empty apps-empty"><div class="ae-ic">${svg("search")}</div><b>${S.use.state!=="done"?"Calculando uso...":"Nenhum aplicativo encontrado"}</b>${S.use.state==="done"?`<span>Tente outro termo ou limpe os filtros para ver tudo de novo.</span>`:""}${filtrado?"<div class='mt10'><button class='btn' data-a='clearfilters'>Limpar filtros</button></div>":""}</div></div>`;
   else{
@@ -13164,12 +15358,12 @@ function renderApps(keepFocus){syncSide();
       const sb=singleBadge(r,u);
       const metaParts=[origemPills(r)];
       if(av){
-        if(r.kind==="manual")metaParts.push(caminhoChip(r,i));
-        else metaParts.push(`<span class="meta-txt">${esc((r.isDep?r.sub.split(" · ").slice(1).join(" · ")||r.sub:r.sub).replace(/ · /g," • "))}</span>`);
+        if(r.kind!=="manual")metaParts.push(`<span class="meta-txt">${esc((r.isDep?r.sub.split(" · ").slice(1).join(" · ")||r.sub:r.sub).replace(/ · /g," • "))}</span>`);
         if(r.isSystem)metaParts.push(`<span class="u sys" title="${esc(r.systemWhy||"Componente do sistema operacional")}">Sistema</span>`);
         else if(r.badge&&(r.kind==="pacman"||r.fkind==="runtime")&&!(r.isDep&&r.nvia))metaParts.push(`<span class="meta-txt">${esc(r.badge)}</span>`);
         if(r.kind==="gamerunner"){
-          if(r.usedLabel)metaParts.push(`<span class="u ${r.usedCls||"nada"}" title="${esc(r.usedBy&&r.usedBy.length?"Usado em: "+r.usedBy.join(", "):r.usedLabel)}">${esc(r.usedLabel)}</span>`);
+          if(r.prefixo&&r.jogoStatus){const st={instalado:["Jogo instalado","okb","O jogo ainda está instalado neste PC."],desinstalado:["Jogo desinstalado","amber","O jogo não está mais instalado; restou só o prefixo, que pode guardar o save."],desconhecido:["Não deu pra confirmar","nada","Não deu pra confirmar se o jogo ainda está instalado: o caminho dele não está acessível agora (talvez um disco não montado)."]}[r.jogoStatus];if(st)metaParts.push(`<span class="u ${st[1]}" title="${esc(st[2])}">${esc(st[0])}</span>`)}
+          if(r.usedLabel&&!(r.prefixo&&r.jogoStatus&&["Jogo instalado","Jogo desinstalado","Não deu pra confirmar"].includes(r.usedLabel)))metaParts.push(`<span class="u ${r.usedCls||"nada"}" title="${esc(r.usedBy&&r.usedBy.length?"Usado em: "+r.usedBy.join(", "):r.usedLabel)}">${esc(r.usedLabel)}</span>`);
           if(r.older)metaParts.push(`<span class="u velho" title="Há uma versão mais nova deste runner na mesma pasta.">Versão mais antiga</span>`);
           if(r.duplicate)metaParts.push(`<span class="u warn" title="Existe outra pasta com o mesmo nome (diferença apenas de maiúsculas/minúsculas).">Duplicado</span>`);
         }
@@ -13178,9 +15372,9 @@ function renderApps(keepFocus){syncSide();
         if(r.isOpc)metaParts.push(`<span class="u opc" title="Ninguém exige este pacote; ele só é um recurso opcional de: ${esc(r.optfor.slice(0,8).join(", ")||"outros pacotes")}.">Opcional</span>`);
         if(r.antigo)metaParts.push(`<span class="u velho" title="Há uma versão mais nova instalada.">Versão antiga</span>`);
       }else{
-        if(r.kind==="manual")metaParts.push(caminhoChip(r,i));
         if(r.kind==="gamerunner"){
-          if(r.usedLabel)metaParts.push(`<span class="u ${r.usedCls||"nada"}" title="${esc(r.usedBy&&r.usedBy.length?"Usado em: "+r.usedBy.join(", "):r.usedLabel)}">${esc(r.usedLabel)}</span>`);
+          if(r.prefixo&&r.jogoStatus){const st={instalado:["Jogo instalado","okb","O jogo ainda está instalado neste PC."],desinstalado:["Jogo desinstalado","amber","O jogo não está mais instalado; restou só o prefixo, que pode guardar o save."],desconhecido:["Não deu pra confirmar","nada","Não deu pra confirmar se o jogo ainda está instalado: o caminho dele não está acessível agora (talvez um disco não montado)."]}[r.jogoStatus];if(st)metaParts.push(`<span class="u ${st[1]}" title="${esc(st[2])}">${esc(st[0])}</span>`)}
+          if(r.usedLabel&&!(r.prefixo&&r.jogoStatus&&["Jogo instalado","Jogo desinstalado","Não deu pra confirmar"].includes(r.usedLabel)))metaParts.push(`<span class="u ${r.usedCls||"nada"}" title="${esc(r.usedBy&&r.usedBy.length?"Usado em: "+r.usedBy.join(", "):r.usedLabel)}">${esc(r.usedLabel)}</span>`);
           if(r.older)metaParts.push(`<span class="u velho" title="Há uma versão mais nova deste runner na mesma pasta.">Versão mais antiga</span>`);
           if(r.duplicate)metaParts.push(`<span class="u warn" title="Existe outra pasta com o mesmo nome (diferença apenas de maiúsculas/minúsculas).">Duplicado</span>`);
         }
@@ -13188,40 +15382,82 @@ function renderApps(keepFocus){syncSide();
       }
       const meta=av?`<span class="meta-cols"><span class="mc mc-orig">${origemPills(r)}</span><span class="mc mc-info">${metaParts.slice(1).filter(Boolean).join("")}</span></span>`:metaParts.filter(Boolean).join("");
       const exp=S.appOpen&&S.appOpen.has(r.id);
-      let extra=[];
-      if(r.desc)extra.push(esc(r.desc));
+      const detChips=[],detFacts=[],detMeta=[];
+      const ehPrefixo=r.kind==="gamerunner"&&(r.prefixo||/prefixo/i.test((r.source||"")+" "+(r.title||"")));
+      const ehAtalho=ehPrefixo&&String(r.nomeFonte||"").startsWith("atalho");
+      if(r.kind==="gamerunner"||r.kind==="manual")detChips.push(`<span class="det-chip ok">Vai pra Lixeira · dá pra restaurar</span>`);
+      else detChips.push(`<span class="det-chip">Desinstalar pelo sistema</span>`);
+      if(ehPrefixo&&r.jogoStatus)detChips.push(r.jogoStatus==="instalado"?`<span class="det-chip ok">Jogo instalado</span>`:r.jogoStatus==="desinstalado"?`<span class="det-chip warn">Jogo desinstalado</span>`:`<span class="det-chip">Não deu pra confirmar</span>`);
+      if(ehPrefixo)detChips.push(`<span class="det-chip warn">Pode guardar save do jogo</span>`);
+      if(r.incomplete)detChips.push(`<span class="det-chip warn">Download incompleto</span>`);
+      if(r.protectWhy==="voce")detChips.push(`<span class="det-chip ok">Protegido por você</span>`);
+      if(r.isSystem)detChips.push(`<span class="det-chip warn">Componente do sistema</span>`);
+      if(r.lock&&r.protectWhy!=="voce"&&r.lock.l)detChips.push(`<span class="det-chip warn">${esc(r.lock.l)}</span>`);
+      let detDesc=r.desc||"";
+      if(ehPrefixo&&r.jogoStatus==="desinstalado")detDesc="O jogo não está mais instalado; o que restou é o prefixo, que pode guardar o save. Remover o prefixo apaga o que está dentro dele.";
+      else if(ehPrefixo&&r.jogoStatus==="desconhecido")detDesc="Não deu pra confirmar se o jogo ainda está instalado: o caminho dele não está acessível agora, talvez um disco não montado. Remover o prefixo apaga o que está dentro dele.";
+      else if(ehPrefixo&&/^Heroic/.test(r.source||""))detDesc="Camada de compatibilidade de um jogo da sua biblioteca do Heroic. Remover o prefixo apaga o que está dentro dele.";
+      else if(ehAtalho)detDesc="Camada de compatibilidade de um atalho adicionado por você na Steam. O atalho continua na biblioteca; remover o prefixo apaga o que está dentro dele.";
+      else if(ehPrefixo&&r.nomeFonte==="loja")detDesc="Camada de compatibilidade de um jogo instalado na Steam. Remover o prefixo apaga o que está dentro dele; a Steam recria vazio na próxima abertura.";
+      else if(ehPrefixo)detDesc="Camada de compatibilidade de um jogo que não tá mais instalado. Sem o jogo, ela só ocupa espaço.";
+      else if(r.kind==="gamerunner")detDesc=detDesc.replace(/\s*Vai para a Lixeira ao remover\.?$/,"");
       if(r.kind==="gamerunner"){
-        if(r.usedBy&&r.usedBy.length)extra.push(`<b>Usado em:</b> ${esc(r.usedBy.slice(0,8).join(", "))}${r.usedBy.length>8?` +${r.usedBy.length-8}`:""}`);
-        if(r.date)extra.push(`<b>Instalado/atualizado em:</b> ${esc(r.date)}`);
-        extra.push(`<b>Local:</b> <code>${esc(prettyPath(r.path||""))}</code> <button type="button" class="link" style="margin:0 0 0 6px" data-a="appopenfolder" data-v="${i}">Abrir pasta</button>`);
+        if(r.usedBy&&r.usedBy.length)detFacts.push(`<b>Usado em:</b> ${esc(r.usedBy.slice(0,8).join(", "))}${r.usedBy.length>8?` +${r.usedBy.length-8}`:""}`);
+        if(ehPrefixo&&r.appid&&/Steam/.test(r.source||""))detFacts.push(`<b>Prefixo Steam #${esc(r.appid)}</b>`);
+        if(ehPrefixo&&r.dicaNome)detFacts.push(`<b>Parece ser:</b> ${esc(r.dicaNome)}`);
+        if(ehPrefixo&&r.nomeFonte==="atalho-exe")detFacts.push(`Nome deduzido do nome do executável.`);
+        if(ehPrefixo&&r.jogoPath)detFacts.push(`<b>${r.jogoStatus==="desinstalado"?"Jogo ficava em:":r.jogoStatus==="desconhecido"?"Caminho do jogo:":"Jogo instalado em:"}</b> ${esc(prettyPath(r.jogoPath))}`);
       }
-      if(!av&&r.kind!=="manual"&&r.kind!=="gamerunner")extra.push(`<span class="mut">${esc(r.sub)}</span>`);
+      if(r.kind!=="manual"&&r.kind!=="gamerunner"&&r.sub)detFacts.push(`<span class="mut">${esc(r.sub)}</span>`);
+      if(r.badge&&r.kind!=="gamerunner")detFacts.push(`<b>Estado:</b> ${esc(r.badge)}`);
+      if(r.isSystem)detFacts.push(`<b>Sistema:</b> ${esc(r.systemWhy||"Componente do sistema operacional")}`);
+      if(r.protectWhy==="voce")detFacts.push(`<b>Protegido por você:</b> está na sua lista de proteção.`);
+      if(r.isOrfao)detFacts.push(`<b>Órfão:</b> nenhum pacote exige este item.`);
+      if(r.isOpc)detFacts.push(`<b>Opcional:</b> recurso extra de ${esc((r.optfor||[]).slice(0,8).join(", ")||"outros pacotes")}.`);
+      if(r.antigo)detFacts.push(`<b>Versão antiga:</b> há uma versão mais nova instalada.`);
+      if(r.appsUsando&&r.appsUsando.length)detFacts.push(`<b>Usado por:</b> ${esc(r.appsUsando.slice(0,8).join(", "))}${r.appsUsando.length>8?` +${r.appsUsando.length-8}`:""}`);
+      if(r.requiredBy&&r.requiredBy.length)detFacts.push(`<b>Exigido por:</b> ${esc(r.requiredBy.slice(0,8).join(", "))}${r.requiredBy.length>8?` +${r.requiredBy.length-8}`:""}`);
+      if(r.fusedBy&&r.fusedBy.length)detFacts.push(`<b>Usado por:</b> ${esc(r.fusedBy.slice(0,8).join(", "))}${r.fusedBy.length>8?` +${r.fusedBy.length-8}`:""}`);
+      if(r.fruntime)detFacts.push(`<b>Runtime:</b> ${esc(r.fruntime)}${r.farch?" · "+esc(r.farch):""}`);
+      if(r.older)detFacts.push(`<b>Versão mais antiga</b> deste runner na mesma pasta.`);
+      if(r.duplicate)detFacts.push(`<b>Duplicado:</b> outra pasta com o mesmo nome (maiúsculas/minúsculas).`);
+      if(u)detFacts.push(`<b>Uso:</b> ${esc(u.txt)}`);
       if(u){
-        if(u.via&&u.via.length)extra.push(`<b>Usado por:</b> ${esc(u.via.slice(0,5).join(", "))}${u.via.length>5?` +${u.via.length-5}`:""}`);
-        else if(u.onde)extra.push(`<b>${u.now?"Em execução":"Último sinal"}:</b> ${esc(short(u.onde))}`);
+        if(u.via&&u.via.length)detFacts.push(`<b>Usado por:</b> ${esc(u.via.slice(0,5).join(", "))}${u.via.length>5?` +${u.via.length-5}`:""}`);
+        else if(u.onde)detFacts.push(`<b>${u.now?"Em execução":"Último sinal"}:</b> ${esc(short(u.onde))}`);
       }else if(S.use.state==="done"&&r.isDep&&r.nvia===0){
-        extra.push(r.requiredBy&&r.requiredBy.length?`Exigido por: ${esc(r.requiredBy.slice(0,5).join(", "))}${r.requiredBy.length>5?` +${r.requiredBy.length-5}`:""}`:(r.isOpc&&r.optfor.length?`Opcional de ${esc(r.optfor.slice(0,4).join(", "))}`:`Sem app gráfico associado`));
+        detFacts.push(r.requiredBy&&r.requiredBy.length?`Exigido por: ${esc(r.requiredBy.slice(0,5).join(", "))}${r.requiredBy.length>5?` +${r.requiredBy.length-5}`:""}`:(r.isOpc&&r.optfor.length?`Opcional de ${esc(r.optfor.slice(0,4).join(", "))}`:`Sem app gráfico associado`));
       }
-      if(r.dataSize>0)extra.push(`<b>Dados pessoais:</b> ${fmt(r.dataSize)} (mantidos ao desinstalar)`);
+      if(r.dataSize>0)detFacts.push(`<b>Dados pessoais:</b> ${fmt(r.dataSize)} (mantidos ao desinstalar)`);
+      if(r.date){
+        const dm=String(r.date).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if(dm){const ts=Date.UTC(+dm[1],+dm[2]-1,+dm[3])/1000;detMeta.push(`<span>Instalado/atualizado <b>${ago(ts)} · ${dm[3]}/${dm[2]}/${dm[1]}</b></span>`)}
+        else detMeta.push(`<span>Instalado/atualizado <b>${esc(r.date)}</b></span>`);
+      }
+      detMeta.push(`<span>Origem <b>${esc(r.source||r.badge||r.kind)}</b></span>`);
+      const detPath=(r.kind==="gamerunner"||r.kind==="manual")&&r.path?`<div class="det-path"><code>${esc(prettyPath(r.path))}</code><button type="button" class="link" data-a="appcopypath" data-v="${i}">Copiar caminho</button><button type="button" class="link" data-a="appopenfolder" data-v="${i}">Abrir pasta</button></div>`:"";
+      if(ehPrefixo&&r.semNome&&!r.dicaNome)detFacts.push("Não achou o nome do jogo: verificou os atalhos e jogos da Steam/Heroic neste PC, a loja na internet e as pastas dentro do prefixo. Provavelmente o atalho foi apagado ou o jogo saiu da loja.");
+      const detailHtml=`${r.capa?`<div class="det-capa-wrap"><img class="det-capa-bg" loading="lazy" alt="" src="/icon?n=${encodeURIComponent(r.capa)}"><img class="det-capa" loading="lazy" alt="" src="/icon?n=${encodeURIComponent(r.capa)}" onerror="this.parentNode.remove()"></div>`:""}<div class="det-chips">${detChips.join("")}</div>${detDesc?`<p class="det-desc">${esc(detDesc)}</p>`:""}${detPath}<div class="det-meta">${detMeta.join("")}</div>${detFacts.length?`<div class="det-facts">${detFacts.map(f=>`<div class="det-fact">${f}</div>`).join("")}</div>`:""}`;
       const icon=(r.isDep||r.fkind==="runtime")
         ?`<div class="aic aic-pkg" aria-hidden="true">${svg("package")}</div>`
+        :r.capa?`<div class="aic capa">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(r.capa)}"></div>`
         :`<div class="aic">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(r.icon)}"></div>`;
-      const showDetail=exp&&extra.length>0;
+      const showDetail=exp;
       const groupHead=(ogroup?`<div class="app-group ogroup"><div><b>${esc(ogroup.label)}</b> <span>${ogroup.n} ${ogroup.n===1?"item":"itens"}</span></div><strong>${fmt(ogroup.total)}</strong></div>`:"")+(group?`<div class="app-group"><div><b>${esc(group.group)}</b> <span>usa ${group.items.length} dependências abaixo</span></div><strong>${fmt(group.total)}</strong></div>`:"");
       const lockIcon=r.lock?(r.lock.cls==="warn"?svg("alert"):(r.lock.cls==="okb"?svg("package"):svg("shield"))):"";
       const skey=r.kind+":"+r.id;
       const isChecked=!!(S.appSel&&S.appSel.has(skey));
-      const chkHtml=r.lock?`<span class="app-chk-sp" aria-hidden="true"></span>`:`<input type="checkbox" class="app-chk" data-a="apppick" data-v="${i}" ${isChecked?"checked":""} aria-label="Selecionar ${esc(r.title)}">`;
-      return groupHead+`<article class="card app app-item${r.isOrfao?" orf":""}${r.isOpc?" opcl":""}${inGroup?" in-group":""}${isChecked?" on":""}" data-a="appexpand" data-v="${esc(r.id)}" title="Ver detalhes de ${esc(r.title)}">
+      const chkHtml=(r.lock||r.protectWhy==="voce")?`<span class="app-chk-sp" aria-hidden="true"></span>`:`<input type="checkbox" class="app-chk" data-a="apppick" data-v="${i}" ${isChecked?"checked":""} aria-label="Selecionar ${esc(r.title)}">`;
+      return groupHead+`<article class="card app app-item${r.isOrfao?" orf":""}${r.isOpc?" opcl":""}${inGroup?" in-group":""}${isChecked?" on":""}" data-a="appexpand" data-v="${esc(r.id)}" aria-label="Ver detalhes de ${esc(r.title)}">
         <div class="app-lead">${chkHtml}${icon}</div>
         <div class="mid app-item-main">
-          <div class="app-item-heading"><div class="t" title="${esc(r.title)}">${esc(r.title)}</div><div class="app-item-size-inline">${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div></div>
+          <div class="app-item-heading"><div class="t">${esc(r.title)}</div><div class="app-item-size-inline">${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div></div>
           ${meta?`<div class="s">${meta}</div>`:""}
-          ${showDetail?`<div class="app-extra">${extra.join("<br>")}</div>`:""}
+          ${showDetail?`<div class="app-extra">${detailHtml}</div>`:""}
         </div>
         <div class="r app-item-actions">
           <div class="szwrap"><div class="sz2"${r.date?` title="Instalado em ${esc(r.date)}"`:""}>${r.kind==="manual"&&!r.size?"—":fmt(r.size)}</div><div class="szbar" aria-hidden="true"><i style="width:${Math.max(2,Math.round((r.size||0)/maxSz*100))}%"></i></div></div>
-          <div class="app-btnrow">${r.canOpen?`<button class="btn" data-a="appopen" data-v="${i}" title="Abrir ${esc(r.title)}">Abrir</button>`:""}${r.canProtect?`<button class="btn" data-a="appprotect" data-v="${i}" title="Proteger ${esc(r.title)} de limpezas e desinstalação">${r.protectWhy==="voce"?"Desproteger":"Proteger"}</button>`:""}${r.lock?`<span class="pill ${r.lock.cls||""}" title="${esc(r.lock.t)}">${lockIcon}<span>${esc(r.lock.l)}</span></span><button class="btn dng" data-a="noop" disabled title="${esc(r.lock.t)}">${esc(r.actionLabel)}</button>`:`<button class="btn dng" data-a="uninstall" data-v="${i}" title="${esc(r.actionLabel)} ${esc(r.title)}">${esc(r.actionLabel)}</button>`}</div>
+          <div class="app-btnrow">${r.canOpen?`<button class="btn" data-a="appopen" data-v="${i}" title="Abrir ${esc(r.title)}">Abrir</button>`:""}${r.canProtect?protectBtn(r.protectWhy==="voce",`data-a="appprotect" data-v="${i}"`,r.protectWhy==="voce"?`Desproteger ${r.title}`:`Proteger ${r.title} de limpezas e desinstalação`):""}${r.lock&&r.protectWhy!=="voce"?`<span class="pill ${r.lock.cls||""}" title="${esc(r.lock.t)}">${lockIcon}<span>${esc(r.lock.l)}</span></span><button class="btn dng" data-a="noop" disabled title="${esc(r.lock.t)}">${esc(r.actionLabel)}</button>`:r.protectWhy==="voce"?`<button class="btn dng" data-a="noop" disabled title="Protegido por você. Desproteja para desinstalar.">${esc(r.actionLabel)}</button>`:`<button class="btn dng" data-a="uninstall" data-v="${i}" title="${esc(r.actionLabel)} ${esc(r.title)}">${esc(r.actionLabel)}</button>`}</div>
         </div>
       </article>`}).join("")+`</div>`;
     if(S.rows.length>visibleRows.length)h+=`<div class="card compact" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px"><span class="mut small">Mostrando ${num(visibleRows.length)} de ${num(S.rows.length)} itens. A lista carrega em partes para manter a janela fluida.</span><button class="btn pri" data-a="appsmore">Mostrar mais 100</button></div>`;
@@ -13230,14 +15466,18 @@ function renderApps(keepFocus){syncSide();
   if(S.appSel&&S.appSel.size){
     const selArr=[...S.appSel.values()];
     const selTot=selArr.reduce((a,x)=>a+(x.size||0),0);
-    h+=`<div class="actionbar"><div class="in"><span class="grow mut small"><b>${num(selArr.length)}</b> ${selArr.length===1?"item selecionado":"itens selecionados"} · <b>${fmt(selTot)}</b>${S.dry?` <span class="badge warn">modo simulação</span>`:""}</span><button type="button" class="btn" data-a="appclear">Desmarcar tudo</button><button type="button" class="btn danger" data-a="appbulk">Remover selecionados</button></div></div>`;
+    const selTrash=selArr.filter(x=>x.kind==="gamerunner"||x.kind==="manual").length;
+    const selSys=selArr.length-selTrash;
+    const selJogoInst=selArr.some(x=>x.prefixo&&x.jogoStatus==="instalado");
+    const selSub=(selSys===0?`<span class="selpill-sub">vai pra Lixeira, dá pra restaurar</span>`:selTrash===0?`<span class="selpill-sub warn">desinstala pelo sistema</span>`:`<span class="selpill-sub warn">parte vai pra Lixeira, parte desinstala pelo sistema</span>`)+(selJogoInst?`<span class="selpill-sub">jogo instalado só sai se marcar no próximo passo</span>`:"");
+    h+=`<div class="actionbar selpill"><div class="in"><span class="selpill-info"><b class="selpill-count">${num(selArr.length)}</b> ${selArr.length===1?"item selecionado":"itens selecionados"} · <b>${fmt(selTot)}</b>${S.dry?` <span class="badge warn">modo simulação</span>`:""}${selSub}</span><button type="button" class="btn" data-a="appclear">Desmarcar tudo</button><button type="button" class="btn danger" data-a="appbulk">Remover selecionados</button></div></div>`;
   }
   $("#app").innerHTML=h;syncAppIcons($("#app"));
   if(keepFocus){const q=$("#q");q.focus();q.setSelectionRange(q.value.length,q.value.length)}
 }
 function unIcon(r,cls){
   if(r.kind==="orfaos"||r.kind==="opcionais"||r.isDep)return `<div class="un-ic ${cls||""}">${svg("package")}</div>`;
-  return `<div class="un-ic ${cls||""}">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(r.icon||r.id)}"></div>`;
+  return `<div class="un-ic ${cls||""}">${esc((r.title[0]||"?").toUpperCase())}<img loading="lazy" alt="" src="/icon?n=${encodeURIComponent(r.capa||r.icon||r.id)}"></div>`;
 }
 function unHead(r,sub,cls,alerta){
   return `<div class="un-head">${unIcon(r,cls)}<div><h4>${esc(r.title)}</h4><div class="un-sub">${sub}</div></div>${alerta?`<div class="un-alert" aria-hidden="true">${svg("alert")}</div>`:""}</div>`;
@@ -13245,6 +15485,21 @@ function unHead(r,sub,cls,alerta){
 function unList(items,empty){
   if(!items||!items.length)return `<div class="un-empty">${empty}</div>`;
   return `<ul class="un-list">${items.map(i=>`<li><span><span class="nm">${esc(i.display||i.name)}</span>${i.motivo?`<small>${esc(i.motivo)}</small>`:""}${i.display&&i.display!==i.name?`<small>${esc(i.name)}${i.version?" · "+esc(i.version):""}</small>`:""}</span><em>${fmt(i.size||0)}</em></li>`).join("")}</ul>`;
+}
+function unOptCard(a,checked,title,badge,pathsHtml,note,disabled){
+  return `<label class="chk mt10" style="padding:12px 14px;border-radius:12px;border:1.5px solid ${checked?"var(--accb)":"color-mix(in srgb,var(--warn) 48%,var(--line))"};background:${checked?"color-mix(in srgb,var(--acc) 12%,var(--card2))":"color-mix(in srgb,var(--warn) 7%,var(--card2))"};align-items:flex-start;gap:12px;cursor:pointer">`
+    +`<input type="checkbox" data-a="${a}" ${checked?"checked":""} ${disabled?"disabled":""} style="margin-top:3px;transform:scale(1.15)">`
+    +`<span style="flex:1;min-width:0"><div class="row between" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${title}</b><span class="badge ${checked?"okb":"warn"}" style="font-size:12px;padding:3px 9px;font-weight:700">+ ${fmt(badge)}</span></div>`
+    +(pathsHtml?`<div class="mut small" style="margin-top:4px;word-break:break-all">${pathsHtml}</div>`:"")
+    +(note?`<div class="small" style="margin-top:4px;color:var(--ok)">${note}</div>`:"")
+    +`</span></label>`;
+}
+function ficaVazioTexto(o){
+  o=o||{};
+  if(o.desinstalado&&o.remDados)return o.plural?"Nada fica: os jogos já estavam desinstalados e os dados saem.":"Nada fica: o jogo já estava desinstalado e os dados saem.";
+  if(o.naoConfirmado&&o.remDados)return "Nada fica dos dados: os dados saem e o jogo não foi confirmado.";
+  if(o.remJogo&&o.remDados)return o.plural?"Nada fica: jogos e dados saem.":"Nada fica: jogo e dados saem.";
+  return "Nada fica do que foi selecionado.";
 }
 function unModal(){
   const u=S.un;if(!u){modal("");return}
@@ -13272,6 +15527,45 @@ function unModal(){
       +(r.kind==="opcionais"?`<div class="warnbox mt10"><b>Confira:</b> se você usa algum desses programas com o recurso extra (por exemplo, imagens no fastfetch), mantenha o pacote.</div>`:"")
       +`<div class="tip mt10">A lista removida fica salva em <code>removidos-*.txt</code> para reinstalar depois. Suas configurações na pasta pessoal não são apagadas. Pode ser solicitada sua senha.</div>`
       +`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmuninstall">Remover · ${fmt(u.size)}</button></div></div>`;
+  }
+  else if(u.state==="ready"&&r.kind==="gamerunner"&&u.prefixo){
+    const jogo=u.jogo||{},extras=jogo.saves_extra||[];
+    const dadosSize=u.dados_size!=null?u.dados_size:(u.size||r.size||0);
+    const jogoSize=jogo.size||0;
+    const remDados=u.removePrefixData!==false;
+    const remJogo=!!u.removeGame&&!!jogo.pode_remover;
+    const total=(remDados?dadosSize:0)+(remJogo?jogoSize:0);
+    const sai=[],fica=[];
+    if(remDados){sai.push({name:"Dados do jogo (prefixo/save)",display:"Dados do jogo (prefixo/save)",size:u.size||r.size,motivo:prettyPath(u.path||r.path||r.id)});
+      extras.forEach(x=>sai.push({name:"Save fora do prefixo",display:"Save fora do prefixo",size:x.size,motivo:prettyPath(x.path)}));}
+    else fica.push({name:"Dados do jogo (prefixo/save)",display:"Dados do jogo (prefixo/save)",size:dadosSize,motivo:"Continua guardado"});
+    if(jogo.status==="instalado"&&jogo.pode_remover){
+      if(remJogo)sai.push({name:jogo.nome||r.title,display:(jogo.nome||r.title)+" (jogo instalado)",size:jogoSize,motivo:jogo.acao==="steam"?"Desinstala pela Steam":prettyPath(jogo.path)});
+      else fica.push({name:jogo.nome||r.title,display:(jogo.nome||r.title)+" (jogo instalado)",size:jogoSize,motivo:"Continua instalado"});
+    }else if(jogo.status==="instalado"){
+      fica.push({name:jogo.nome||r.title,display:(jogo.nome||r.title)+" (jogo instalado)",size:jogoSize,motivo:"Continua instalado"});
+    }
+    const jogoCard=(jogo.status==="instalado"&&jogo.pode_remover)
+      ?unOptCard("unremjogo",remJogo,"Incluir o jogo instalado",jogoSize,
+          `<code>${esc(prettyPath(jogo.path||""))}</code>`,
+          jogo.acao==="steam"
+            ?"<b>Desinstala pela Steam</b> — ela abre a confirmação dela e apaga de vez, sem passar pela Lixeira."
+            :"<b>Vai para a Lixeira</b> — dá para restaurar depois se mudar de ideia."+(jogo.fonte==="heroic"?" No Heroic ele vai aparecer como não instalado.":""))
+      :(jogo.status==="instalado"
+        ?`<div class="warnbox mt10"><b>Jogo instalado não entra:</b> ${esc(jogo.motivo||"não deu para confirmar a pasta do jogo")}. Só os dados podem sair por aqui.</div>`
+        :`<div class="tip mt10">${jogo.status==="desinstalado"?"O jogo já está desinstalado; restou só o prefixo/save.":"Não deu pra confirmar se o jogo ainda está instalado, então ele não entra na remoção."}</div>`);
+    const dadosCard=unOptCard("unremdados",remDados,"Incluir os dados do jogo (prefixo/save da Steam)",dadosSize,
+      `<code>${esc(prettyPath(u.path||r.path||r.id))}</code>`+extras.map(x=>` · <code>${esc(prettyPath(x.path))}</code>`).join(""),
+      "<b>Vai para a Lixeira</b> — dá para restaurar depois se precisar de algum save ou configuração.");
+    h=`<div class="un-wrap">${unHead(r,esc(u.source||r.badge||"Prefixo")+" · revisar antes de remover")}`
+      +`<div class="un-sum"><div><b>${fmt(total)}</b><span>espaço liberado na opção escolhida</span></div><div><b>${num(sai.length)}</b><span>${sai.length===1?"item sai":"itens saem"}</span></div><div><b>${num(fica.length)}</b><span>${fica.length===1?"item fica":"itens ficam"}</span></div></div>`
+      +`<div class="un-rec">${svg("shield")}<div><b>Só sai o que estiver marcado abaixo</b> e listado em "Sai junto". O que não marcar continua no PC.</div></div>`
+      +jogoCard+dadosCard
+      +`<details class="un-sec" open><summary>Sai junto <span>${num(sai.length)} · ${fmt(total)}</span></summary>${unList(sai,"Nada marcado para sair.")}</details>`
+      +`<details class="un-sec" open><summary>Fica no sistema <span>${num(fica.length)}</span></summary>${unList(fica,ficaVazioTexto({desinstalado:jogo.status==="desinstalado",naoConfirmado:jogo.status!=="instalado"&&jogo.status!=="desinstalado",remJogo,remDados}))}</details>`
+      +`<div class="tip mt10">O que vai para a <b>Lixeira</b> dá para restaurar depois; o espaço só é liberado quando ela for esvaziada.${jogo.acao==="steam"&&remJogo?" O jogo da Steam é apagado pela Steam, sem Lixeira.":""}</div>`
+      +`<div class="warnbox mt10"><b>Atenção:</b> ${remDados?"o save dentro do prefixo sai junto. ":""}${remJogo?"o jogo deixa de abrir até reinstalar/restaurar. ":""}Confira a lista acima antes de continuar.</div>`
+      +`<div class="btns"><button class="btn" data-a="closemodal">Cancelar</button><button class="btn danger" data-a="confirmuninstall" ${sai.length?"":"disabled"}>Remover · ${fmt(total)}</button></div></div>`;
   }
   else if(u.state==="ready"&&r.kind==="gamerunner"){
     h=`<div class="un-wrap">${unHead(r,esc(u.source||r.badge||"Proton / Runner")+" · opcional")}`
@@ -13320,7 +15614,7 @@ function unModal(){
   }
   else if(u.state==="done"){
     const titulo=r.kind==="orfaos"?"Dependências órfãs removidas":r.kind==="opcionais"?"Pacotes opcionais removidos":esc(r.title)+" desinstalado";
-    h=`<div class="un-wrap un-done"><svg class="un-check" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M20 33l8 8 16-17"/></svg><h4>${titulo}${S.dry?" (simulação)":""}</h4><div class="mut">${S.dry?"Modo simulação: nada foi removido.":(r.kind==="manual"||r.kind==="gamerunner")?`Movido para a Lixeira: <span class="fw600">${fmt(u.freed||0)}</span>. O espaço é liberado ao esvaziá-la.`:`Foram liberados cerca de <span class="fw600">${fmt(u.freed!=null?u.freed:chosenSize)}</span>. A lista de aplicativos já foi atualizada.`}</div><div class="btns" style="justify-content:center"><button class="btn pri" data-a="closemodal">Fechar</button></div></div>`;
+    h=`<div class="un-wrap un-done"><svg class="un-check" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M20 33l8 8 16-17"/></svg><h4>${titulo}${S.dry?" (simulação)":""}</h4><div class="mut">${S.dry?"Modo simulação: nada foi removido.":(r.kind==="manual"||r.kind==="gamerunner")?`Movido para a Lixeira: <span class="fw600">${fmt(u.freed||0)}</span>. O espaço é liberado ao esvaziá-la.`:`Foram liberados cerca de <span class="fw600">${fmt(u.freed!=null?u.freed:chosenSize)}</span>. A lista de aplicativos já foi atualizada.`}</div>${u.aviso?`<div class="warnbox mt10" style="text-align:left">${esc(u.aviso)}</div>`:""}<div class="btns" style="justify-content:center"><button class="btn pri" data-a="closemodal">Fechar</button></div></div>`;
   }
   else if(u.aberto){
     const procs=(u.processos||[]).map(x=>`<li><span>${esc(x.nome)} <span class="mut">· PID ${x.pid}</span></span><span class="onde">${esc(x.onde)}</span></li>`).join("");
@@ -13334,7 +15628,7 @@ function unModal(){
 async function startUninstall(r){
   S.un={r,state:"loading",choice:"com"};unModal();
   try{const p=await api("/api/uninstall_preview?kind="+r.kind+"&id="+encodeURIComponent(r.id));
-    S.un=p.ok?Object.assign({},p,{r,state:"ready",choice:"com"}):{r,state:"error",error:p.error+(p.pasta?" Pasta: "+p.pasta:""),deps:p.deps,aberto:!!p.aberto,processos:p.processos||[]};
+    S.un=p.ok?Object.assign({},p,{r,state:"ready",choice:"com",removeGame:false,removePrefixData:true}):{r,state:"error",error:p.error+(p.pasta?" Pasta: "+p.pasta:""),deps:p.deps,aberto:!!p.aberto,processos:p.processos||[]};
   }catch(e){S.un={r,state:"error",error:String(e)}}
   unModal();
 }
@@ -13350,44 +15644,117 @@ async function runUninstall(){
   const u=S.un;if(!u||u.state!=="ready")return;const r=u.r;
   if(r.kind==="pacman"&&!(await pedirSenha())){unModal();return}
   S.un=Object.assign({},u,{state:"running"});unModal();
-  try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",extras:u.extras||[],confirmou_fora_home:!!u.confirmouFora,com_deps:(u.choice||"com")==="com",remove_data:!!u.removeData});
-    S.un=x.ok?Object.assign({},u,{state:"done",freed:x.freed}):Object.assign({},u,{state:"error",error:x.error});
+  try{const x=await post("/api/uninstall",{kind:r.kind,id:r.id,inst:r.inst||"",extras:u.extras||[],confirmou_fora_home:!!u.confirmouFora,com_deps:(u.choice||"com")==="com",remove_data:!!u.removeData,remove_game:!!u.removeGame,remove_prefix_data:u.removePrefixData!==false});
+    S.un=x.ok?Object.assign({},u,{state:"done",freed:x.freed,aviso:x.aviso||""}):Object.assign({},u,{state:"error",error:x.error});
   }catch(e){S.un=Object.assign({},u,{state:"error",error:String(e)})}
   unModal();
   if(S.un&&S.un.state==="done"){await loadApps(true);S.use={state:"idle",data:{}};loadUse(true);loadTrash();loadHist();refreshDisks()}
 }
-function bulkUninstallModal(){
+async function bulkUninstallModal(){
   const items=[...(S.appSel?S.appSel.values():[])];
   if(!items.length){modal("");return}
-  const toTrash=items.filter(x=>x.kind==="gamerunner"||x.kind==="manual");
-  const toSys=items.filter(x=>x.kind==="pacman"||x.kind==="flatpak");
-  const tot=items.reduce((a,x)=>a+(x.size||0),0);
-  const li=x=>`<li><span><span class="nm">${esc(x.title)}</span><small>${esc(x.source||x.badge||x.kind)}</small></span><em>${fmt(x.size||0)}</em></li>`;
+  const prefixos=items.filter(x=>x.kind==="gamerunner"&&x.prefixo);
+  if(prefixos.length&&!S.bulkJogoInfo){
+    modal(`<div class="un-wrap"><h4>Remover ${num(items.length)} ${items.length===1?"item selecionado":"itens selecionados"}?</h4><div class="mut">Conferindo quais jogos estão instalados e onde ficam as pastas…</div><div class="un-bar"><i></i></div></div>`);
+    const token=(S.bulkToken=(S.bulkToken||0)+1);
+    const infos={};
+    await Promise.all(prefixos.map(async x=>{
+      try{const p=await api("/api/uninstall_preview?kind=gamerunner&id="+encodeURIComponent(x.id));
+        if(p&&p.ok&&p.prefixo)infos[x.id]=p;}catch(e){}
+    }));
+    if(S.bulkToken!==token)return;
+    S.bulkJogoInfo=infos;
+  }
+  const infos=S.bulkJogoInfo||{};
+  const base=items.filter(x=>!(x.kind==="gamerunner"&&x.prefixo));
+  const toTrash=base.filter(x=>x.kind==="gamerunner"||x.kind==="manual");
+  const toSys=base.filter(x=>x.kind==="pacman"||x.kind==="flatpak");
+  const remDados=S.bulkRemoveDados!==false;
+  const remJogo=!!S.bulkRemoveGame;
+  const jogosRemoviveis=prefixos.map(x=>({x,p:infos[x.id]})).filter(o=>o.p&&o.p.jogo&&o.p.jogo.status==="instalado"&&o.p.jogo.pode_remover);
+  const jogosInstalados=prefixos.map(x=>({x,p:infos[x.id]})).filter(o=>o.p&&o.p.jogo&&o.p.jogo.status==="instalado");
+  const jogosDesinstalados=prefixos.map(x=>({x,p:infos[x.id]})).filter(o=>o.p&&o.p.jogo&&o.p.jogo.status==="desinstalado");
+  const jogosNaoConfirmados=prefixos.map(x=>({x,p:infos[x.id]})).filter(o=>!(o.p&&o.p.jogo&&(o.p.jogo.status==="instalado"||o.p.jogo.status==="desinstalado")));
+  const dadosTot=prefixos.reduce((a,x)=>a+((infos[x.id]&&infos[x.id].dados_size!=null)?infos[x.id].dados_size:(x.size||0)),0);
+  const jogoTot=jogosRemoviveis.reduce((a,o)=>a+(o.p.jogo.size||0),0);
+  const baseTot=base.reduce((a,x)=>a+(x.size||0),0);
+  const tot=baseTot+(remDados?dadosTot:0)+(remJogo?jogoTot:0);
+  const sai=[],fica=[];
+  base.forEach(x=>sai.push({name:x.title,display:x.title,size:x.size,motivo:[x.source||x.kind,prettyPath(x.path||x.id||"")].filter(Boolean).join(" · ")}));
+  if(prefixos.length){
+    if(remDados)prefixos.forEach(x=>{sai.push({name:x.title,display:"Dados de "+x.title+" (prefixo/save)",size:(infos[x.id]&&infos[x.id].size)||x.size,motivo:prettyPath(x.id)});
+      ((infos[x.id]&&infos[x.id].jogo&&infos[x.id].jogo.saves_extra)||[]).forEach(e=>sai.push({name:"Save fora do prefixo",display:"Save de "+x.title+" fora do prefixo",size:e.size,motivo:prettyPath(e.path)}));});
+    else prefixos.forEach(x=>fica.push({name:x.title,display:"Dados de "+x.title+" (prefixo/save)",size:x.size,motivo:"Continua guardado · "+prettyPath(x.id)}));
+    jogosInstalados.forEach(o=>{
+      const removivel=o.p.jogo.pode_remover;
+      if(removivel&&remJogo)sai.push({name:o.p.jogo.nome,display:o.p.jogo.nome+" (jogo instalado)",size:o.p.jogo.size,motivo:o.p.jogo.acao==="steam"?"Desinstala pela Steam":prettyPath(o.p.jogo.path)});
+      else fica.push({name:o.p.jogo.nome,display:o.p.jogo.nome+" (jogo instalado)",size:o.p.jogo.size,motivo:removivel?"Continua instalado · "+prettyPath(o.p.jogo.path||""):("Continua instalado · "+(o.p.jogo.motivo||"não deu para confirmar a pasta do jogo"))});
+    });
+  }
   let body="";
-  if(toTrash.length)body+=`<details class="un-sec" open><summary>Vão para a Lixeira (restauráveis) <span>${num(toTrash.length)} · ${fmt(toTrash.reduce((a,x)=>a+(x.size||0),0))}</span></summary><ul class="un-list">${toTrash.map(li).join("")}</ul></details>`;
-  if(toSys.length)body+=`<details class="un-sec" open><summary>Desinstalar pelo sistema <span>${num(toSys.length)} · ${fmt(toSys.reduce((a,x)=>a+(x.size||0),0))}</span></summary><ul class="un-list">${toSys.map(li).join("")}</ul></details>`;
-  const dataOpt=toSys.length?`<label class="chk mt10" style="padding:10px 12px;border-radius:10px;border:1px solid ${S.bulkRemData?"var(--accb)":"var(--line)"};background:var(--card2);cursor:pointer"><input type="checkbox" data-a="appbulkdata" ${S.bulkRemData?"checked":""}><span><b>Incluir dados, caches e runners dos aplicativos</b><div class="mut small">Os dados pessoais encontrados (como <code>~/.var/app/...</code>) vão para a <b>Lixeira</b>.</div></span></label>`:"";
-  modal(`<div class="un-wrap"><h4>Remover ${num(items.length)} ${items.length===1?"item selecionado":"itens selecionados"}?</h4><div class="mut">Espaço estimado: <b>${fmt(tot)}</b>.${toSys.some(x=>x.kind==="pacman")?" Pode ser solicitada sua senha para pacotes do pacman.":""}</div>${body}${dataOpt}<div class="btns" style="margin-top:14px"><button type="button" class="btn" data-a="closemodal">Cancelar</button><button type="button" class="btn danger" data-a="confirmappbulk">Remover selecionados · ${fmt(tot)}</button></div></div>`);
+  if(prefixos.length){
+    body+=jogosRemoviveis.length
+      ?unOptCard("appbulkjogo",remJogo,"Incluir os jogos instalados",jogoTot,
+        jogosRemoviveis.map(o=>`<code>${esc(o.p.jogo.nome)}${o.p.jogo.acao==="steam"?" (pela Steam)":" — "+esc(prettyPath(o.p.jogo.path))}</code> · ${fmt(o.p.jogo.size||0)}`).join("<br>"),
+        "<b>Vai para a Lixeira</b> — dá para restaurar depois. Jogo da loja Steam desinstala pela Steam, sem Lixeira.")
+      :unOptCard("appbulkjogo",false,"Incluir os jogos instalados",0,
+        jogosDesinstalados.length&&!jogosInstalados.length&&!jogosNaoConfirmados.length
+          ?(prefixos.length===1?"O jogo já está desinstalado; restou só o prefixo/save.":"Os jogos já estão desinstalados; restaram só os prefixos/saves.")
+          :"Nenhum jogo instalado removível na seleção.",
+        "",true);
+    body+=unOptCard("appbulkdados",remDados,"Incluir os dados dos jogos (prefixos/saves)",dadosTot,
+      prefixos.map(x=>`<code>${esc(x.title)} — ${esc(prettyPath(x.id))}</code>`).join("<br>"),
+      "<b>Vai para a Lixeira</b> — dá para restaurar depois se precisar de algum save.");
+    if(jogosDesinstalados.length&&(jogosInstalados.length||jogosNaoConfirmados.length))
+      body+=`<div class="tip mt10">${jogosDesinstalados.map(o=>esc(o.x.title)).join(", ")}: jogo já desinstalado; restou só o prefixo/save.</div>`;
+    if(jogosNaoConfirmados.length)
+      body+=`<div class="tip mt10">${jogosNaoConfirmados.map(o=>esc(o.x.title)).join(", ")}: não deu pra confirmar se o jogo ainda está instalado, então ele não entra na remoção.</div>`;
+    const naoRemoviveis=jogosInstalados.filter(o=>!o.p.jogo.pode_remover);
+    if(naoRemoviveis.length)
+      body+=`<div class="warnbox mt10"><b>Jogo instalado não entra:</b> ${naoRemoviveis.map(o=>esc(o.p.jogo.nome)+" — "+esc(o.p.jogo.motivo||"não deu para confirmar a pasta do jogo")).join("; ")}. Só os dados podem sair por aqui.</div>`;
+  }
+  const dataOpt=toSys.length?`<label class="chk mt10" style="padding:12px 14px;border-radius:12px;border:1.5px solid ${S.bulkRemData?"var(--accb)":"color-mix(in srgb,var(--warn) 48%,var(--line))"};background:${S.bulkRemData?"color-mix(in srgb,var(--acc) 12%,var(--card2))":"color-mix(in srgb,var(--warn) 7%,var(--card2))"};align-items:flex-start;gap:12px;cursor:pointer"><input type="checkbox" data-a="appbulkdata" ${S.bulkRemData?"checked":""} style="margin-top:3px;transform:scale(1.15)"><span style="flex:1;min-width:0"><b>Incluir dados, caches e runners dos aplicativos</b><div class="mut small" style="margin-top:4px">Os dados pessoais encontrados (como <code>~/.var/app/...</code>) vão para a <b>Lixeira</b>.</div></span></label>`:"";
+  const ficaVazio=ficaVazioTexto({plural:prefixos.length>1||items.length>1,
+    desinstalado:prefixos.length>0&&jogosDesinstalados.length===prefixos.length&&!base.length,
+    naoConfirmado:prefixos.length>0&&jogosNaoConfirmados.length===prefixos.length&&!base.length,
+    remJogo:remJogo&&jogosRemoviveis.length>0,remDados});
+  const head=items.length===1
+    ?unHead(items[0],esc(items[0].source||items[0].badge||items[0].kind||"")+" · revisar antes de remover")
+    :`<div class="un-head"><div class="un-ic">${svg("package")}</div><div><h4>Remover ${num(items.length)} itens selecionados</h4><div class="un-sub">revisar antes de remover</div></div></div>`;
+  const atencao=[];
+  if(prefixos.length&&remDados)atencao.push("o save dentro do prefixo sai junto.");
+  if(remJogo&&jogosRemoviveis.length)atencao.push("o jogo deixa de abrir até reinstalar/restaurar.");
+  if(toSys.length)atencao.push("aplicativos desinstalados pelo sistema deixam de funcionar.");
+  modal(`<div class="un-wrap">${head}`
+    +`<div class="un-sum"><div><b>${fmt(tot)}</b><span>espaço liberado na opção escolhida</span></div><div><b>${num(sai.length)}</b><span>${sai.length===1?"item sai":"itens saem"}</span></div><div><b>${num(fica.length)}</b><span>${fica.length===1?"item fica":"itens ficam"}</span></div></div>`
+    +`<div class="un-rec">${svg("shield")}<div><b>Só sai o que estiver marcado abaixo</b> e listado em "Sai junto". O que não marcar continua no PC.</div></div>`
+    +body+dataOpt
+    +`<details class="un-sec" open><summary>Sai junto <span>${num(sai.length)} · ${fmt(tot)}</span></summary>${unList(sai,"Nada marcado para sair.")}</details>`
+    +`<details class="un-sec" open><summary>Fica no sistema <span>${num(fica.length)}</span></summary>${unList(fica,ficaVazio)}</details>`
+    +`<div class="tip mt10">O que vai para a <b>Lixeira</b> dá para restaurar depois; o espaço só é liberado quando ela for esvaziada.${remJogo&&jogosRemoviveis.some(o=>o.p.jogo.acao==="steam")?" O jogo da Steam é apagado pela Steam, sem Lixeira.":""}${toSys.some(x=>x.kind==="pacman")?" Pode ser solicitada sua senha para pacotes do pacman.":""}</div>`
+    +(atencao.length?`<div class="warnbox mt10"><b>Atenção:</b> ${atencao.join(" ")} Confira a lista acima antes de continuar.</div>`:"")
+    +`<div class="btns"><button type="button" class="btn" data-a="closemodal">Cancelar</button><button type="button" class="btn danger" data-a="confirmappbulk" ${sai.length?"":"disabled"}>Remover selecionados · ${fmt(tot)}</button></div></div>`);
 }
 async function runBulkUninstall(){
   const items=[...(S.appSel?S.appSel.values():[])];
   if(!items.length)return;
   if(items.some(x=>x.kind==="pacman")&&!(await pedirSenha())){bulkUninstallModal();return}
-  let freed=0,okN=0,errs=[];
+  let freed=0,okN=0,errs=[],avisos=[];
   for(let idx=0;idx<items.length;idx++){
     const it=items[idx];
+    const ehPrefixo=it.kind==="gamerunner"&&it.prefixo;
+    if(ehPrefixo&&S.bulkRemoveDados===false&&!S.bulkRemoveGame)continue;
     modal(`<div class="un-wrap"><h4>Removendo ${idx+1} de ${items.length}…</h4><div class="mut"><span class="spin"></span> ${esc(it.title)}</div><div class="un-bar"><i></i></div></div>`);
     try{
-      const r=await post("/api/uninstall",{kind:it.kind,id:it.id,inst:it.inst||"",extras:[],com_deps:true,remove_data:!!S.bulkRemData});
-      if(r&&r.ok){okN++;freed+=r.freed||0;S.appSel.delete(it.kind+":"+it.id)}
+      const r=await post("/api/uninstall",{kind:it.kind,id:it.id,inst:it.inst||"",extras:[],com_deps:true,remove_data:!!S.bulkRemData,remove_game:ehPrefixo&&!!S.bulkRemoveGame,remove_prefix_data:ehPrefixo?S.bulkRemoveDados!==false:true});
+      if(r&&r.ok){okN++;freed+=r.freed||0;if(r.aviso)avisos.push(`${it.title}: ${r.aviso}`);S.appSel.delete(it.kind+":"+it.id)}
       else errs.push(`${it.title}: ${(r&&r.error)||"erro"}`);
     }catch(e){errs.push(`${it.title}: ${e}`)}
   }
-  S.bulkRemData=false;
-  modal(`<div class="un-wrap un-done"><h4 class="${errs.length&&!okN?"err":"ok"}">${okN?`✓ ${num(okN)} item(ns) removido(s)`:`Nenhum item removido`}${S.dry?" (simulação)":""}</h4><div class="mut">${S.dry?"Modo simulação: nada foi removido.":`Espaço estimado liberado/movido para a Lixeira: <b>${fmt(freed)}</b>.`}</div>${errs.length?`<div class="err small mt10" style="text-align:left;max-height:140px;overflow:auto">${errs.slice(0,8).map(esc).join("<br>")}</div>`:""}<div class="btns" style="justify-content:center;margin-top:14px"><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div></div>`);
+  S.bulkRemData=false;S.bulkRemoveGame=false;S.bulkRemoveDados=true;S.bulkJogoInfo=null;
+  modal(`<div class="un-wrap un-done"><h4 class="${errs.length&&!okN?"err":"ok"}">${okN?`✓ ${num(okN)} item(ns) removido(s)`:`Nenhum item removido`}${S.dry?" (simulação)":""}</h4><div class="mut">${S.dry?"Modo simulação: nada foi removido.":`Espaço estimado liberado/movido para a Lixeira: <b>${fmt(freed)}</b>.`}</div>${avisos.length?`<div class="warnbox mt10" style="text-align:left;max-height:140px;overflow:auto">${avisos.slice(0,8).map(esc).join("<br>")}</div>`:""}${errs.length?`<div class="err small mt10" style="text-align:left;max-height:140px;overflow:auto">${errs.slice(0,8).map(esc).join("<br>")}</div>`:""}<div class="btns" style="justify-content:center;margin-top:14px"><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div></div>`);
   await loadApps(true);S.use={state:"idle",data:{}};loadUse(true);loadTrash();loadHist();refreshDisks();
 }
-
 /* ---------- verificação profunda ---------- */
 function renderScan(){
   const sc=S.scan||{state:"idle"};
@@ -14558,6 +16925,14 @@ function syncAppIcons(root){
 }
 document.addEventListener("load",ev=>{const img=ev.target;if(img&&img.tagName==="IMG"&&img.parentElement&&(img.parentElement.classList.contains("aic")||img.parentElement.classList.contains("un-ic")))img.parentElement.classList.add("has-img")},true);
 document.addEventListener("error",ev=>{const img=ev.target;if(img&&img.tagName==="IMG"&&img.parentElement&&(img.parentElement.classList.contains("aic")||img.parentElement.classList.contains("un-ic"))){img.style.display="none";img.parentElement.classList.remove("has-img")}},true);
+/* Tooltip nativo do WebKit fica preso ao rolar/re-renderizar: esconde no scroll/clique e restaura ao sair */
+let _tipEl=null,_tipTxt="";
+function hideNativeTip(){if(_tipEl&&_tipEl.isConnected&&_tipEl.getAttribute("title")){_tipTxt=_tipEl.getAttribute("title");_tipEl.removeAttribute("title")}}
+document.addEventListener("mouseover",ev=>{const el=ev.target&&typeof ev.target.closest==="function"&&ev.target.closest("[title]");if(el&&el!==_tipEl){if(_tipEl&&_tipEl.isConnected&&!_tipEl.getAttribute("title")&&_tipTxt)_tipEl.setAttribute("title",_tipTxt);_tipEl=el;_tipTxt=el.getAttribute("title")||""}});
+document.addEventListener("mouseout",ev=>{if(_tipEl&&!_tipEl.contains(ev.relatedTarget)){if(_tipEl.isConnected&&!_tipEl.getAttribute("title")&&_tipTxt)_tipEl.setAttribute("title",_tipTxt);_tipEl=null;_tipTxt=""}});
+document.addEventListener("scroll",hideNativeTip,{capture:true,passive:true});
+document.addEventListener("wheel",hideNativeTip,{capture:true,passive:true});
+document.addEventListener("pointerdown",hideNativeTip,true);
 function syncDryBar(){const b=document.getElementById("drybar");if(!b)return;if(S.dry){b.hidden=false;b.innerHTML=`${svg("alert")}<span><b>Modo simulação (--dry-run)</b> · Nada será apagado ou alterado de verdade.</span>`}else{b.hidden=true;b.innerHTML=""}}
 /* ---------- celular (Android via ADB) ---------- */
 let phoneScanTimer=null;
@@ -14982,18 +17357,20 @@ function protectedModal(){
   const appIds=new Set(apps.filter(x=>x.startsWith("pacman:")).map(x=>x.slice(7)));
   const pkgs=(S.cfg.protegidos_extra||[]).filter(x=>x&&!appIds.has(x));
   const total=excl.length+apps.length+pkgs.length;
+  const info=S.cfg.protegidos_info||{};
+  const linha=(inf,nome,sub,badge,btn)=>`<div class="hl-row">${inf&&inf.icon?appIc({rotulo:nome,icon:inf.icon}):inf&&inf.pasta?`<span class="aic">${svg("folder")}</span>`:appIc({rotulo:nome,icon:""})}<span class="hn"><span style="min-width:0"><span class="hn-txt">${esc(nome)}</span>${sub&&sub!==nome?`<span class="hn-sub">${esc(sub)}</span>`:""}</span>${badge?`<span class="badge">${esc(badge)}</span>`:""}</span>${btn}</div>`;
   let body="";
   if(!total){
     body=`<div class="empty" style="padding:20px 10px">Nenhum item protegido ainda.<br><span class="small mut">Quando você clicar em <b>Proteger</b> em um cache ou aplicativo, ele aparece aqui.</span></div>`;
   }else{
     if(excl.length){
-      body+=`<div class="mt12"><div class="fw600 small mut mb8">Caches e pastas protegidas (${excl.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${excl.map(p=>`<div class="hl-row"><span class="hn" title="${esc(p)}"><span class="hn-txt">${esc(prettyPath(p))}</span></span><button type="button" class="btn sm" data-a="unprotexcl" data-v="${esc(p)}">Desproteger</button></div>`).join("")}</div></div>`;
+      body+=`<div class="mt12"><div class="fw600 small mut mb8">Caches e pastas protegidas (${excl.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${excl.map(p=>{const inf=info[p]||{pasta:true};return linha(inf,inf.nome||prettyPath(p),prettyPath(p),"",protectBtn(true,`data-a="unprotexcl" data-v="${esc(p)}"`,"Desproteger","sm","Desproteger"))}).join("")}</div></div>`;
     }
     if(apps.length){
-      body+=`<div class="mt12"><div class="fw600 small mut mb8">Aplicativos protegidos (${apps.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${apps.map(e=>{const i=e.indexOf(":");const k=i>0?e.slice(0,i):"app",id=i>0?e.slice(i+1):e;return `<div class="hl-row"><span class="hn" title="${esc(e)}"><span class="hn-txt">${esc(id)}</span><span class="badge">${esc(k)}</span></span><button type="button" class="btn sm" data-a="unprotapp" data-v="${esc(e)}">Desproteger</button></div>`}).join("")}</div></div>`;
+      body+=`<div class="mt12"><div class="fw600 small mut mb8">Aplicativos protegidos (${apps.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${apps.map(e=>{const i=e.indexOf(":");const k=i>0?e.slice(0,i):"app",id=i>0?e.slice(i+1):e;const inf=info[e]||{};return linha(inf,inf.nome||id,id,k,protectBtn(true,`data-a="unprotapp" data-v="${esc(e)}"`,"Desproteger","sm","Desproteger"))}).join("")}</div></div>`;
     }
     if(pkgs.length){
-      body+=`<div class="mt12"><div class="fw600 small mut mb8">Pacotes protegidos (${pkgs.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${pkgs.map(p=>`<div class="hl-row"><span class="hn" title="${esc(p)}"><span class="hn-txt">${esc(p)}</span><span class="badge">pacman</span></span><button type="button" class="btn sm" data-a="unprotpkg" data-v="${esc(p)}">Desproteger</button></div>`).join("")}</div></div>`;
+      body+=`<div class="mt12"><div class="fw600 small mut mb8">Pacotes protegidos (${pkgs.length})</div><div class="hl" style="margin-top:0;border-top:0;padding-top:0;max-height:180px">${pkgs.map(p=>{const inf=info["pacman:"+p]||{};return linha(inf,inf.nome||p,p,"pacman",protectBtn(true,`data-a="unprotpkg" data-v="${esc(p)}"`,"Desproteger","sm","Desproteger"))}).join("")}</div></div>`;
     }
   }
   modal(`<h4>Itens protegidos (${total})</h4><div class="mut">Estes caches, pastas e aplicativos são ignorados nas limpezas e protegidos contra remoção acidental.</div>${body}<div class="btns" style="margin-top:16px"><button type="button" class="btn pri" data-a="closemodal">Fechar</button></div>`);
@@ -15009,6 +17386,10 @@ Object.assign(I18N,{"Pronto":"Ready","Falta":"Missing","Essencial":"Essential","
 Object.assign(I18N_ES,{"Pronto":"Listo","Falta":"Falta","Essencial":"Esencial","prontos":"listos","Falta 1 item essencial para ficar completo.":"Falta 1 elemento esencial para estar completo.","Tudo funcionando neste computador.":"Todo funciona en este equipo.","Não deu certo desta vez":"No salió bien esta vez","Nada foi apagado. Você pode tentar de novo ou fechar e instalar depois nas Configurações.":"No se borró nada. Puedes intentarlo de nuevo o cerrar e instalar después en Configuración.","Entendi, começar":"Entendido, empezar","Verificando as peças do sistema":"Comprobando las piezas del sistema","Anel interno":"Anillo interno","anel externo":"anillo externo","Toque em um ponto para ver o detalhe.":"Toca un punto para ver el detalle.","Não foi possível verificar agora.":"No se pudo comprobar ahora."});
 Object.assign(I18N,{"Simular falta":"Simulate missing","Sair da simulação":"Exit simulation","Modo de teste: simulação":"Test mode: simulation","Nada foi apagado nem instalado de verdade. É só para testar a tela.":"Nothing was really deleted or installed. This is only to test the screen.","Instalar o que falta (simulação)":"Install what's missing (simulation)","Simulação concluída: nada foi instalado de verdade.":"Simulation complete: nothing was really installed.","Procurando o pacote certo (simulação)...":"Finding the right package (simulation)...","Conferindo o SHA-256 (simulação)...":"Checking SHA-256 (simulation)...","Instalando o auxiliar (simulação, sem senha)...":"Installing the helper (simulation, no password)..."});
 Object.assign(I18N_ES,{"Simular falta":"Simular falta","Sair da simulação":"Salir de la simulación","Modo de teste: simulação":"Modo de prueba: simulación","Nada foi apagado nem instalado de verdade. É só para testar a tela.":"No se borró ni instaló nada de verdad. Es solo para probar la pantalla.","Instalar o que falta (simulação)":"Instalar lo que falta (simulación)","Simulação concluída: nada foi instalado de verdade.":"Simulación completada: no se instaló nada de verdad.","Procurando o pacote certo (simulação)...":"Buscando el paquete correcto (simulación)...","Conferindo o SHA-256 (simulação)...":"Comprobando el SHA-256 (simulación)...","Instalando o auxiliar (simulação, sem senha)...":"Instalando el auxiliar (simulación, sin contraseña)..."});
+Object.assign(I18N,{"Incluir o jogo instalado": "Include the installed game", "Incluir os jogos instalados": "Include the installed games", "Incluir os dados do jogo (prefixo/save da Steam)": "Include the game data (Steam prefix/save)", "Incluir os dados dos jogos (prefixos/saves)": "Include the games' data (prefixes/saves)", "Dados do jogo (prefixo/save)": "Game data (prefix/save)", "Save fora do prefixo": "Save outside the prefix", "Sai junto": "Removed together", "Fica no sistema": "Stays on the system", "Continua instalado": "Stays installed", "Continua guardado": "Stays saved", "Nada marcado para sair.": "Nothing checked for removal.", "espaço liberado na opção escolhida": "space freed with the chosen option", "item sai": "item removed", "itens saem": "items removed", "item fica": "item stays", "itens ficam": "items stay", "revisar antes de remover": "review before removing", "Só sai o que estiver marcado abaixo": "Only what is checked below is removed", "Desinstala pela Steam": "Uninstalls through Steam", "jogo instalado": "installed game", "jogo instalado só sai se marcar no próximo passo": "installed game only goes if you check it in the next step", "O jogo já está desinstalado; restou só o prefixo/save.": "The game is already uninstalled; only the prefix/save remains."});
+Object.assign(I18N,{"Nada fica: o jogo já estava desinstalado e os dados saem.":"Nothing stays: the game was already uninstalled and the data is removed.","Nada fica: os jogos já estavam desinstalados e os dados saem.":"Nothing stays: the games were already uninstalled and the data is removed.","Nada fica dos dados: os dados saem e o jogo não foi confirmado.":"No data stays: the data is removed and the game was not confirmed.","Nada fica: jogo e dados saem.":"Nothing stays: game and data are removed.","Nada fica: jogos e dados saem.":"Nothing stays: games and data are removed.","Nada fica do que foi selecionado.":"Nothing from the selection stays.","Os jogos já estão desinstalados; restaram só os prefixos/saves.":"The games are already uninstalled; only the prefixes/saves remain.","Nenhum jogo instalado removível na seleção.":"No removable installed game in the selection.","Jogo instalado não entra:":"Installed game is not included:","Só os dados podem sair por aqui.":"Only the data can be removed here.","Remover":"Remove","itens selecionados":"selected items"});
+Object.assign(I18N_ES,{"Incluir o jogo instalado": "Incluir el juego instalado", "Incluir os jogos instalados": "Incluir los juegos instalados", "Incluir os dados do jogo (prefixo/save da Steam)": "Incluir los datos del juego (prefijo/partida de Steam)", "Incluir os dados dos jogos (prefixos/saves)": "Incluir los datos de los juegos (prefijos/partidas)", "Dados do jogo (prefixo/save)": "Datos del juego (prefijo/partida)", "Save fora do prefixo": "Partida fuera del prefijo", "Sai junto": "Sale junto", "Fica no sistema": "Queda en el sistema", "Continua instalado": "Sigue instalado", "Continua guardado": "Sigue guardado", "Nada marcado para sair.": "Nada marcado para salir.", "espaço liberado na opção escolhida": "espacio liberado con la opción elegida", "item sai": "elemento sale", "itens saem": "elementos salen", "item fica": "elemento queda", "itens ficam": "elementos quedan", "revisar antes de remover": "revisar antes de eliminar", "Só sai o que estiver marcado abaixo": "Solo sale lo que esté marcado abajo", "Desinstala pela Steam": "Se desinstala por Steam", "jogo instalado": "juego instalado", "jogo instalado só sai se marcar no próximo passo": "el juego instalado solo sale si lo marcas en el siguiente paso", "O jogo já está desinstalado; restou só o prefixo/save.": "El juego ya está desinstalado; solo queda el prefijo/partida."});
+Object.assign(I18N_ES,{"Nada fica: o jogo já estava desinstalado e os dados saem.":"No queda nada: el juego ya estaba desinstalado y los datos salen.","Nada fica: os jogos já estavam desinstalados e os dados saem.":"No queda nada: los juegos ya estaban desinstalados y los datos salen.","Nada fica dos dados: os dados saem e o jogo não foi confirmado.":"No quedan datos: los datos salen y el juego no fue confirmado.","Nada fica: jogo e dados saem.":"No queda nada: salen el juego y los datos.","Nada fica: jogos e dados saem.":"No queda nada: salen los juegos y los datos.","Nada fica do que foi selecionado.":"No queda nada de lo seleccionado.","Os jogos já estão desinstalados; restaram só os prefixos/saves.":"Los juegos ya están desinstalados; solo quedan los prefijos/partidas.","Nenhum jogo instalado removível na seleção.":"Ningún juego instalado eliminable en la selección.","Jogo instalado não entra:":"El juego instalado no entra:","Só os dados podem sair por aqui.":"Solo los datos pueden salir por aquí.","Remover":"Eliminar","itens selecionados":"elementos seleccionados"});
 async function loadDeps(){try{S.deps=await api("/api/deps/status")}catch(e){S.deps=null}return S.deps}
 /* Símbolos autorais desta tela: traço 1.7, cantos vivos, um gesto por peça. */
 const DEPS_SYMBOLS={
@@ -15351,7 +17732,7 @@ document.addEventListener("click",async ev=>{
   const el=ev.target.closest("[data-a]");if(!el){if(_outHdMenu){S.hd.moreOpen=false;if(S.view==="hd")renderHd()}return}if(_outHdMenu&&el.dataset.a!=="hdmore")S.hd.moreOpen=false;if(el.classList.contains("modalbg")&&ev.target!==el)return;
   const a=el.dataset.a,v=el.dataset.v;
   if(el.tagName==="BUTTON"&&el.disabled)return;
-  if(a==="view"){S.focus=null;S.view=v;render();if(v==="home"){loadHist();loadTrash()}if(v==="apps"){if(!S.apps)loadApps();loadUse()}if(v==="scan")scanPoll();if(v==="hd")hdInit();if(v==="trash")loadTrash();if(v==="history")loadHist();if(v==="settings")loadAppCache();if(v==="phone")phoneInit()}
+  if(a==="view"){S.focus=null;S.view=v;if(v==="apps")S.filtersOpen=false;render();if(v==="home"){loadHist();loadTrash()}if(v==="apps"){if(!S.apps)loadApps();loadUse()}if(v==="scan")scanPoll();if(v==="hd")hdInit();if(v==="trash")loadTrash();if(v==="history")loadHist();if(v==="settings")loadAppCache();if(v==="phone")phoneInit()}
   else if(a==="openhomefolders"){openHomeFoldersModal()}
   else if(a==="hfopen"){post("/api/home-folders/open",{path:v})}
   else if(a==="hfpin"){const r=await post("/api/home-folders/pin",{path:v});if(r&&r.ok){S.cfg.pastas_fixadas=r.pastas_fixadas||[];openHomeFoldersModal()}}
@@ -15483,15 +17864,15 @@ document.addEventListener("click",async ev=>{
   else if(a==="tall"){const L=trashFiltered(),on=L.length>0&&L.every(it=>S.trashSel.has(it.id));L.forEach(it=>{if(on)S.trashSel.delete(it.id);else S.trashSel.add(it.id)});renderTrash()}
   else if(a==="tclear"){S.trashSel.clear();renderTrash()}
   else if(a==="seginfo"){S.segOpen=S.segOpen===v?"":v;renderHome()}
-  else if(a==="segflatpak"){S.view="apps";S.tab="flatpak";render();if(!S.apps)loadApps();loadUse()}
+  else if(a==="segflatpak"){S.view="apps";S.tab="flatpak";S.filtersOpen=false;render();if(!S.apps)loadApps();loadUse()}
   else if(a==="senhacontinue"){senhaResponde(true)}
   else if(a==="senhacancel"){senhaResponde(false)}
   else if(a==="closemodal"){if(_senhaResolve){senhaResponde(false);return}if((S.un&&S.un.state==="running")||(S.tr&&S.tr.state==="running")||(S.bk&&S.bk.state==="running")||isoBusy())return;S.un=null;S.tr=null;S.bk=null;S.iso=null;S.cmKeys=null;S.cmSim=null;modal("")}
   else if(a==="modalbottom"){const cur=document.querySelector("#modal .modal");if(cur)cur.scrollTo({top:cur.scrollHeight,behavior:"smooth"})}
-  else if(a==="apptab"){S.tab=v;S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
-  else if(a==="setmodo"){S.modo=v==="avancado"?"avancado":"simples";if(S.view==="scan")renderScan();else if(S.view==="apps")renderApps()}
+  else if(a==="apptab"){S.tab=v;S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;if(S.appOpen)S.appOpen.clear();renderApps()}
+  else if(a==="setmodo"){S.modo=v==="avancado"?"avancado":"simples";if(S.view==="scan")renderScan()}
   else if(a==="togglefilters"){S.filtersOpen=!S.filtersOpen;renderApps()}
-  else if(a==="appexpand"){S.appOpen=S.appOpen||new Set();S.appOpen.has(v)?S.appOpen.delete(v):S.appOpen.add(v);renderApps()}
+  else if(a==="appexpand"){S.appOpen=S.appOpen||new Set();const jaAberto=S.appOpen.has(v);S.appOpen.clear();if(!jaAberto)S.appOpen.add(v);renderApps()}
   else if(a==="toggletipos"){S.showTipos=!S.showTipos;renderScan()}
   else if(a==="topfolder"){S.rtab="tree";S.tpath=[v];renderScan()}
   else if(a==="uf"){S.uf=v;S.appsLimit=100;renderApps()}
@@ -15499,29 +17880,34 @@ document.addEventListener("click",async ev=>{
   else if(a==="appcopypath"){const r=S.rows[+v];if(r&&r.path){await copy(r.path);announce("Caminho copiado")}}
   else if(a==="appopen"){const r=S.rows[+v];if(!r)return;const res=await post("/api/app-open",{kind:r.kind,id:r.id,inst:r.inst||""});if(res&&res.ok)announce(res.dry?"Modo simulação: nada foi aberto.":`Abrindo ${r.title}…`);else alert("Não foi possível abrir o programa: "+((res&&res.error)||"erro"))}
   else if(a==="gdf"){S.gdf=v;S.appsLimit=100;renderApps()}
-  else if(a==="gdfselunused"){S.appSel=S.appSel||new Map();const unused=(S.apps&&S.apps.game_runners||[]).filter(g=>!g.protected&&(!(g.used_by&&g.used_by.length)||g.incomplete));const allOn=unused.length>0&&unused.every(g=>S.appSel.has("gamerunner:"+g.id));unused.forEach(g=>{const k="gamerunner:"+g.id;if(allOn)S.appSel.delete(k);else S.appSel.set(k,{kind:"gamerunner",id:g.id,title:g.name,size:g.size,source:g.source})});renderApps()}
-  else if(a==="apppick"){const r=S.rows[+v];if(!r||r.lock)return;S.appSel=S.appSel||new Map();const k=r.kind+":"+r.id;if(S.appSel.has(k))S.appSel.delete(k);else S.appSel.set(k,{kind:r.kind,id:r.id,title:r.title,size:r.size,inst:r.inst||"",source:r.source||r.badge||r.kind});renderApps()}
+  else if(a==="gdfselorfseguro"){S.appSel=S.appSel||new Map();const seguros=(S.apps&&S.apps.game_runners||[]).filter(g=>g.prefixo&&g.grupo_prefixo==="orfao_seguro"&&!g.protected);const allOn=seguros.length>0&&seguros.every(g=>S.appSel.has("gamerunner:"+g.id));seguros.forEach(g=>{const k="gamerunner:"+g.id;if(allOn)S.appSel.delete(k);else S.appSel.set(k,{kind:"gamerunner",id:g.id,title:g.name,size:g.size,source:g.source,prefixo:true,jogoStatus:g.jogo_status||""})});let fly=null,flyFrom=null;if(!allOn&&seguros.length){const idx=(S.rows||[]).findIndex(r=>r.kind==="gamerunner"&&r.id===seguros[0].id);const chk=idx>=0?document.querySelector(`[data-a="apppick"][data-v="${idx}"]`):null;fly=chk?selFlyIcon(chk):null;flyFrom=fly?fly.rect:el.getBoundingClientRect()}renderApps();if(flyFrom)selPillFly(flyFrom,fly)}
+  else if(a==="gdfselunused"){S.appSel=S.appSel||new Map();const unused=(S.apps&&S.apps.game_runners||[]).filter(g=>!g.protected&&!g.prefixo&&(!(g.used_by&&g.used_by.length)||g.incomplete));const allOn=unused.length>0&&unused.every(g=>S.appSel.has("gamerunner:"+g.id));unused.forEach(g=>{const k="gamerunner:"+g.id;if(allOn)S.appSel.delete(k);else S.appSel.set(k,{kind:"gamerunner",id:g.id,title:g.name,size:g.size,source:g.source})});let fly=null,flyFrom=null;if(!allOn&&unused.length){const idx=(S.rows||[]).findIndex(r=>r.kind==="gamerunner"&&r.id===unused[0].id);const chk=idx>=0?document.querySelector(`[data-a="apppick"][data-v="${idx}"]`):null;fly=chk?selFlyIcon(chk):null;flyFrom=fly?fly.rect:el.getBoundingClientRect()}renderApps();if(flyFrom)selPillFly(flyFrom,fly)}
+  else if(a==="apppick"){const r=S.rows[+v];if(!r||r.lock)return;S.appSel=S.appSel||new Map();const k=r.kind+":"+r.id;let flyFrom=null,fly=null;if(S.appSel.has(k))S.appSel.delete(k);else{fly=selFlyIcon(el);flyFrom=fly?fly.rect:el.getBoundingClientRect();S.appSel.set(k,{kind:r.kind,id:r.id,title:r.title,size:r.size,inst:r.inst||"",source:r.source||r.badge||r.kind,prefixo:!!r.prefixo,jogoStatus:r.jogoStatus||""})}renderApps();if(flyFrom)selPillFly(flyFrom,fly)}
   else if(a==="appclear"){if(S.appSel)S.appSel.clear();renderApps()}
-  else if(a==="appbulk"){S.bulkRemData=false;bulkUninstallModal()}
+  else if(a==="appbulk"){S.bulkRemData=false;S.bulkRemoveGame=false;S.bulkRemoveDados=true;S.bulkJogoInfo=null;bulkUninstallModal()}
   else if(a==="appbulkdata"){S.bulkRemData=!S.bulkRemData;bulkUninstallModal()}
+  else if(a==="appbulkjogo"){S.bulkRemoveGame=!S.bulkRemoveGame;bulkUninstallModal()}
+  else if(a==="appbulkdados"){S.bulkRemoveDados=S.bulkRemoveDados===false;bulkUninstallModal()}
   else if(a==="confirmappbulk"){runBulkUninstall()}
   else if(a==="dupmore"){S.dupOpen=S.dupOpen||new Set();const gi=+v;if(S.dupOpen.has(gi))S.dupOpen.delete(gi);else S.dupOpen.add(gi);renderScan()}
   else if(a==="appopenfolder"){const r=S.rows[+v];if(!r)return;const res=await post("/api/manual/open-folder",{id:r.id,kind:r.kind});if(res&&!res.ok)alert("Não foi possível abrir a pasta: "+(res.error||"erro"))}
   else if(a==="openprot"){protectedModal()}
   else if(a==="unprotexcl"){const excl=(S.cfg.exclusoes||[]).filter(x=>x!==v);const r=await post("/api/config",{exclusoes:excl});if(r&&!r.error){S.cfg=r;S.cats.forEach(c=>{S.sizes[c.key]=undefined;S.det[c.key]=undefined});protectedModal();if(S.view==="home"){renderHome();loadSizes(S.cats.map(x=>x.key))}else if(S.view==="settings")renderSettings()}}
-  else if(a==="unprotapp"){const i=v.indexOf(":");const kind=i>0?v.slice(0,i):"pacman",id=i>0?v.slice(i+1):v;const r=await post("/api/app-protect",{kind,id,protect:false});if(r&&r.ok){S.cfg.apps_protegidos=r.apps_protegidos||[];S.cfg.protegidos_extra=r.protegidos_extra||[];S.cats.forEach(c=>{S.sizes[c.key]=undefined;S.det[c.key]=undefined});protectedModal();if(S.view==="home"){renderHome();loadSizes(S.cats.map(x=>x.key))}else if(S.view==="settings")renderSettings();else if(S.view==="apps")loadApps(true)}}
+  else if(a==="unprotapp"){const i=v.indexOf(":");const kind=i>0?v.slice(0,i):"pacman",id=i>0?v.slice(i+1):v;const r=await post("/api/app-protect",{kind,id,protect:false});if(r&&r.ok){S.cfg.apps_protegidos=r.apps_protegidos||[];S.cfg.protegidos_extra=r.protegidos_extra||[];if(r.protegidos_info)S.cfg.protegidos_info=r.protegidos_info;S.cats.forEach(c=>{S.sizes[c.key]=undefined;S.det[c.key]=undefined});protectedModal();if(S.view==="home"){renderHome();loadSizes(S.cats.map(x=>x.key))}else if(S.view==="settings")renderSettings();else if(S.view==="apps")loadApps(true)}}
   else if(a==="unprotpkg"){const pkgs=(S.cfg.protegidos_extra||[]).filter(x=>x!==v);const apps=(S.cfg.apps_protegidos||[]).filter(x=>x!=="pacman:"+v);const r=await post("/api/config",{protegidos_extra:pkgs,apps_protegidos:apps});if(r&&!r.error){S.cfg=r;protectedModal();if(S.view==="home")renderHome();else if(S.view==="settings")renderSettings();else if(S.view==="apps")loadApps(true)}}
-  else if(a==="appprotect"){const r=S.rows[+v];if(!r)return;const res=await post("/api/app-protect",{kind:r.kind,id:r.id,protect:r.protectWhy!=="voce"});if(res&&res.ok){S.cfg.apps_protegidos=res.apps_protegidos||S.cfg.apps_protegidos;S.cfg.protegidos_extra=res.protegidos_extra||S.cfg.protegidos_extra;announce(r.protectWhy==="voce"?"Proteção removida":"Aplicativo protegido");await loadApps(true)}else alert((res&&res.error)||"Não foi possível proteger")}
-  else if(a==="protectitem"){const k=el.dataset.k,item=(S.det[k]||[]).find(x=>x.id===v);const kind=k==="flatpakcache"?"flatpak":"cache";const res=await post("/api/app-protect",{kind,id:v,protect:!(item&&item.protegido)});if(res&&res.ok){if(res.exclusoes)S.cfg.exclusoes=res.exclusoes;if(res.apps_protegidos)S.cfg.apps_protegidos=res.apps_protegidos;if(res.protegidos_extra)S.cfg.protegidos_extra=res.protegidos_extra;announce(item&&item.protegido?"Proteção removida":"Item protegido");S.det[k]=undefined;S.sizes[k]=undefined;loadSizes([k]);await loadDet(k);renderHome()}else alert((res&&res.error)||"Não foi possível proteger")}
+  else if(a==="appprotect"){const r=S.rows[+v];if(!r)return;const prot=r.protectWhy!=="voce";const res=await post("/api/app-protect",{kind:r.kind,id:r.id,protect:prot});if(res&&res.ok){S.cfg.apps_protegidos=res.apps_protegidos||S.cfg.apps_protegidos;S.cfg.protegidos_extra=res.protegidos_extra||S.cfg.protegidos_extra;announce(prot?"Aplicativo protegido":"Proteção removida");animateProtect(el,prot);const row=el.closest(".app-item"),un=row&&row.querySelector(".btn.dng");if(un){un.disabled=prot;un.dataset.a=prot?"noop":"uninstall"}setTimeout(()=>loadApps(true),protectDelay())}else alert((res&&res.error)||"Não foi possível proteger")}
+  else if(a==="protectitem"){const k=el.dataset.k,item=(S.det[k]||[]).find(x=>x.id===v);const kind=k==="flatpakcache"?"flatpak":"cache";const prot=!(item&&item.protegido);const res=await post("/api/app-protect",{kind,id:v,protect:prot});if(res&&res.ok){if(res.exclusoes)S.cfg.exclusoes=res.exclusoes;if(res.apps_protegidos)S.cfg.apps_protegidos=res.apps_protegidos;if(res.protegidos_extra)S.cfg.protegidos_extra=res.protegidos_extra;if(res.protegidos_info)S.cfg.protegidos_info=res.protegidos_info;announce(prot?"Item protegido":"Proteção removida");animateProtect(el,prot);const sub=el.closest(".subrow");if(sub){sub.classList.toggle("is-protected",prot);const chk=sub.querySelector("input[type=checkbox]");if(chk){chk.disabled=prot;if(prot)chk.checked=false}}setTimeout(async()=>{S.det[k]=undefined;S.sizes[k]=undefined;loadSizes([k]);await loadDet(k);if(S.view==="home")renderHome()},protectDelay())}else alert((res&&res.error)||"Não foi possível proteger")}
   else if(a==="fk"){S.fk=v;S.appsLimit=100;renderApps()}
   else if(a==="appsmore"){S.appsLimit=(S.appsLimit||100)+100;renderApps()}
-  else if(a==="clearfilters"){S.q="";S.uf="all";S.sf="all";S.fk="all";S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;renderApps()}
+  else if(a==="clearfilters"){S.q="";S.uf="all";S.sf="all";S.fk="all";S.appsLimit=100;S.orfOnly=false;S.opcOnly=false;S.filtersOpen=false;renderApps()}
   else if(a==="appsrefresh"){S.apps=null;S.appsLimit=100;S.use={state:"loading",data:{}};renderApps();announce("Atualizando aplicativos e uso...");await loadApps(true);loadUse(true)}
   else if(a==="uninstall"){const r=S.rows[+v];if(!r||r.lock)return;startUninstall(r)}
   else if(a==="unfora"){if(S.un&&S.un.state==="ready"){S.un.confirmouFora=!S.un.confirmouFora;unModal()}}
   else if(a==="unextra"){const u=S.un,i=u&&u.items&&u.items[+v];if(!i||!i.opcional)return;const x=new Set(u.extras||[]);x.has(i.path)?x.delete(i.path):x.add(i.path);u.extras=[...x];unModal()}
   else if(a==="unchoice"){if(S.un&&S.un.state==="ready"){S.un.choice=v==="so"?"so":"com";unModal()}}
   else if(a==="unremdata"){if(S.un&&S.un.state==="ready"){S.un.removeData=!S.un.removeData;unModal()}}
+  else if(a==="unremjogo"){if(S.un&&S.un.state==="ready"){S.un.removeGame=!S.un.removeGame;unModal()}}
+  else if(a==="unremdados"){if(S.un&&S.un.state==="ready"){S.un.removePrefixData=S.un.removePrefixData===false;unModal()}}
   else if(a==="confirmuninstall"){runUninstall()}
   else if(a==="unclose"){closeManual(false)}
   else if(a==="unforceclose"){closeManual(true)}
